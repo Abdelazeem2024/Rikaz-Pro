@@ -1,0 +1,95 @@
+name: Build Rikaz Pro Desktop
+
+# B7/N-32 + NEW-L12: GitHub builds ONLY. No signing key, no publish token, no
+# release is created here. The MSI comes out as a workflow artifact; the owner
+# downloads it, signs the update manifest LOCALLY on his device
+# (tools/update/make-manifest.mjs --key-file ...), then uploads
+# manifest + installer to the public updates repo and prunes to the last two.
+# The private signing key never enters GitHub in any form.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: rikaz-build
+  cancel-in-progress: false
+
+# Public channel configuration only (Variables, not Secrets): feed/announce
+# URLs and PUBLIC keys. A release build fails loudly if they are missing.
+env:
+  RIKAZ_UPDATE_FEED_URL: ${{ vars.RIKAZ_UPDATE_FEED_URL }}
+  RIKAZ_UPDATE_PUBLIC_KEY: ${{ vars.RIKAZ_UPDATE_PUBLIC_KEY }}
+  RIKAZ_ANNOUNCE_URL: ${{ vars.RIKAZ_ANNOUNCE_URL }}
+  RIKAZ_ANNOUNCE_PUBLIC_KEY: ${{ vars.RIKAZ_ANNOUNCE_PUBLIC_KEY }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [light] # owner 2026-12-22: small edition only; large offline edition only when final version settles
+    permissions:
+      contents: read
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Updater and licence tests
+        run: npm run test:updater
+      - name: Read app version
+        id: appver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path index.html -Pattern "const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';"
+          if (-not $m) { Write-Error "APP_VERSION غير موجود في index.html"; exit 1 }
+          "version=$($m.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
+      - name: Stamp version into the installer manifest
+        run: node version.mjs
+      - name: Version gate (manifest vs code)
+        run: node version.mjs --check
+      - name: Prepare web assets (update + announcement channels required)
+        run: node copy-dist.js --release
+      # NEW184-B3: Cargo.lock ships consistent with Cargo.toml (version.mjs
+      # stamps both; --check above gates it). --locked is deliberately NOT
+      # used: a stale lock must never stop the owner's build — cargo refreshes
+      # it here, and the version gate is what proves consistency.
+      - name: Compile check (Rust)
+        working-directory: src-tauri
+        run: cargo check --all-targets
+      # NEW-L11: one installer type for distribution and update — MSI only.
+      - name: Build Tauri App (MSI only, unsigned artifact)
+        shell: pwsh
+        env:
+          RIKAZ_UPDATE_PUBLIC_KEY: ${{ vars.RIKAZ_UPDATE_PUBLIC_KEY }}
+          RIKAZ_REQUIRE_RELEASE: "1"
+        run: npm run tauri build -- --bundles msi --config src-tauri/tauri.${{ matrix.edition }}.conf.json --
+      - name: Locate built MSI
+        id: msi
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem -Path "src-tauri\target\release\bundle\msi" -Filter *.msi -Recurse | Select-Object -First 1
+          if (-not $msi) { Write-Error "لم يُنتَج أي ملف .msi"; exit 1 }
+          $safe = "RikazPro-${{ steps.appver.outputs.version }}-x64-${{ matrix.edition }}.msi"
+          Copy-Item $msi.FullName (Join-Path $env:RUNNER_TEMP $safe) -Force
+          "path=$(Join-Path $env:RUNNER_TEMP $safe)" >> $env:GITHUB_OUTPUT
+          "name=$safe" >> $env:GITHUB_OUTPUT
+      # NEW184-B4: signing proof — fail before upload unless the built MSI
+      # carries the registered public signing channel + sealed release dist.
+      - name: Verify signing channel in artifact (proof before upload)
+        shell: pwsh
+        run: node tools/update/verify-ci-artifact.mjs --msi "${{ steps.msi.outputs.path }}" --version "${{ steps.appver.outputs.version }}"
+      - name: Upload MSI artifact (owner signs and publishes locally)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ steps.msi.outputs.name }}
+          path: ${{ steps.msi.outputs.path }}
+          if-no-files-found: error
