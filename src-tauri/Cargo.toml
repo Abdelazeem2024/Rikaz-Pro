@@ -16,7 +16,7 @@ serde_json = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
 rfd = "0.14"
 tauri-plugin-single-instance = "2"   # E20: نافذة واحدة، فمافيش عمليتين على نفس القاعدة
-dirs = "5"                        # E31: مجلد المستندات الرسمي من ويندوز
+dirs = "7"                        # E31: مجلد المستندات الرسمي من ويندوز
 sha2 = "0.10"
 ed25519-dalek = "2"   # B1/R-005: Rust-side update signature verification   # E28/E29: بصمة SHA-256 للملفات المكتوبة
 
