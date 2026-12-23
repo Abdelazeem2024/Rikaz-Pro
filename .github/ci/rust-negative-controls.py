@@ -32,6 +32,16 @@ CONTROLS = [
         "rows_come_back_in_a_defined_order",
     ),
     (
+        # Planner-independent companion to the control above: dropping ORDER BY only
+        # changes the result under a plan that does not already scan (store, id), so
+        # this one reverses the order outright and must fail under every plan.
+        "R-085",
+        "read order: reverse ORDER BY id, so the rows come back in the opposite order",
+        '"SELECT data FROM kv_store WHERE store = ?1 ORDER BY id"',
+        '"SELECT data FROM kv_store WHERE store = ?1 ORDER BY id DESC"',
+        "rows_come_back_in_a_defined_order",
+    ),
+    (
         "R-065",
         "startup order: initialise the database before the integrity check instead of after it",
         "    check(conn)?;\n    init_db(conn, db_path)",
