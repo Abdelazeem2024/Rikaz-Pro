@@ -12,7 +12,7 @@ if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(next)) {
 }
 
 const path = 'index.html';
-const html = fs.readFileSync(path, 'utf8');
+const html = fs.readFileSync(path, 'utf8').replace(/\r\n/g,'\n');
 const re = /const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/;
 const m = html.match(re);
 if (!m) {

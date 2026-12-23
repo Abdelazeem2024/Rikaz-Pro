@@ -4,7 +4,7 @@
 // does not carry.
 import fs from 'node:fs';
 
-const html = fs.readFileSync('index.html', 'utf8');
+const html = fs.readFileSync('index.html', 'utf8').replace(/\r\n/g,'\n');
 const m = html.match(/const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
 if (!m) {
   console.error('APP_VERSION غير موجود في index.html');
