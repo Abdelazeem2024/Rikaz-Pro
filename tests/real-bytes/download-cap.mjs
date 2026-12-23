@@ -22,6 +22,7 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { NEXT_VERSION } from '../app-version.mjs';
+import { BRIDGE_STUB } from '../browser-bridge-stub.mjs';
 
 const args = {};
 {
@@ -143,41 +144,7 @@ function signManifest(workDir, keyPath) {
 
 // The Tauri bridge, replaced the same way the jsdom harness replaces it: an in-memory kv store plus the
 // update commands. The bytes are real (they come off the socket); only the OS surfaces are stubbed.
-const STUB = `
-window.__TAURI__ = { core: { invoke: async (cmd, a) => {
-  a = a || {};
-  const k = (s, i) => s + '|' + i;
-  const mem = window.__mem || (window.__mem = new Map());
-  const files = window.__files || (window.__files = new Map());
-  switch (cmd) {
-    case 'kv_get_all': return [...mem.entries()].filter(([x]) => x.startsWith(a.store + '|')).map(([, v]) => v);
-    case 'kv_get': return mem.has(k(a.store, a.id)) ? mem.get(k(a.store, a.id)) : null;
-    case 'kv_put': mem.set(k(a.store, a.id), a.data); return null;
-    case 'kv_delete': mem.delete(k(a.store, a.id)); return null;
-    case 'kv_count': return [...mem.keys()].filter((x) => x.startsWith(a.store + '|')).length;
-    case 'kv_clear': [...mem.keys()].filter((x) => x.startsWith(a.store + '|')).forEach((x) => mem.delete(x)); return null;
-    case 'kv_atomic': (a.ops || []).forEach((o) => { if (o.op === 'put') mem.set(k(o.store, o.id), o.data); else if (o.op === 'delete') mem.delete(k(o.store, o.id)); }); return null;
-    case 'kv_list_stores': return [];
-    case 'kv_raw_rows': return [];
-    case 'backup_default_dir': return 'C:\\\\Users\\\\probe\\\\Documents\\\\Rikaz Pro Backups';
-    case 'backup_list': return [];
-    case 'backup_write': return { path: 'x', bytes: 0, sha256: '' };
-    case 'backup_read': return { content: '{}', bytes: 2, sha256: '' };
-    case 'save_file_dialog': return null;
-    case 'startup_status': return { ready: true };
-    case 'hw_fingerprint': return '';
-    case 'assistant_pack_status': return { installed: false };
-    case 'clipboard_write_text': return null;
-    case 'update_temp_file': return 'C:\\\\updates\\\\' + String(a.filename || 'rikaz-update.msi');
-    case 'update_write_chunk': { const cur = files.get(a.path) || 0; files.set(a.path, cur + (a.data ? String(a.data).length : 0)); window.__written = (window.__written || 0) + 1; return files.get(a.path); }
-    case 'update_abort': files.delete(a.path); return null;
-    case 'update_cleanup': return 0;
-    case 'update_verify_sha256': return '';
-    case 'update_apply': return null;
-    default: return null;
-  }
-} } };
-`;
+const STUB = BRIDGE_STUB;
 
 const PROBE = `
 (async function () {

@@ -39,6 +39,29 @@ test('sim: Egyptian conversation sequence, numbers always from program', () => {
     const r = A.asstAnswerCtx(q, data, ctx); ctx = r.ctx;
     assert.match(r.text, want, q + ' -> ' + r.text);
   }
+  // 1.1.99 full-review regressions
+  const d2 = { todaySales: 500, todayInvoices: 1, yesterdaySales: 300, yesterdayInvoices: 1,
+    expensesToday: 120, expensesTotal: 900, totalDebt: 333,
+    clients: [{ name: 'محمد', phone: '', remain: 222 }, { name: 'علي', phone: '', remain: 111 }],
+    products: [{ name: 'سماد', price: 50, stockDerived: 9 }],
+    delegates: [{ name: 'محمود' }, { name: 'سامي' }],
+    custody: [{ name: 'محمود', loadedToday: [], rows: [{ name: 'سماد', qty: 4 }], deductions: [], warnings: [] }] };
+  let c2 = {};
+  const ask = (q) => { const r = A.asstAnswerCtx(q, d2, c2); c2 = r.ctx; return r.text; };
+  assert.match(ask('رصيد محمد كام؟'), /222/);
+  assert.match(ask('وهو عليه كام؟'), /محمد.*222/, 'عليه is not client علي');
+  assert.match(ask('عهدة سامي ايه؟'), /مفيش عهدة مسجلة لـسامي/, 'never another delegate custody');
+  assert.match(ask('عهدة خالد ايه؟'), /مفيش عهدة مسجلة باسم/);
+  assert.match(ask('ديون العملاء كام؟'), /333/, 'debt total, not client count');
+  assert.match(ask('المصروفات كام النهارده؟'), /120/);
+  assert.match(ask('تصبح على خير'), /مع السلامة/);
+  assert.match(ask('جمعة مباركة'), /يبارك/);
+  c2 = {}; ask('مبيعات اليوم كام؟');
+  assert.match(ask('وامبارح كام؟'), /300/, 'follow-up with كام');
+  c2 = {}; ask('عدد العملاء كام؟');
+  assert.match(ask('والأصناف؟'), /عدد الأصناف: 1/);
+  c2 = {}; ask('سعر سماد؟');
+  assert.match(ask('والمخزون؟'), /المخزون 9/);
 });
 
 test('sim: pack download interrupt -> resume -> sha verify (mock store)', () => {

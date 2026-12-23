@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
@@ -103,7 +103,7 @@ test('R-086 no-downgrade monotonic rule (JS pure core)', () => {
 });
 
 test('R-086 revocation canonical/match identical across JS, tool and Rust', async () => {
-  const tool = await import(path.join(APP, 'tools', 'update', 'lib', 'revocation.mjs'));
+  const tool = await import(pathToFileURL(path.join(APP, 'tools', 'update', 'lib', 'revocation.mjs')).href);
   const entries = [
     { machineId: MID, maxReissueCount: 2 },
     { codeSha256: 'a'.repeat(64) },

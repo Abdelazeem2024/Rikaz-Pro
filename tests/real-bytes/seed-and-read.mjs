@@ -15,7 +15,7 @@
 // not in this tree and its database is the shop's, not ours.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const args = {};
 {
@@ -39,8 +39,8 @@ if (!dbPath || dbPath === path.resolve('.')) {
   process.exit(2);
 }
 
-const { KvBackend } = await import(path.join(HARNESS, 'backend.mjs'));
-const { buildHtml, loadApp } = await import(path.join(HARNESS, 'app.mjs'));
+const { KvBackend } = await import(pathToFileURL(path.join(HARNESS, 'backend.mjs')).href);
+const { buildHtml, loadApp } = await import(pathToFileURL(path.join(HARNESS, 'app.mjs')).href);
 
 const ymd = (d) => d.toISOString().slice(0, 10);
 const BACKEND_OPTS = {

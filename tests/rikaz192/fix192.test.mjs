@@ -157,6 +157,18 @@ test('version consistent everywhere, small edition only', () => {
   const cap = read('tests/real-bytes/download-cap.mjs');
   assert.ok(cap.includes('NEXT_VERSION'), 'download-cap derives offered version');
   assert.ok(!/'--version',\s*'1\./.test(cap), 'download-cap must not hardcode --version');
+  // 1.1.99 guard: browser stubs must not lie about backups — a stub returning
+  // sha256:'' makes the pre-update backup fail and the download never starts.
+  for (const f of ['tests/real-bytes/download-cap.mjs', 'tests/csp/page-under-policy.mjs']) {
+    assert.ok(read(f).includes('browser-bridge-stub'), f + ' uses the shared bridge stub');
+    assert.ok(!read(f).includes("sha256: ''"), f + ' must not fake a backup fingerprint');
+  }
+  const stub = read('tests/browser-bridge-stub.mjs');
+  assert.ok(stub.includes("crypto.subtle.digest('SHA-256'"), 'stub computes a real backup SHA-256');
+  assert.ok(stub.includes('backups.set') && stub.includes('backups.get'), 'stub stores and reads back backups');
+  const testsYml = read('.github/workflows/tests.yml');
+  assert.ok(testsYml.includes('download-cap.mjs --key'), 'CI runs the plain cap case, not only its mutation');
+  assert.ok(testsYml.includes('download-cap.mjs --mutate=cap'), 'CI runs the cap mutation');
   const wf = read('.github/workflows/build.yml');
   assert.match(wf, /edition: \[light\]/);
 });

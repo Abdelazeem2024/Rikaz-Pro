@@ -37,6 +37,9 @@ if (args.help) {
   process.exit(0);
 }
 
+// 1.1.99 validate label BEFORE writing any private key
+const label = String(args.label && args.label !== true ? args.label : '').toLowerCase();
+if (label && label !== 'update' && label !== 'announce') die('--label لازم update أو announce');
 const outPath = path.resolve(String(args.out && args.out !== true ? args.out : 'rikaz-update-signing-key.pem'));
 if (fs.existsSync(outPath) && !args.force) {
   die('الملف موجود بالفعل: ' + outPath + '\n   لو أردت استبداله صراحةً أضف --force، وتذكّر أن المفتاح القديم يصبح غير صالح للنسخ المثبَّتة.');
@@ -54,8 +57,6 @@ try { fs.chmodSync(outPath, 0o600); } catch (e) { /* ويندوز لا يدعم 
 
 // R-006: name the exact GitHub Variable for THIS key. The tool used to print
 // RIKAZ_UPDATE_PUBLIC_KEY even for the announce key, inviting a swapped pair.
-const label = String(args.label && args.label !== true ? args.label : '').toLowerCase();
-if (label && label !== 'update' && label !== 'announce') die('--label لازم update أو announce');
 const varName = label === 'announce' ? 'RIKAZ_ANNOUNCE_PUBLIC_KEY'
   : label === 'update' ? 'RIKAZ_UPDATE_PUBLIC_KEY' : null;
 console.log(varName

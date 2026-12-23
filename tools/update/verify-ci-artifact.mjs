@@ -54,8 +54,9 @@ const pairs = [
 ];
 for (const [field, fromEnv, registered] of pairs) {
   if (!injected[field]) die(`قناة التوقيع ناقصة في النسخة المبنية: ${field} فاضي`);
-  if (fromEnv && injected[field] !== String(fromEnv).trim())
-    die(`${field} المحقون لا يطابق متغير GitHub`);
+  if (fromEnv) { let _want=String(fromEnv).trim();
+    if (field.endsWith('Url')) { try { _want=new URL(_want).href; } catch(e) {} }
+    if (injected[field] !== _want) die(`${field} المحقون لا يطابق متغير GitHub`); }
   if (registered !== null && injected[field] !== String(registered || '').trim())
     die(`${field} المحقون لا يطابق المسجّل في deploy-target.json`);
 }

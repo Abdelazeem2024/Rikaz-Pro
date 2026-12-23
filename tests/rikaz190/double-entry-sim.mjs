@@ -4,10 +4,10 @@
 // program surfaces must match at every cutoff. No random, no personas,
 // no metamorphic pairs, no fuzzing.
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 const TREE = process.env.TREE || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const M = await import(path.join(TREE, 'tests/rikaz188/lib.mjs'));
-const M187 = await import(path.join(TREE, 'tests/rikaz187/lib.mjs'));
+const M = await import(pathToFileURL(path.join(TREE, 'tests/rikaz188/lib.mjs')).href);
+const M187 = await import(pathToFileURL(path.join(TREE, 'tests/rikaz187/lib.mjs')).href);
 const { C, snapshot, n2 } = M;
 const clone = v => JSON.parse(JSON.stringify(v));
 let checks = 0; const fails = [];
