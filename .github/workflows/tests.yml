@@ -99,7 +99,10 @@ jobs:
       # it removes the injected reference cap and expects the run to go red, but the tree's own cap still holds
       # it, so it failed on a tree that was fine. --mutate=cap removes the tree's cap instead, and the plain
       # run passes — both directions measured on the bytes this tree ships.
-      - name: R-078 size cap on a real stream (case and its mutation)
+      - name: R-078 size cap on a real stream (case)
+        run: node tests/real-bytes/download-cap.mjs --key "$RUNNER_TEMP/csp-key.pem"
+
+      - name: R-078 size cap mutation (cap removed must go red on the size)
         run: node tests/real-bytes/download-cap.mjs --mutate=cap --key "$RUNNER_TEMP/csp-key.pem"
 
       - name: Install harness dependencies
