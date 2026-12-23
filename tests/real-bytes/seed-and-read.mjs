@@ -6,8 +6,9 @@
 //   node tests/real-bytes/seed-and-read.mjs --db <rosetta.db> --read --expect <json> [--label before|after]
 //
 // Seeding writes a database the installed build would recognise: the same kv_store table, the same stores, a
-// settings row marked seeded, and invoices with priced lines so the profit report has a real figure. Reading
-// boots the page over that database, asks the page's own statement and profit report for their documents, and
+// settings row marked seeded, and invoices and expenses so the statement and expenses report have real figures (no profit report:
+// owner decision 2026-12-22, no costs/profits in Rikaz). Reading boots the page over that database,
+// asks the page's own statement and expenses report for their documents, and
 // checks that the figures in them are the figures that were seeded, formatted by the page's own formatter.
 //
 // What this proves: the update preserved the data and the same fact still reads the same in the saved rows, the
@@ -61,7 +62,6 @@ function dataset(n) {
   ];
   const delegates = [{ id: 901, name: 'مندوب السوق', phone: '0111', commRate: 3 }];
   const invoices = [];
-  let profit = 0;
   let net = 0;
   let paid = 0;
   const start = new Date(Date.UTC(2026, 0, 1));
@@ -73,7 +73,6 @@ function dataset(n) {
     ];
     const invNet = 170;
     const invPaid = (i % 3 === 0) ? 70 : 100;
-    profit += (50 - 30) * 2 + (70 - 50) * 1;
     net += invNet;
     paid += invPaid;
     const d = new Date(start.getTime() + i * 3600 * 1000);
@@ -89,10 +88,15 @@ function dataset(n) {
     nextInvNum: 2001 + n, nextRetNum: 1, nextClId: 903, nextPrId: 903, nextDlId: 902, nextAdjId: 1, nextFinId: 1,
     autoBackup: { enabled: false, dir: '', lastDate: '', lastAt: 0, lastFile: '', lastError: '', lastCount: 0 },
   };
+  const expenseItems = [{ id: 901, name: 'إيجار السوق' }];
+  const expenses = [
+    { id: 'seed-exp-1', expenseItemId: 901, itemName: 'إيجار السوق', amount: 7000, date: '2026-06-01', method: 'cash', note: '' },
+    { id: 'seed-exp-2', expenseItemId: 901, itemName: 'إيجار السوق', amount: 5345, date: '2026-06-15', method: 'cash', note: '' },
+  ];
   return {
-    settings, clients, products, delegates, invoices,
+    settings, clients, products, delegates, invoices, expenseItems, expenses,
     returns: [], adjustments: [], financiers: [], finTransactions: [], finSettlements: [], priceHistory: [],
-    expected: { invoices: n, net, paid, remain: net - paid, profit },
+    expected: { invoices: n, net, paid, remain: net - paid, expensesTotal: 12345 },
   };
 }
 
@@ -109,7 +113,7 @@ async function seed(n) {
     for (const r of rows) await be.invoke('kv_put', { store, id: String(r.id), data: JSON.stringify(r) });
   };
   await put('settings', [{ id: 'main', ...data.settings }]);
-  for (const store of ['clients', 'products', 'delegates', 'invoices', 'returns', 'adjustments', 'financiers', 'finTransactions', 'finSettlements', 'priceHistory']) {
+  for (const store of ['clients', 'products', 'delegates', 'invoices', 'returns', 'adjustments', 'financiers', 'finTransactions', 'finSettlements', 'priceHistory', 'expenseItems', 'expenses']) {
     await put(store, data[store] || []);
   }
   const counts = {
@@ -149,22 +153,23 @@ async function read(expectFile) {
       let stmErr='';
       try { await showStatement(); } catch(e) { stmErr=String(e&&e.message||e); }
       await tick();
-      document.getElementById('rProfitFrom').value=from;
-      document.getElementById('rProfitTo').value=to;
+      document.getElementById('rExpFrom').value=from;
+      document.getElementById('rExpTo').value=to;
+      document.getElementById('rExpItem').value='';
       let prErr='';
-      try { await genProfitRep(); } catch(e) { prErr=String(e&&e.message||e); }
+      try { await genExpensesRep(); } catch(e) { prErr=String(e&&e.message||e); }
       await tick();
       // read the two documents at the end, after both have written: reading them between the calls returned
       // empty while the HTML was already there, which is the kind of quiet ordering trap this file exists to avoid
       const statement = txt('stmContent');
-      const profit = txt('rProfitOut');
+      const profit = txt('rExpOut');
       const fmtLocal = (n) => fmt(n);
       return {
         invoicesInPage: invs.length,
         statement,
         profit,
         statementTotalText: fmtLocal(${expect ? JSON.stringify(expect.expected.remain) : '0'}),
-        profitTotalText: fmtLocal(${expect ? JSON.stringify(expect.expected.profit) : '0'}),
+        profitTotalText: fmtLocal(${expect ? JSON.stringify(expect.expected.expensesTotal) : '0'}),
         seeded: !!(C.settings && C.settings.seeded),
         stmErr, prErr,
         clientsInPage: (C.clients||[]).length,
@@ -181,7 +186,7 @@ async function read(expectFile) {
     invoiceCountMatchesSeed: expect ? rows.invoices === expect.counts.invoices && out.invoicesInPage === expect.counts.invoices : null,
     settingsStillSeeded: out.seeded === true,
     statementShowsSeededTotal: expect ? out.statement.includes(out.statementTotalText) : null,
-    profitShowsSeededTotal: expect ? out.profit.includes(out.profitTotalText) : null,
+    expensesShowsSeededTotal: expect ? out.profit.includes(out.profitTotalText) : null,
   };
   console.log(JSON.stringify(result, null, 2));
 

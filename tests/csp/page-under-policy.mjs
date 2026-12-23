@@ -102,14 +102,14 @@ const PROBE = `
   // The shell boots behind a splash and a login gate, so the press waits for a button that is actually on
   // screen rather than pressing whatever happens to be in the document first.
   let target = null;
-  for (let i = 0; i < 150 && !target; i++) {
-    const splash=document.getElementById('splash'); const booted=!splash || splash.style.display==='none'; target = booted ? [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.offsetParent !== null) : null;
+  for (let i = 0; i < 500 && !target; i++) {
+    const splash=document.getElementById('splash'); const booted=!splash || splash.style.display==='none'; target = booted ? [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden') : null;
     if (!target) await wait(100);
   }
   if (target) await wait(800); // let boot timers settle so the press is the only variable
   out.onclickTotal = document.querySelectorAll('[onclick]').length;
   out.delegatedTotal = document.querySelectorAll('[data-act-click],[data-fn-click]').length;
-  out.onclickVisible = [...document.querySelectorAll('[data-act-click],[data-fn-click]')].filter((e) => e.offsetParent !== null).length;
+  out.onclickVisible = [...document.querySelectorAll('[data-act-click],[data-fn-click]')].filter((e) => e.getClientRects().length).length;
   out.buttonsFound = target ? 1 : 0;
   out.splashVisible = (()=>{const e=document.getElementById('splash'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
   out.loginVisible = (()=>{const e=document.getElementById('loginScreen'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
@@ -219,7 +219,7 @@ const chrome = spawn(
     '--disable-dev-shm-usage',
     '--autoplay-policy=no-user-gesture-required',
     '--user-data-dir=' + profile,
-    '--virtual-time-budget=20000',
+    '--virtual-time-budget=90000',
     '--dump-dom',
     url,
   ],

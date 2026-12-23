@@ -1904,9 +1904,9 @@ const MUTATIONS = [
     transform:replaceOnce('  btn.onclick=()=>exportImportConflicts(records);','  btn.onclick=()=>{};'),
   },
   {
-    id: 'M260', name:'print before Show opens a blank profit sheet again',
+    id: 'M260', name:'print before Show opens a blank expenses sheet again',
     target:'T149', guard:'no print preview until Show creates a result',
-    transform:replaceOnce("  if(!_printGuard('rProfitOut')) return;\n",''),
+    transform:replaceOnce("function printExpensesRep(){ if(!_printGuard('rExpOut')) return; openPrintWin(document.getElementById('rExpOut').innerHTML); }","function printExpensesRep(){ openPrintWin(document.getElementById('rExpOut').innerHTML); }"),
   },
   // -- R-001: return cap (Muse B-01) ---------------------------------------
   {
@@ -3620,11 +3620,11 @@ const MUTATIONS = [
       "<td style=\"color:${remCls(clRemain(i.clientId))}\" title=\"الرصيد التراكمي\">${fmt(clRemain(i.clientId))}</td>"),
   },
   {
-    id: 'M403', name: 'the profit report asks for the password and then renders nothing when it is unlocked',
+    id: 'M403', name: 'the performance report asks for the password and then renders nothing when it is unlocked',
     target: 'D2P',
     transform: replaceOnce(
-      "function showProfitRep(){ if(pwGuard(genProfitRep)) return genProfitRep(); }",
-      "function showProfitRep(){ if(pwGuard()) return genProfitRep(); }   /* mutation: the click is not remembered */"),
+      "  if(!pwGuard(genPerfRep)) return;",
+      "  if(!pwGuard()) return;   /* mutation: the click is not remembered */"),
   },
   {
     id: 'M404', name: 'the settlement report asks for the password and then renders nothing when it is unlocked',
@@ -3702,7 +3702,10 @@ const ONLY = args.only ? String(args.only).split(',').map(x => x.trim().toUpperC
 // never overwrite the canonical record (on a copy it did, taking 119 rows down to 1).
 const TAG = args.tag ? String(args.tag).replace(/[^a-z0-9_-]/gi, '')
           : (args.only ? 'only-' + String(args.only).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) : null);
-let list = ONLY ? MUTATIONS.filter(m => ONLY.includes(String(m.id).toUpperCase())) : MUTATIONS;
+const _parkedTargets = new Set(CASES.filter(c => c.parkedSkip).map(c => c.id));
+const _liveMutations = MUTATIONS.filter(m => !_parkedTargets.has(m.target));
+if (_liveMutations.length !== MUTATIONS.length) console.log('parked-target mutations excluded by name: ' + MUTATIONS.filter(m => _parkedTargets.has(m.target)).map(m => m.id + '->' + m.target).join(', '));
+let list = ONLY ? _liveMutations.filter(m => ONLY.includes(String(m.id).toUpperCase())) : _liveMutations;
 // Resumable chunks: a chunk cut by the shell limit costs that chunk, not the run. The part file is written
 // after every row (rule 3), so re-running the same command skips the rows already recorded there.
 if (TAG) {

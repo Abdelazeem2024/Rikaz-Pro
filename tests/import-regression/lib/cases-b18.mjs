@@ -6391,10 +6391,10 @@ export function printAndMoneyCases() {
       },
     },
     {
-      id:'T149', group:'T', title:'an unlocked profit Print before Show produces no sheet and tells the user to show a report first',
+      id:'T149', group:'T', title:'expenses Print before Show produces no sheet and tells the user to show a report first',
       async run(ctx){
         const r=await ctx.app.run(`
-          pwUnlock();document.getElementById('btnPrintProfit').click();
+          document.getElementById('rExpOut').innerHTML='';printExpensesRep();
           return {frame:!!document.getElementById('__print_iframe__'),toast:window.__toasts.at(-1)};
         `);
         // R-053 replaced the message with one that names the action; the subject is unchanged: no sheet
