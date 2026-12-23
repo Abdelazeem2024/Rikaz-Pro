@@ -1,4 +1,4 @@
-// Rikaz 1.1.96 — review fixes: channel gate both states, exact update UI +
+// Rikaz 1.1.97 — review fixes: channel gate both states, exact update UI +
 // auto-update toggle, assistant hijack/context/spelling, announcement
 // reconnect, custody hamza search, contrast, optional assistant pack.
 import test from 'node:test';
@@ -141,16 +141,16 @@ test('assistant pack manifest, plan, sanitize, mechanism', () => {
                    'AssistantPackDir', 'llama.cpp sidecar'])
     assert.ok(rust.includes(s), 'rust ' + s);
   assert.match(html, /حزمة المساعد الذكي الاختيارية إن كانت منزّلة/, 'wipe keeps pack, named');
-  assert.ok(read('docs/assistant-pack.md').includes('غير مدمج في 1.1.96'));
+  assert.ok(read('docs/assistant-pack.md').includes('غير مدمج في 1.1.97'));
 });
 
-test('version 1.1.96 everywhere, small edition only', () => {
-  assert.match(html, /APP_VERSION = '1.1.96'/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.96');
-  assert.equal(JSON.parse(read('package-lock.json')).version, '1.1.96');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.96');
-  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.96"/);
-  assert.equal(read('src-tauri/Cargo.lock').match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1], '1.1.96');
+test('version 1.1.97 everywhere, small edition only', () => {
+  assert.match(html, /APP_VERSION = '1.1.97'/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.97');
+  assert.equal(JSON.parse(read('package-lock.json')).version, '1.1.97');
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.97');
+  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.97"/);
+  assert.equal(read('src-tauri/Cargo.lock').match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1], '1.1.97');
   const wf = read('.github/workflows/build.yml');
   assert.match(wf, /edition: \[light\]/);
 });

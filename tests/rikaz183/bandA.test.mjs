@@ -165,6 +165,6 @@ test('183A-10 quick-add from invoice registers in Items then selects the line',(
 test('183A export/import carries the new fields; version untouched by this band',()=>{
   assert.ok(B1.B1_STORES.includes('returns')&&B1.B1_STORES.includes('adjustments'),
     'whole records travel in the complete export');
-  assert.match(html,/APP_VERSION = '1.1.96'/,'coordinator bumps the version');
+  assert.match(html,/APP_VERSION = '1.1.97'/,'coordinator bumps the version');
   assert.ok(!/function genProfitRep|function showProfitRep/.test(html),'no profit page');
 });

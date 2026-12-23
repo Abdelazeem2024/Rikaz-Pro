@@ -66,7 +66,7 @@ if (!csp) {
 }
 const preset = String(args.preset || 'shipped');
 if (preset === 'no-attr') csp = csp.split(';').map((d) => d.trim()).filter((d) => d && !d.startsWith('script-src-attr')).join('; ');
-else if (preset === 'no-app') { /* control: app.js served empty below, so no delegation/boot; press must do nothing */ }
+else if (preset === 'no-delegation') { /* control: app.js served with only _installDelegation() withheld below; boot and licence still run, press must do nothing */ }
 else if (preset !== 'shipped') {
   console.error('unknown preset: ' + preset);
   process.exit(2);
@@ -132,6 +132,7 @@ const PROBE = `
     const splash=document.getElementById('splash'); const booted=!splash || splash.style.display==='none'; target = booted ? [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.offsetParent !== null) : null;
     if (!target) await wait(100);
   }
+  if (target) await wait(800); // let boot timers settle so the press is the only variable
   out.onclickTotal = document.querySelectorAll('[onclick]').length;
   out.delegatedTotal = document.querySelectorAll('[data-act-click],[data-fn-click]').length;
   out.onclickVisible = [...document.querySelectorAll('[data-act-click],[data-fn-click]')].filter((e) => e.offsetParent !== null).length;
@@ -139,6 +140,7 @@ const PROBE = `
   out.splashVisible = (()=>{const e=document.getElementById('splash'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
   out.loginVisible = (()=>{const e=document.getElementById('loginScreen'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
   out.bodyText = String(document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160);
+  out.pressChangedPage = false; out.mutations = 0; out.htmlGrew = false;
   out.pressed = target ? (target.tagName + '#' + (target.id || '') + ' ' + (target.getAttribute('data-act-click')||target.getAttribute('data-fn-click')||'')).slice(0, 80) : null;
   if (target) {
     const before = document.body.innerHTML.length;
@@ -198,7 +200,16 @@ const server = http.createServer((req, res) => {
     res.end(rel === '__stub.js' ? STUB : PROBE);
     return;
   }
-  if (preset === 'no-app' && rel === 'app.js') { res.setHeader('Content-Security-Policy', csp); res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.end('/* control: app withheld */'); return; }
+  if (preset === 'no-delegation' && rel === 'app.js') {
+    const src = fs.readFileSync(path.join(DIST, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+    const marker = '\n_installDelegation();\n';
+    const hits = src.split(marker).length - 1;
+    if (hits !== 1) { res.statusCode = 500; res.end('control marker hits=' + hits); return; }
+    res.setHeader('Content-Security-Policy', csp);
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    res.end(src.replace(marker, '\n/* control: delegation withheld; boot + licence unchanged */\n'));
+    return;
+  }
   const file = path.join(DIST, rel);
   if (!file.startsWith(DIST) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     res.statusCode = 404;
@@ -277,9 +288,11 @@ if (expect === 'pass') {
   if (r.licChipUnavailable) fail('the licence chip says the licence is unavailable: ' + r.licChip);
   if (r.errors.length) fail('the page raised errors while loading: ' + r.errors.join(' | '));
 } else if (expect === 'press-blocked') {
-  if (r.pressChangedPage !== false) fail('expected the button press to do nothing under this policy, but the page changed');
-  if (r.licLoaded !== true) fail('expected the licence module to load under this policy, so the press is the only variable');
-  console.log('CONTROL KILLED: the press did nothing while the licence loaded — the case can catch a dead page');
+  if (r.evalRan !== false) fail('eval is allowed in this browser, so the policy is not being applied');
+  if (!r.buttonsFound) fail('no delegated button was on screen, so the blocked press proves nothing');
+  if (r.pressChangedPage !== false) fail('expected the button press to do nothing with delegation withheld, but the page changed');
+  if (r.licLoaded !== true) fail('expected the licence module to load with delegation withheld, so the press is the only variable');
+  if (!process.exitCode) console.log('CONTROL KILLED: boot and licence loaded, a visible button was pressed, and nothing changed — the case can catch a dead page');
 } else {
   console.error('unknown expectation: ' + expect);
   process.exit(2);
