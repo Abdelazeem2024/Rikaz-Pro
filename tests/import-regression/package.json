@@ -1,0 +1,12 @@
+{
+  "name": "rikaz-import-regression",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Re-runnable import regression harness for Rikaz Pro (phase 1)",
+  "scripts": {
+    "test": "node --no-warnings run.mjs",
+    "mutations": "node --no-warnings mutate.mjs"
+  },
+  "dependencies": { "jsdom": "^31.0.0" }
+}

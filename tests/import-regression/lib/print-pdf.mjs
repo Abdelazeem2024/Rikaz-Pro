@@ -1,0 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+// Use the exact print iframe produced by the app. The base only resolves its bundled fonts.
+export function readPrinted(ctx, name, html) {
+  if (!/class="pcontent[ "]/.test(html)) throw Error('No application print document: ' + name);
+  const input = path.join(ctx.dir, name+'.html'), pdf = path.join(ctx.dir, name+'.pdf');
+  const base = pathToFileURL(ctx.appDir + path.sep).href;
+  fs.writeFileSync(input, html.replace('<head>', '<head><base href="'+base+'">'));
+  execFileSync(process.env.CHROME_BIN || 'google-chrome', [
+    '--headless=new', '--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-pdf-header-footer',
+    '--user-data-dir='+path.join(ctx.dir,'chrome'), '--print-to-pdf='+pdf, pathToFileURL(input).href,
+  ], {timeout:20000, stdio:'pipe'});
+  const out = execFileSync('pdftotext', ['-layout', pdf, '-'], {encoding:'utf8', timeout:5000});
+  if(!out.trim()) throw Error('Empty text from printed PDF: '+name);
+  const text = out.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
+  const coords=execFileSync('pdftotext',['-bbox-layout',pdf,'-'],{encoding:'utf8',timeout:5000});
+  return {text,coords};
+}
+
+export const yearFirst = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
+export const dayFirst = /(?<!\d)\d{2}-\d{2}-\d{4}(?!\d)/;
+export function printedPeriod(printed, from, to) {
+  // On RTL sheets the start date sits to the right of the end date. Read PDF word coordinates
+  // instead of assuming Poppler will return adjacent RTL runs in source order.
+  const words=[...printed.coords.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)<\/word>/g)]
+    .map(w=>({x:Number(w[1]),y:Number(w[2]),text:w[3].replace(/[^\d-]/g,'')}));
+  return words.some(a=>a.text===from && words.some(b=>b.text===to &&
+    Math.abs(a.y-b.y)<2 && a.x>b.x));
+}
