@@ -328,7 +328,7 @@ jobs:
           Stop-Process -Id $p.Id -Force
 
       # The same fact in three places, before the update: the rows in the database, the closing balance the
-      # statement prints, and the profit the report owns. The page is booted over the seeded database, so
+      # statement prints, and the expenses total the report owns. The page is booted over the seeded database, so
       # these are its own figures, not a re-implementation of them.
       - name: The seeded figures, read before the update
         shell: pwsh
@@ -425,7 +425,7 @@ jobs:
             @{ n='invoices in the database'; b=$b.rows.invoices; a=$a.rows.invoices },
             @{ n='invoices the page reads'; b=$b.invoicesInPage; a=$a.invoicesInPage },
             @{ n='statement closing balance'; b=$b.statementTotalText; a=$a.statementTotalText },
-            @{ n='profit report figure'; b=$b.profitTotalText; a=$a.profitTotalText }
+            @{ n='expenses report figure'; b=$b.profitTotalText; a=$a.profitTotalText }
           )
           foreach ($r in $rows) { Write-Host ("{0}: {1} -> {2}" -f $r.n, $r.b, $r.a) }
           $bad = $rows | Where-Object { $_.b -ne $_.a }
