@@ -1,6 +1,7 @@
 // EXT-15 owner decision 2026-12-22: Rikaz is for companies/distributors; the delegate
 // is that company/distributor's own sales rep, NOT a supplier rep (Agri Plus meaning).
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { APP_VERSION } from '../app-version.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
@@ -56,4 +57,4 @@ test('EXT-15 delegate account simulation: sales/collections/returns/commission/b
   const sup=C.acctSupplierLedger(9,book,null,null);
   assert.equal(sup.balance,1200); // 2000-500-300 owed TO supplier
 });
-test('version 1.1.97',()=>{ assert.match(html,/APP_VERSION = '1.1.97'/); });
+test('version consistent',()=>{ assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'")); });

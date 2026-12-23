@@ -1,6 +1,7 @@
 // B8 (1.1.77): assistant greetings/shop queries, no long in-program text,
 // window-first startup order, contrast, print CSS self-contained, privacy.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -128,6 +129,6 @@ test('WebView2 editions config + docs, version untouched', () => {
   assert.match(doc, /النسخة الصغيرة فقط/); assert.match(doc, /لا يُبنى/); // owner: light only, full deferred
   const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8').replace(/\r\n/g,'\n');
   assert.match(wf, /edition: \[light\]/); // owner: small edition only now
-  assert.equal(conf.version, '1.1.97');
-  assert.match(html, /APP_VERSION = '1.1.97'/);
+  assert.equal(conf.version, APP_VERSION);
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
 });

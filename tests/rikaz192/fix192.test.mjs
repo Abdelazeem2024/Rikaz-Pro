@@ -2,6 +2,7 @@
 // auto-update toggle, assistant hijack/context/spelling, announcement
 // reconnect, custody hamza search, contrast, optional assistant pack.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,16 +142,21 @@ test('assistant pack manifest, plan, sanitize, mechanism', () => {
                    'AssistantPackDir', 'llama.cpp sidecar'])
     assert.ok(rust.includes(s), 'rust ' + s);
   assert.match(html, /حزمة المساعد الذكي الاختيارية إن كانت منزّلة/, 'wipe keeps pack, named');
-  assert.ok(read('docs/assistant-pack.md').includes('غير مدمج في 1.1.97'));
+  assert.ok(read('docs/assistant-pack.md').includes('غير مدمج بعد'));
 });
 
-test('version 1.1.97 everywhere, small edition only', () => {
-  assert.match(html, /APP_VERSION = '1.1.97'/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.97');
-  assert.equal(JSON.parse(read('package-lock.json')).version, '1.1.97');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.97');
-  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.97"/);
-  assert.equal(read('src-tauri/Cargo.lock').match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1], '1.1.97');
+test('version consistent everywhere, small edition only', () => {
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
+  assert.equal(JSON.parse(read('package.json')).version, APP_VERSION);
+  assert.equal(JSON.parse(read('package-lock.json')).version, APP_VERSION);
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, APP_VERSION);
+  assert.match(read('src-tauri/Cargo.toml'), new RegExp('version = "'+APP_VERSION.replace(/\./g,'\\.')+'"'));
+  assert.equal(read('src-tauri/Cargo.lock').match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1], APP_VERSION);
+  // 1.1.98 guard: no test may hardcode a manifest/offered version — it strands
+  // on the next bump (download-cap offered 1.1.77 to app 1.1.97 = «current»).
+  const cap = read('tests/real-bytes/download-cap.mjs');
+  assert.ok(cap.includes('NEXT_VERSION'), 'download-cap derives offered version');
+  assert.ok(!/'--version',\s*'1\./.test(cap), 'download-cap must not hardcode --version');
   const wf = read('.github/workflows/build.yml');
   assert.match(wf, /edition: \[light\]/);
 });

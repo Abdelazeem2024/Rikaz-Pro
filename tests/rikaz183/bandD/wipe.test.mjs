@@ -7,6 +7,7 @@
 // old backups gone, export-after-wipe empty, restart state = first run.
 // Run: node --test tests/rikaz183/bandD/wipe.test.mjs
 import test from 'node:test';
+import { APP_VERSION } from '../../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -223,6 +224,6 @@ test('wipe wiring in index.html: dynamic enumeration, survives text, memory rese
   const carried = script.slice(script.indexOf('function backupCarried'),
     script.indexOf('async function autoBackupRun'));
   assert.ok(!carried.includes("purpose==='clear'"), 'clear counts everything but licence');
-  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], '1.1.97', 'version bumped centrally in this band');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version, '1.1.97');
+  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], APP_VERSION, 'version bumped centrally in this band');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version, APP_VERSION);
 });

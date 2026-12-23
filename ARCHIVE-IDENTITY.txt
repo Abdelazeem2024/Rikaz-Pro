@@ -1,31 +1,25 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.1.97
-Supersedes 1.1.96 — 1.1.96 CANCELLED, do not build or upload it
-Cut: 2026-12-23 — CSP control fix: preset=no-delegation withholds only
-_installDelegation() from served app.js; boot + licence load unchanged,
-visible button pressed, nothing changes (old no-app control also killed
-licLoadMod/boot, so it proved nothing). All workflows/steps preflighted
-statically: YAML parses, referenced scripts exist, actions pinned.
-Earlier CI fixes retained:
-rust-negative-controls all 7 controls killed statically (R-085 fixture uses
-production create_schema + ORDER BY DESC companion; R-069/R-075 caps pinned
-absolute 64 / 256MiB / 32MiB, no arithmetic on mutated constants);
-Node gate second fail was channel-env leak in build-config test (hermetic
-cleanEnv scrubs all four RIKAZ_* vars) + H3 perf best-of-3 same 2500ms limit
-with exact correctness asserts (0 problems, commission 25000, aging 500).
-Gate: 369/369 LF and 369/369 whole tree CRLF; copy-dist ok under CRLF;
-release build with empty channel refuses as designed.
+version: 1.1.98
+Supersedes 1.1.97 — 1.1.97 CANCELLED, do not build or upload it
+Cut: 2026-12-23 — download-cap CI fix: manifest version was hardcoded
+1.1.77, no longer newer than app 1.1.97, so page said «current» and the
+mutate run measured no download. All version-relative tests now derive
+from APP_VERSION via tests/app-version.mjs (NEXT/PREV/bump): download-cap,
+updater harness/offered/tampered, manifest-tool, and every current-version
+assertion. Licence-expiry date bomb in import-regression made dynamic.
+Guard in fix192 refuses hardcoded --version in download-cap again.
+Gate: 369/369 LF, 369/369 whole tree CRLF, 369/369 channel vars set;
+copy-dist ok under CRLF; YAML parses.
 Small/light edition only. PROD-003 + PROD-009; trial 30 days then lock
 except Settings. No costs/profits; expenses independent; custody
 guidance-only; commission to collector in his period.
-Assistant pack mechanism as 1.1.92; llama.cpp sidecar NOT bundled yet.
-index.html sha256: 4c572967bbf58da2d00bc4f1f311a92297b1e824a54db8f9d18e28b943352130
+Assistant pack mechanism; llama.cpp sidecar NOT bundled yet.
+index.html sha256: a18ff030b5906665fa0792ad23d7ebaaf42bf209018ad7a185ca7fb68e518291
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
 src-tauri/src/main.rs sha256: 0aa46ec8cb71c76cc86dc82286d616d3546c8c187e3baec6a49d166921891045
-src-tauri/tauri.conf.json sha256: a305b1c535c4097760d93b621a26e3d379a3e955e1b9f348b1d7ebf34bb01afe
-Cargo.lock synced to 1.1.97, gated by version.mjs --check.
+src-tauri/tauri.conf.json sha256: 311d02c205c9ee541ce4afffcd6e1aad3b2d620cf0556d7e19f33fb63404f490
+Cargo.lock synced to 1.1.98, gated by version.mjs --check.
 Channel closed until one-time setup (deploy-target + 4 public Variables;
 private keys local only).
-Rust not compiled locally (no cargo); CI build, Windows install,
-printer/WhatsApp/Excel/generator-code and real pack download on device
-still required. Nothing uploaded.
+Rust/browser CI, Windows install, printer/WhatsApp/Excel/generator-code
+and real pack download on device still required. Nothing uploaded.

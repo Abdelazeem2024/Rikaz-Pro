@@ -4,6 +4,7 @@
 // Real retNet/adjNet are extracted from index.html (not harness copies —
 // the Band A harness copy had the reversal sign backwards).
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import { assertChannelState } from '../channel-state.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -324,5 +325,5 @@ test('update channel gate: release refuses empty deploy target, local loopback o
   for (const src of [html, rust])
     assert.ok(!src.includes('BEGIN PRIVATE KEY') && !src.includes('BEGIN OPENSSH PRIVATE KEY'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version,
-    '1.1.97', 'version bumped at packaging');
+    APP_VERSION, 'version bumped at packaging');
 });

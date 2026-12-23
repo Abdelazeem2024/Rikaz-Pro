@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
+import { NEXT_VERSION } from '../app-version.mjs';
 
 const args = {};
 {
@@ -130,7 +131,7 @@ function signManifest(workDir, keyPath) {
   const r = spawnSync(process.execPath, [
     path.join(ROOT, 'tools', 'update', 'make-manifest.mjs'),
     '--installer', installer,
-    '--version', '1.1.77',
+    '--version', NEXT_VERSION, // always newer than APP_VERSION, derived — never hardcode
     '--feed-url', 'https://127.0.0.1:' + PORT + '/manifest.json',
     '--out-dir', out,
     '--key-file', keyPath,
@@ -163,6 +164,10 @@ window.__TAURI__ = { core: { invoke: async (cmd, a) => {
     case 'backup_write': return { path: 'x', bytes: 0, sha256: '' };
     case 'backup_read': return { content: '{}', bytes: 2, sha256: '' };
     case 'save_file_dialog': return null;
+    case 'startup_status': return { ready: true };
+    case 'hw_fingerprint': return '';
+    case 'assistant_pack_status': return { installed: false };
+    case 'clipboard_write_text': return null;
     case 'update_temp_file': return 'C:\\\\updates\\\\' + String(a.filename || 'rikaz-update.msi');
     case 'update_write_chunk': { const cur = files.get(a.path) || 0; files.set(a.path, cur + (a.data ? String(a.data).length : 0)); window.__written = (window.__written || 0) + 1; return files.get(a.path); }
     case 'update_abort': files.delete(a.path); return null;

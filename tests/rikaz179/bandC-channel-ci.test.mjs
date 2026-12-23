@@ -2,6 +2,7 @@
 // SHA pinning stays a named remainder: no action SHAs exist in the tree and
 // none may be invented; this test asserts that state honestly.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import { assertChannelState } from '../channel-state.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -117,9 +118,9 @@ test('R-091 workflows: permissions, persist-credentials, locked, node 22, npm ci
   for(const u of uses) assert.match(u,/@[0-9a-f]{40}$/,'SHA-pinned: '+u);
 });
 
-test('version 1.1.97 everywhere (packaging bump)', () => {
-  assert.match(read('index.html'), /APP_VERSION\s*=\s*'1.1.97'/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.97');
-  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.97"/);
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.97');
+test('version consistent everywhere (packaging bump)', () => {
+  assert.ok(read('index.html').includes("APP_VERSION = '"+APP_VERSION+"'"));
+  assert.equal(JSON.parse(read('package.json')).version, APP_VERSION);
+  assert.match(read('src-tauri/Cargo.toml'), new RegExp('version = "'+APP_VERSION.replace(/\./g,'\\.')+'"'));
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, APP_VERSION);
 });

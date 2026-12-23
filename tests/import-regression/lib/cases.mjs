@@ -2257,8 +2257,9 @@ function staticRustCases() {
       run: async ctx => {
         const app = ctx.app;
         const k = licTestKey(app);
-        const feb30 = k.code({ machineId: HW_A, type: 'YEAR', expiry: '20270230' });   // would slide to 2 March 2027
-        const good = k.code({ machineId: HW_A, type: 'YEAR', expiry: '20270101' });
+        const yr = new Date().getFullYear() + 2; // derived: a fixed expiry becomes a date bomb
+        const feb30 = k.code({ machineId: HW_A, type: 'YEAR', expiry: yr + '0230' });
+        const good = k.code({ machineId: HW_A, type: 'YEAR', expiry: yr + '0101' });
         const short = k.code({ machineId: HW_A, type: 'YEAR', expiry: '2027' });
         const r = await app.run(`
           const feb30=${JSON.stringify(feb30)}, good=${JSON.stringify(good)}, short=${JSON.stringify(short)};
@@ -2270,7 +2271,7 @@ function staticRustCases() {
         ctx.check('and it is refused as an invalid date, not accepted as 2 March',
           /تاريخ انتهاء غير صالح/.test(r.feb30.message) && r.feb30.expiresAt === null, JSON.stringify(r.feb30));
         ctx.check('a valid yearly expiry on the same machine is accepted, so the refusal is the date and not the code',
-          r.good.valid === true && /2027-01-01/.test(String(r.good.expiresAt)), JSON.stringify(r.good));
+          r.good.valid === true && String(r.good.expiresAt).includes((new Date().getFullYear() + 2) + '-01-01'), JSON.stringify(r.good));
         ctx.check('a four-digit expiry is still refused', r.short.valid === false, JSON.stringify(r.short));
         return r;
       },

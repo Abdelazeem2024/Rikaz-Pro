@@ -3,6 +3,7 @@
 // XSS sink lint, delegation/CSP, docs truth, Rust caps/migration static guards.
 // Run: node --test tests/rikaz179/bandB-data.test.mjs
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -354,7 +355,7 @@ test('N-30 docs truth + identity gate', () => {
   assert.ok(reg.includes('Historical register for 1.1.76'));
   assert.ok(fs.existsSync(path.join(root, 'tools/check-identity.mjs')), 'identity gate script exists');
   // version bumped at packaging to 1.1.80
-  assert.ok(/APP_VERSION\s*=\s*'1.1.97'/.test(html));
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
   // encrypted export UI: modal, no prompt() for password, short labels
   assert.ok(html.includes('id="encPwModal"') && html.includes('تصدير مشفّر كامل'));

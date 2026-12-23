@@ -2,6 +2,7 @@
 // who COLLECTED the money in that period. Client transfer A->B never moves
 // A's past collections; B earns only what B collects, at B's rate then.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import { C, html } from '../rikaz188/lib.mjs';
 
@@ -90,6 +91,6 @@ test('item rename: old invoice keeps prodName snapshot on invoice/statement surf
   assert.equal(pl.rows.find(r => r.prodId === 100).name, 'سماد جديد');
 });
 
-test('version 1.1.97, small edition only', () => {
-  assert.match(html, /APP_VERSION = '1.1.97'/);
+test('version consistent, small edition only', () => {
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
 });

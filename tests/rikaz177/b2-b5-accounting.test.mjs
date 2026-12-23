@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -298,7 +299,7 @@ test('static guards: stores in JS+Rust, format v12, app 1.1.90, page + guards wi
     assert.ok(rust.includes(`"${st}"`), st + ' in Rust allowlist');
   }
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
-  assert.ok(html.includes("APP_VERSION = '1.1.97'"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(html.includes('id="page-accounting"'));
   assert.ok(html.includes('acctAddExpenseItem') && html.includes('>إضافة صنف</button>'));
   assert.ok(html.includes('deleteFinSettlement'));

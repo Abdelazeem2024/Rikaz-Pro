@@ -1,6 +1,7 @@
 // Rikaz 1.1.86 — final-simulation defects SIM186-1..8 (base 1.1.85 cancelled).
 // Every number hand-checked; failing-first against 1.1.85.
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { APP_VERSION } from '../app-version.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
@@ -180,13 +181,13 @@ test('SIM186-8 abRestore/importText refuse writes during trial lock',()=>{
   assert.match(ab.slice(0,400),/if\(!licGuardWrite\(\)\) return false;/,'abRestore guarded at entry');
 });
 
-test('SIM186-9 version 1.1.97 everywhere, small edition, PROD-003/009',()=>{
-  assert.match(html,/const APP_VERSION = '1.1.97';/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8').replace(/\r\n/g,'\n')).version,'1.1.97');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'src-tauri/tauri.conf.json'),'utf8').replace(/\r\n/g,'\n')).version,'1.1.97');
-  assert.match(fs.readFileSync(path.join(root,'src-tauri/Cargo.toml'),'utf8').replace(/\r\n/g,'\n'),/^version = "1.1.97"$/m);
+test('SIM186-9 version consistent everywhere, small edition, PROD-003/009',()=>{
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8').replace(/\r\n/g,'\n')).version,APP_VERSION);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'src-tauri/tauri.conf.json'),'utf8').replace(/\r\n/g,'\n')).version,APP_VERSION);
+  assert.match(fs.readFileSync(path.join(root,'src-tauri/Cargo.toml'),'utf8').replace(/\r\n/g,'\n'),new RegExp('^version = "'+APP_VERSION.replace(/\./g,'\\.')+'"$','m'));
   const lock=fs.readFileSync(path.join(root,'src-tauri/Cargo.lock'),'utf8').replace(/\r\n/g,'\n');
-  assert.equal(lock.match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1],'1.1.97');
+  assert.equal(lock.match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1],APP_VERSION);
   const lic=fs.readFileSync(path.join(root,'license.cjs'),'utf8').replace(/\r\n/g,'\n');
   assert.match(lic,/PROD-003/); assert.match(lic,/PROD-009/);
 });

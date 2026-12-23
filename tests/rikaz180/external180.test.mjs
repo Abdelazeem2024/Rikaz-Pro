@@ -1,5 +1,6 @@
 // External sheets 1+2 adjudication fixes (1.1.84): each item own guard.
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { APP_VERSION } from '../app-version.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
@@ -80,7 +81,7 @@ test('no profit page/cost reintroduced',()=>{
   assert.ok(!html.includes('function acctProfit'));
   assert.match(html,/Quantities only — Rikaz carries no item cost/);
 });
-test('version 1.1.97',()=>{ assert.match(html,/APP_VERSION = '1.1.97'/); });
+test('version consistent',()=>{ assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'")); });
 test('adversarial: licence mirror gated on plan, all rows proven same device',()=>{
   assert.ok(!html.includes('_licSameDevice'),'self-asserted file hw no longer trusted');
   assert.match(html,/if\(_licPlan!=='applied'\)\{ const i=apply\.findIndex\(\(\[k\]\)=>k==='rikazLic_v1'\)/);

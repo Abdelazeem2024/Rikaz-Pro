@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { APP_VERSION } from '../app-version.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const APP = process.env.RIKAZ_APP || path.resolve(HERE, '..', '..');
@@ -123,7 +124,7 @@ export function createUpdater(opts) {
     clearInterval,
     navigator: { onLine: o.onLine !== false },
     C: state,
-    APP_VERSION: o.appVersion || '1.1.70',
+    APP_VERSION: o.appVersion || APP_VERSION,
     idbPutSettings: async () => { records.settingsWrites += 1; },
     settingsPatch: async (patch) => { Object.assign(state.settings, patch); records.settingsWrites += 1; },
     notifyPush: (item) => { records.notifications.push({ type: 'push', item }); return item && item.key; },

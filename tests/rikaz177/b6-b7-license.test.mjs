@@ -3,6 +3,7 @@
 // parsing/count, low-stock/badge, prune-last-two, and static guards that the
 // shipped tree carries no private-key-in-GitHub path. No real keys/accounts.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import { assertChannelState } from '../channel-state.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -201,7 +202,7 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   assert.match(policy, /img-src[^;]*https:\/\/ann\.example\.test/);
   assert.match(policy, /media-src[^;]*https:\/\/ann\.example\.test/);
   assert.ok(!/https:(;| )/.test(policy), 'no bare https: in CSP');
-  assert.ok(html.includes("const APP_VERSION = '1.1.97';"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(html.includes('licGuardWrite()'), 'lock reaches save paths');
   assert.ok(html.includes('loginLockUntil'), 'login lockout');
   assert.ok(html.includes('pwGateAdmin'), 'profit first-setter owner check');

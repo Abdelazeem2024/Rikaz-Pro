@@ -1,6 +1,7 @@
 // Rikaz 1.1.84 Band B — items 3/9/12/14 pure core + wiring.
 // No cost/profit anywhere; delegate = company/distributor sales rep.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -198,7 +199,7 @@ test('item 12: invoice filter shared, batch cap/order/empty named', () => {
 });
 
 test('item 13 inventory + CSP allowlist + no version bump', () => {
-  assert.equal(pkg.version, '1.1.97', 'no version bump in this band');
+  assert.equal(pkg.version, APP_VERSION, 'no version bump in this band');
   const allow = new Set(html.match(/const _ACT_ALLOW_NAMES=\[([\s\S]*?)\];/)[1]
     .match(/'(\w+)'/g).map(x => x.slice(1, -1)));
   for (const f of new Set([...html.matchAll(/data-fn-\w+="(\w+)"/g)].map(m => m[1])))

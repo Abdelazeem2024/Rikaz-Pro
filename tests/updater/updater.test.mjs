@@ -10,9 +10,10 @@ import test from 'node:test';
 
 import { createUpdater, makeFetch, newSigningKey } from './harness.mjs';
 import { assembleManifest, signManifest } from '../../tools/update/lib/manifest.mjs';
+import { APP_VERSION, NEXT_VERSION, bumpVersion } from '../app-version.mjs';
 
 const FEED = 'https://updates.example.test/rikaz/manifest.json';
-const ART = 'https://updates.example.test/rikaz/RikazPro-1.1.71-x64.msi';
+const ART = 'https://updates.example.test/rikaz/RikazPro-' + NEXT_VERSION + '-x64.msi';
 
 function workdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-upd-'));
@@ -26,11 +27,11 @@ function installerBytes(n) {
 function goodManifest(dir, opts) {
   const o = opts || {};
   const bytes = o.bytes || installerBytes();
-  const name = o.name || 'RikazPro-1.1.71-x64.msi';
+  const name = o.name || 'RikazPro-' + NEXT_VERSION + '-x64.msi';
   const installer = path.join(dir, name);
   fs.writeFileSync(installer, bytes);
   const key = o.key || newSigningKey();
-  const m = assembleManifest({ installerPath: installer, version: o.version || '1.1.71', feedUrl: FEED });
+  const m = assembleManifest({ installerPath: installer, version: o.version || NEXT_VERSION, feedUrl: FEED });
   m.signature = signManifest(m, key.privateKey);
   return { manifest: m, bytes, key, installer };
 }
@@ -49,7 +50,7 @@ async function runOffer(mutate, opts) {
     feedUrl: o.feedUrl === undefined ? FEED : o.feedUrl,
     publicKey: o.publicKey === undefined ? built.key.publicKeyB64 : o.publicKey,
     fetchImpl,
-    appVersion: o.appVersion || '1.1.70',
+    appVersion: o.appVersion || APP_VERSION,
   });
   const result = await u.api.updateTick('test');
   return { u, result, built, manifest };
@@ -58,7 +59,7 @@ async function runOffer(mutate, opts) {
 test('مانيفست سليم: يُعرض التحديث على المستخدم ولا يبدأ أي تنزيل', async () => {
   const { u, result } = await runOffer();
   assert.equal(result.status, 'available');
-  assert.equal(u.view().offeredVersion, '1.1.71', 'المستخدم يشوف «تحديث جديد متاح: 1.1.71»');
+  assert.equal(u.view().offeredVersion, NEXT_VERSION, 'المستخدم يشوف «تحديث جديد متاح»');
   assert.equal(u.view().installed, false, 'لا تثبيت قبل ضغط المستخدم');
   assert.equal(u.records.invokes.filter((i) => i.cmd === 'update_temp_file').length, 0, 'لا ملف مؤقت قبل الإذن');
 });
@@ -72,9 +73,9 @@ test('مانيفست سليم ثم ضغط «تنزيل وتثبيت»: يُنز�
 });
 
 test('نسخة مُعدَّلة في المانيفست: يُرفض ويُعرض تحذير ولا تنزيل', async () => {
-  const { u, result } = await runOffer((m) => { m.version = '1.1.72'; });
+  const { u, result } = await runOffer((m) => { m.version = bumpVersion(NEXT_VERSION, 1); });
   assert.equal(result.status, 'unverified');
-  assert.equal(u.view().unverifiedVersion, '1.1.72', 'المستخدم يشوف «يوجد إصدار أحدث (1.1.72) لكن توقيعه لم يُتحقق منه»');
+  assert.equal(u.view().unverifiedVersion, bumpVersion(NEXT_VERSION, 1));
   assert.equal(u.view().offeredVersion, null, 'لا عرض تحديث موثوق');
   assert.equal(u.view().installed, false);
   assert.equal(u.records.invokes.filter((i) => i.cmd === 'update_temp_file').length, 0, 'لا تنزيل قبل التحقق');
@@ -95,7 +96,7 @@ test('size مُعدَّل في المانيفست: يُرفض ولا تنزيل'
 });
 
 test('url مُعدَّل في المانيفست: يُرفض ولا تنزيل', async () => {
-  const { u, result } = await runOffer((m) => { m.url = 'https://evil.example.test/rikaz/RikazPro-1.1.71-x64.msi'; });
+  const { u, result } = await runOffer((m) => { m.url = 'https://evil.example.test/rikaz/RikazPro-' + NEXT_VERSION + '-x64.msi'; });
   assert.equal(result.status, 'unverified');
   assert.ok(u.view().unverifiedTitle);
   assert.equal(u.view().installed, false);
@@ -132,7 +133,7 @@ test('مانيفست ناقص حقلًا: نتيجة offline بلا انهيار
 });
 
 test('رقم نسخة ليس ثلاثة أجزاء رقمية: نتيجة offline بلا انهيار', async () => {
-  for (const bad of ['1.1.71.2', '1.1', 'v1.1.71', '1.1.x']) {
+  for (const bad of [NEXT_VERSION + '.2', '1.1', 'v' + NEXT_VERSION, '1.1.x']) {
     const { u, result } = await runOffer((m) => { m.version = bad; });
     assert.equal(result.status, 'offline', 'نسخة ' + bad + ' ⇒ offline');
     assert.equal(u.view().installed, false);
@@ -214,7 +215,7 @@ test('توقيع فاشل ثم مانيفست سليم في الفحص التا�
   served = built.manifest;
   const second = await u.api.updateTick('timer');
   assert.equal(second.status, 'available', 'الفحص التالي لم يُحجَب: التوقيع الفاشل لم يُحسَب فحصًا مكتملًا');
-  assert.equal(u.view().offeredVersion, '1.1.71', 'التحديث السليم معروض بعد الإصلاح');
+  assert.equal(u.view().offeredVersion, NEXT_VERSION, 'التحديث السليم معروض بعد الإصلاح');
 
   const third = await u.api.updateTick('timer');
   assert.equal(third.status, 'not-due', 'الفحص الناجح وحده يسجّل وقته ويحجب التالي 24 ساعة');
@@ -223,7 +224,7 @@ test('توقيع فاشل ثم مانيفست سليم في الفحص التا�
 test('مانيفست مرفوض الشكل ثم سليم: يُعاد الفحص ولا يُحجَب', async () => {
   const dir = workdir();
   const built = goodManifest(dir);
-  let served = '{"version":"1.1.71"}';
+  let served = JSON.stringify({ version: NEXT_VERSION });
   const fetchImpl = async (url) => {
     if (String(url) === FEED) return { ok: true, status: 200, text: async () => served, body: null };
     return { ok: false, status: 404, text: async () => '', body: null };
@@ -232,7 +233,7 @@ test('مانيفست مرفوض الشكل ثم سليم: يُعاد الفحص 
   assert.equal((await u.api.updateTick('boot')).status, 'offline');
   served = JSON.stringify(built.manifest);
   assert.equal((await u.api.updateTick('timer')).status, 'available');
-  assert.equal(u.view().offeredVersion, '1.1.71');
+  assert.equal(u.view().offeredVersion, NEXT_VERSION);
 });
 
 test('البوابة: فحص واحد كل 24 ساعة من آخر فحص ناجح', async () => {

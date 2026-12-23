@@ -1,5 +1,6 @@
 // Rikaz 1.1.84 Band A — items 1,2,4,5,6,7,8,10 (base 1.1.84, no version bump here).
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { APP_VERSION } from '../app-version.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
@@ -165,6 +166,6 @@ test('183A-10 quick-add from invoice registers in Items then selects the line',(
 test('183A export/import carries the new fields; version untouched by this band',()=>{
   assert.ok(B1.B1_STORES.includes('returns')&&B1.B1_STORES.includes('adjustments'),
     'whole records travel in the complete export');
-  assert.match(html,/APP_VERSION = '1.1.97'/,'coordinator bumps the version');
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(!/function genProfitRep|function showProfitRep/.test(html),'no profit page');
 });

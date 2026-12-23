@@ -10062,7 +10062,7 @@ const ASST_PACK_MANIFEST={
   url:'https://huggingface.co/ibm-granite/granite-4.0-350m-GGUF/resolve/e9eb7109c8415b16669bb0a2207c151babc4d18a/granite-4.0-350m-Q4_K_M.gguf',
   sha256:'771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52',
   size:236985760, license:'Apache-2.0',
-  runtime:'llama.cpp sidecar — not bundled in 1.1.92 (see docs/assistant-pack.md)'};
+  runtime:'llama.cpp sidecar — not bundled yet (see docs/assistant-pack.md)'};
 function asstPackValidate(m){
   m=m||{};
   if(!/^[A-Za-z0-9._-]+\.gguf$/.test(String(m.fileName||''))) return {ok:false,error:'bad-file'};
@@ -14571,7 +14571,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.1.97';
+const APP_VERSION = '1.1.98';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

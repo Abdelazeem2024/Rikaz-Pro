@@ -1,6 +1,7 @@
 // Dedicated verifier (1.1.90): every defect item re-checked from a different
 // angle than fix188.test.mjs; fixing one must not break another.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import { assertChannelState } from '../channel-state.mjs';
 import assert from 'node:assert/strict';
 import { C, B1, B67, CUST, WA, html, readTree } from './lib.mjs';
@@ -62,8 +63,8 @@ test('VERIFIER custody/wa/stale/draft/notify wiring',()=>{
 });
 test('VERIFIER build/channel/scope guards',()=>{
   const conf=JSON.parse(readTree('src-tauri/tauri.conf.json'));
-  assert.equal(conf.version,'1.1.97');
-  assert.match(html,/APP_VERSION = '1.1.97'/);
+  assert.equal(conf.version,APP_VERSION);
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(!/cargo[^\n]*--locked|tauri build[^\n]*--locked/.test(readTree('.github/workflows/build.yml')),'no --locked first build');
   const lock=readTree('src-tauri/Cargo.lock');
   // Lock may lack ed25519-dalek before first CI build (cargo resolves, no --locked)

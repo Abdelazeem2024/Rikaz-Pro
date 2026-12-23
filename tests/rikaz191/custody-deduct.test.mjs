@@ -4,6 +4,7 @@
 // damaged never restocks sellable); sound return 3 (custody 5, stock 93).
 // Edit damage 2->4: custody 3, stock 93. Delete return: custody 6, stock 90.
 import test from 'node:test';
+import { APP_VERSION } from '../app-version.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -106,9 +107,9 @@ test('assistant answers custody incl. today deduction; export round-trip', () =>
   assert.equal(stock(back), 93, 'restored file restocks identically');
 });
 
-test('version 1.1.97, small edition only', () => {
-  assert.match(html, /const APP_VERSION = '1.1.97';/);
+test('version consistent, small edition only', () => {
+  assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
-  assert.equal(conf.version, '1.1.97');
+  assert.equal(conf.version, APP_VERSION);
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
 });
