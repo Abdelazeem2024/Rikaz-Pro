@@ -98,13 +98,13 @@ jobs:
         shell: pwsh
         run: node tools/update/verify-ci-artifact.mjs --msi "${{ steps.msi.outputs.path }}" --version "${{ steps.appver.outputs.version }}"
       - name: Upload MSI artifact (owner signs and publishes locally)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.msi.outputs.name }}
           path: ${{ steps.msi.outputs.path }}
           if-no-files-found: error
       - name: Upload regenerated Cargo.lock (owner commits it once after first successful build)
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Cargo.lock-regenerated
           path: src-tauri/Cargo.lock

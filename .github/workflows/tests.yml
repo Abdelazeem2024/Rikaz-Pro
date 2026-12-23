@@ -129,7 +129,7 @@ jobs:
             if (s.fail||s.error) process.exit(1);
           "
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: money-tree-results-linux
@@ -180,7 +180,7 @@ jobs:
           node --no-warnings rebuild-results.mjs
           node -e "const s=require('./results/summary.json'); const c=require('crypto'), fs=require('fs'); const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex'); console.log('tree rosetta_desktop_176#'+h.slice(0,8)); console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)'); if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); } if (s.fail||s.error) process.exit(1);"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: money-tree-results-windows
@@ -454,7 +454,7 @@ jobs:
             Write-Host "uninstall $($e.ProductCode): exit $($r.ExitCode)"
           }
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: installer-acceptance-logs
