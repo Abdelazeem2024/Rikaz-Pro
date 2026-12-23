@@ -40,7 +40,7 @@ function readUpdateConfig(argv, env) {
 // ── Stage 1: the page's inline script becomes a file, and the licence module stops needing eval ──
 // Each replacement is anchored on an exact string and refuses to run if the anchor is not there exactly
 // once. A silent no-op here would ship a page that looks fine and dies under the policy.
-const APP_SCRIPT_OPEN = '<script>\n';
+const APP_SCRIPT_OPEN_RE = /<script>\r?\n/; // CRLF-safe: GitHub web upload may convert line endings
 const LICENCE_CALL =
   "    new Function('require','module','exports','Buffer',source)(requireShim,module,module.exports,Buf);";
 const LICENCE_CALL_REPLACEMENT =
@@ -49,13 +49,15 @@ const LICENCE_CALL_REPLACEMENT =
   '    f(requireShim,module,module.exports,Buf);';
 
 function externalizeScripts(html, licenceSource) {
-  const openAt = html.lastIndexOf(APP_SCRIPT_OPEN);
-  if (openAt < 0) throw new Error('لم أجد كتلة السكربت الرئيسية في index.html');
-  const bodyStart = openAt + APP_SCRIPT_OPEN.length;
+  const matches = [...html.matchAll(new RegExp(APP_SCRIPT_OPEN_RE.source, 'g'))];
+  const last = matches[matches.length - 1];
+  if (!last) throw new Error('لم أجد كتلة السكربت الرئيسية في index.html');
+  const openAt = last.index;
+  const bodyStart = openAt + last[0].length;
   const closeAt = html.indexOf('</script>', bodyStart);
   if (closeAt < 0) throw new Error('كتلة السكربت الرئيسية بلا إغلاق');
   const body = html.slice(bodyStart, closeAt);
-  if (html.indexOf(APP_SCRIPT_OPEN, openAt + 1) >= 0) {
+  if (matches.some((m) => m.index > openAt)) {
     throw new Error('أكثر من كتلة سكربت واحدة بعد نقطة القطع — التحويل يرفض التخمين');
   }
   const hits = body.split(LICENCE_CALL).length - 1;

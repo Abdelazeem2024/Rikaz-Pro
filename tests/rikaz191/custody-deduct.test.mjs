@@ -106,9 +106,9 @@ test('assistant answers custody incl. today deduction; export round-trip', () =>
   assert.equal(stock(back), 93, 'restored file restocks identically');
 });
 
-test('version 1.1.92, small edition only', () => {
-  assert.match(html, /const APP_VERSION = '1\.1\.92';/);
+test('version 1.1.93, small edition only', () => {
+  assert.match(html, /const APP_VERSION = '1.1.93';/);
   const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
-  assert.equal(conf.version, '1.1.92');
+  assert.equal(conf.version, '1.1.93');
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
 });

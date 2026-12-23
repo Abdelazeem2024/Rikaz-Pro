@@ -56,4 +56,4 @@ test('EXT-15 delegate account simulation: sales/collections/returns/commission/b
   const sup=C.acctSupplierLedger(9,book,null,null);
   assert.equal(sup.balance,1200); // 2000-500-300 owed TO supplier
 });
-test('version 1.1.92',()=>{ assert.match(html,/APP_VERSION = '1\.1\.92'/); });
+test('version 1.1.93',()=>{ assert.match(html,/APP_VERSION = '1.1.93'/); });

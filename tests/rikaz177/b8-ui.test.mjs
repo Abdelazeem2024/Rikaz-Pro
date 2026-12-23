@@ -128,6 +128,6 @@ test('WebView2 editions config + docs, version untouched', () => {
   assert.match(doc, /النسخة الصغيرة فقط/); assert.match(doc, /لا يُبنى/); // owner: light only, full deferred
   const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8');
   assert.match(wf, /edition: \[light\]/); // owner: small edition only now
-  assert.equal(conf.version, '1.1.92');
-  assert.match(html, /APP_VERSION = '1\.1\.92'/);
+  assert.equal(conf.version, '1.1.93');
+  assert.match(html, /APP_VERSION = '1.1.93'/);
 });

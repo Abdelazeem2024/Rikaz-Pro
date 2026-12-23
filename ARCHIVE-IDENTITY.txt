@@ -1,5 +1,5 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.1.92
+version: 1.1.93
 Supersedes 1.1.91 — 1.1.91 CANCELLED, do not build or upload it
 Cut: 2026-12-23 — review fixes: build gate accepts channel empty OR
 correctly registered, proven green in BOTH states (369/369 empty,
@@ -20,7 +20,7 @@ size+SHA-256 verified in Rust, survives updates/reinstall-over, wipe
 keeps pack+activation (named), built-in fallback always, numbers
 always from program never model. HOSTING: none needed (direct URL).
 RUNTIME STEP open, named honestly: llama.cpp sidecar NOT bundled in
-1.1.92 (docs/assistant-pack.md).
+1.1.93 (docs/assistant-pack.md).
 Gate: 369/369 both channel states (358 prior + 11 new rikaz192).
 Small/light edition only. PROD-003 + PROD-009; trial 30 days then
 lock except Settings. No costs/profits; expenses independent;
@@ -29,7 +29,7 @@ index.html sha256: 99b32fd8e2451fec5976e8355be20caf10f846fef4739cc22ad203f212377
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
 src-tauri/src/main.rs sha256: 5e4c2423719fd7a427f9ea32fff2539dad93ab47a7051e6d4949e25dfdb1b31d
 src-tauri/tauri.conf.json sha256: 85acba76563e87ab520960b67c36762acd8b2cc020475af175bad7caa724e4c3
-Cargo.lock synced to 1.1.92, gated by version.mjs --check; no
+Cargo.lock synced to 1.1.93, gated by version.mjs --check; no
 --locked on first CI build; commit regenerated lock after.
 Channel closed until one-time setup (deploy-target + 4 public
 Variables; private keys local only) — gate stays green after setup.

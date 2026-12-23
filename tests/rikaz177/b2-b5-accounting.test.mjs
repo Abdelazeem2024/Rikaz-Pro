@@ -298,7 +298,7 @@ test('static guards: stores in JS+Rust, format v12, app 1.1.90, page + guards wi
     assert.ok(rust.includes(`"${st}"`), st + ' in Rust allowlist');
   }
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
-  assert.ok(html.includes("APP_VERSION = '1.1.92'"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("APP_VERSION = '1.1.93'"), 'version bumped to 1.1.90');
   assert.ok(html.includes('id="page-accounting"'));
   assert.ok(html.includes('acctAddExpenseItem') && html.includes('>إضافة صنف</button>'));
   assert.ok(html.includes('deleteFinSettlement'));

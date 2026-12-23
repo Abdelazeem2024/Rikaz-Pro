@@ -180,13 +180,13 @@ test('SIM186-8 abRestore/importText refuse writes during trial lock',()=>{
   assert.match(ab.slice(0,400),/if\(!licGuardWrite\(\)\) return false;/,'abRestore guarded at entry');
 });
 
-test('SIM186-9 version 1.1.92 everywhere, small edition, PROD-003/009',()=>{
-  assert.match(html,/const APP_VERSION = '1\.1\.92';/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version,'1.1.92');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'src-tauri/tauri.conf.json'),'utf8')).version,'1.1.92');
-  assert.match(fs.readFileSync(path.join(root,'src-tauri/Cargo.toml'),'utf8'),/^version = "1\.1\.92"$/m);
+test('SIM186-9 version 1.1.93 everywhere, small edition, PROD-003/009',()=>{
+  assert.match(html,/const APP_VERSION = '1.1.93';/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version,'1.1.93');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root,'src-tauri/tauri.conf.json'),'utf8')).version,'1.1.93');
+  assert.match(fs.readFileSync(path.join(root,'src-tauri/Cargo.toml'),'utf8'),/^version = "1.1.93"$/m);
   const lock=fs.readFileSync(path.join(root,'src-tauri/Cargo.lock'),'utf8');
-  assert.equal(lock.match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1],'1.1.92');
+  assert.equal(lock.match(/name = "rosetta-erp"\nversion = "([^"]*)"/)[1],'1.1.93');
   const lic=fs.readFileSync(path.join(root,'license.cjs'),'utf8');
   assert.match(lic,/PROD-003/); assert.match(lic,/PROD-009/);
 });

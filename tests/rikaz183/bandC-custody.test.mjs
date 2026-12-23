@@ -204,7 +204,7 @@ test('manual + auto + encrypted all build from the one BACKUP_STORES list incl c
 test('wiring: page, big report button, CSP data-fn only, guidance-only', () => {
   assert.ok(html.includes('id="page-custody"') && html.includes('id="sb-custody"'));
   assert.match(html, /data-fn-click="custodyOpenReport"[^>]*>📋 تقرير العهد</, 'big top report button');
-  assert.ok(html.includes('إرشادية — الإرجاع السليم يزيد مخزون المخزن، والتلف لا يزيده')); // 1.1.92 owner policy
+  assert.ok(html.includes('إرشادية — الإرجاع السليم يزيد مخزون المخزن، والتلف لا يزيده')); // 1.1.93 owner policy
   const page = html.slice(html.indexOf('id="page-custody"'), html.indexOf('id="page-expenses"'));
   assert.ok(!/ on(click|input|change|focus|blur|mousedown)=/.test(page), 'no inline handlers (CSP)');
   for (const fn of ['custodyGo', 'custodySave', 'custodyGenReport', 'custodyPrintReport', 'custodyWaReport'])

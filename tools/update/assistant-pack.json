@@ -1,10 +1,10 @@
 {
-  "_note": "Assistant optional pack manifest (1.1.92). Default artifact verified by owner research 2026-12-23: Granite-4.0-350M Q4_K_M GGUF, Apache-2.0, direct URL below, size + SHA-256 pinned. The program downloads directly to app-data/assistant-pack (outside install dir), resumes from .part, verifies size + SHA-256 in Rust before activation, survives updates/reinstall-over, and wipe keeps it with activation. HOSTING STEP: none needed for the model file (direct URL); if the owner later self-hosts, change url+sha256+size here AND ASST_PACK_MANIFEST in index.html together. RUNTIME STEP (still open, named honestly): llama.cpp sidecar binary is NOT bundled in 1.1.92 — mechanism + built-in fallback ship now; bundling/testing the sidecar is the next step (docs/assistant-pack.md). Numbers always come from the program, never the model.",
+  "_note": "Assistant optional pack manifest (1.1.93). Default artifact verified by owner research 2026-12-23: Granite-4.0-350M Q4_K_M GGUF, Apache-2.0, direct URL below, size + SHA-256 pinned. The program downloads directly to app-data/assistant-pack (outside install dir), resumes from .part, verifies size + SHA-256 in Rust before activation, survives updates/reinstall-over, and wipe keeps it with activation. HOSTING STEP: none needed for the model file (direct URL); if the owner later self-hosts, change url+sha256+size here AND ASST_PACK_MANIFEST in index.html together. RUNTIME STEP (still open, named honestly): llama.cpp sidecar binary is NOT bundled in 1.1.93 — mechanism + built-in fallback ship now; bundling/testing the sidecar is the next step (docs/assistant-pack.md). Numbers always come from the program, never the model.",
   "modelName": "Granite-4.0-350M Q4_K_M GGUF",
   "fileName": "granite-4.0-350m-Q4_K_M.gguf",
   "url": "https://huggingface.co/ibm-granite/granite-4.0-350m-GGUF/resolve/e9eb7109c8415b16669bb0a2207c151babc4d18a/granite-4.0-350m-Q4_K_M.gguf",
   "sha256": "771c588a49607f274a2bba3185733607ebe6f74b996ab90e2d6bee0d98bcec52",
   "size": 236985760,
   "license": "Apache-2.0",
-  "runtime": "llama.cpp sidecar — not bundled in 1.1.92"
+  "runtime": "llama.cpp sidecar — not bundled in 1.1.93"
 }

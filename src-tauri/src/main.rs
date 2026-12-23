@@ -919,6 +919,7 @@ fn lic_refresh_cache(conn: &Connection, gate: &LicGateState) {
         cache.reason = g.reason;
     }
 }
+#[derive(Debug)]
 struct PreparedOp {
     op: String,
     store: String,

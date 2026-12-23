@@ -317,12 +317,12 @@ test('BREAK: print margin cannot exceed the sheet (preview/@page agree)', () => 
 test('update channel gate: release refuses empty deploy target, local loopback only', () => {
   const target = JSON.parse(fs.readFileSync(
     path.join(root, 'tools', 'update', 'deploy-target.json'), 'utf8'));
-  assertChannelState(assert, target); // 1.1.92: empty OR correctly registered
+  assertChannelState(assert, target); // 1.1.93: empty OR correctly registered
   const buildConfig = fs.readFileSync(path.join(root, 'tools', 'update', 'build-config.cjs'), 'utf8');
   assert.ok(buildConfig.includes('assertAnnounceAllowed') && buildConfig.includes('assertFeedAllowed'));
   // No private key material anywhere in the tree sources.
   for (const src of [html, rust])
     assert.ok(!src.includes('BEGIN PRIVATE KEY') && !src.includes('BEGIN OPENSSH PRIVATE KEY'));
   assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version,
-    '1.1.92', 'version bumped at packaging');
+    '1.1.93', 'version bumped at packaging');
 });
