@@ -35,6 +35,16 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Channel preflight (fail in seconds, not after tests)
+        shell: pwsh
+        run: |
+          $missing = @()
+          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
+            if (-not [Environment]::GetEnvironmentVariable($v)) { $missing += $v }
+          }
+          $target = Get-Content tools/update/deploy-target.json -Raw | ConvertFrom-Json
+          if (-not $target.feedHosts -or -not $target.publicKey -or -not $target.announceHosts -or -not $target.announcePublicKey) { $missing += 'deploy-target.json (fill hosts + public keys)' }
+          if ($missing) { Write-Error ("قناة التحديث غير مهيأة — أكمل الإعداد مرة واحدة أولًا: " + ($missing -join ', ')); exit 1 }
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -92,4 +102,10 @@ jobs:
         with:
           name: ${{ steps.msi.outputs.name }}
           path: ${{ steps.msi.outputs.path }}
+          if-no-files-found: error
+      - name: Upload regenerated Cargo.lock (owner commits it once after first successful build)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Cargo.lock-regenerated
+          path: src-tauri/Cargo.lock
           if-no-files-found: error
