@@ -44,7 +44,7 @@ test('R-006 checklist doc: exact four Variables, local signing, edition choice',
   // No private key material anywhere in docs/tree config.
   assert.ok(!/BEGIN (EC |RSA )?PRIVATE KEY/.test(doc));
   const target = JSON.parse(read('tools/update/deploy-target.json'));
-  assertChannelState(assert, target); // 1.1.95: empty OR correctly registered
+  assertChannelState(assert, target); // 1.1.96: empty OR correctly registered
 });
 
 test('R-006 Rust update key from deploy-target include_str + build.rs rerun', () => {
@@ -117,9 +117,9 @@ test('R-091 workflows: permissions, persist-credentials, locked, node 22, npm ci
   for(const u of uses) assert.match(u,/@[0-9a-f]{40}$/,'SHA-pinned: '+u);
 });
 
-test('version 1.1.95 everywhere (packaging bump)', () => {
-  assert.match(read('index.html'), /APP_VERSION\s*=\s*'1.1.95'/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.1.95');
-  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.95"/);
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.95');
+test('version 1.1.96 everywhere (packaging bump)', () => {
+  assert.match(read('index.html'), /APP_VERSION\s*=\s*'1.1.96'/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.1.96');
+  assert.match(read('src-tauri/Cargo.toml'), /version = "1.1.96"/);
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.1.96');
 });

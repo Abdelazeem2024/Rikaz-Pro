@@ -1,5 +1,5 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.1.95
+version: 1.1.96
 Supersedes 1.1.94 — 1.1.94 CANCELLED, do not build or upload it
 Cut: 2026-12-23 — CI failure fixes from owner log, independent team:
 rust-negative-controls all 7 controls killed statically (R-085 fixture uses
@@ -18,7 +18,7 @@ index.html sha256: a7dbe3b8095aa3c0e8dce35a540fd01ebffa6860618d94b45bfd038d66e86
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
 src-tauri/src/main.rs sha256: 0aa46ec8cb71c76cc86dc82286d616d3546c8c187e3baec6a49d166921891045
 src-tauri/tauri.conf.json sha256: 3bd503b9560205ca7a57ab5b0788d53c7b64f74efbb63e30ba7a1c0c9c1c9cf4
-Cargo.lock synced to 1.1.95, gated by version.mjs --check.
+Cargo.lock synced to 1.1.96, gated by version.mjs --check.
 Channel closed until one-time setup (deploy-target + 4 public Variables;
 private keys local only).
 Rust not compiled locally (no cargo); CI build, Windows install,

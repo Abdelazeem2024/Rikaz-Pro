@@ -354,7 +354,7 @@ test('N-30 docs truth + identity gate', () => {
   assert.ok(reg.includes('Historical register for 1.1.76'));
   assert.ok(fs.existsSync(path.join(root, 'tools/check-identity.mjs')), 'identity gate script exists');
   // version bumped at packaging to 1.1.80
-  assert.ok(/APP_VERSION\s*=\s*'1.1.95'/.test(html));
+  assert.ok(/APP_VERSION\s*=\s*'1.1.96'/.test(html));
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
   // encrypted export UI: modal, no prompt() for password, short labels
   assert.ok(html.includes('id="encPwModal"') && html.includes('تصدير مشفّر كامل'));

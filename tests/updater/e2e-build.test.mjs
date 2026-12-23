@@ -65,7 +65,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   fs.writeFileSync(msi, crypto.randomBytes(15000));
 
   const signed = node(['tools/update/make-manifest.mjs', '--installer', msi, '--version', offered, '--feed-url', FEED, '--out-dir', outDir, '--key-file', keyPath,
-    '--deploy-target', path.join(tree, 'tools', 'update', 'deploy-target.json')]); // 1.1.95 isolation
+    '--deploy-target', path.join(tree, 'tools', 'update', 'deploy-target.json')]); // 1.1.96 isolation
   assert.equal(signed.status, 0, String(signed.stderr));
 
   const run = node(['tests/updater/e2e-runtime.mjs', path.join(tree, 'dist'), path.join(outDir, 'manifest.json'), msi]);

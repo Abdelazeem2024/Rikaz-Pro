@@ -124,7 +124,7 @@ function buildCsp(opts) {
       annHosts.push(u.origin);
     }
   }
-  // 1.1.95: announcement images may sit on the update host (same Pages repo),
+  // 1.1.96: announcement images may sit on the update host (same Pages repo),
   // so img/media allow the union of feed+announce hosts — still exact hosts.
   const imgHosts = [...new Set([...hosts, ...annHosts])];
   // Assistant pack direct download (Granite GGUF on Hugging Face + its CDN

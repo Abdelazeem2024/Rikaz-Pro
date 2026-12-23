@@ -80,7 +80,7 @@ test('no profit page/cost reintroduced',()=>{
   assert.ok(!html.includes('function acctProfit'));
   assert.match(html,/Quantities only — Rikaz carries no item cost/);
 });
-test('version 1.1.95',()=>{ assert.match(html,/APP_VERSION = '1.1.95'/); });
+test('version 1.1.96',()=>{ assert.match(html,/APP_VERSION = '1.1.96'/); });
 test('adversarial: licence mirror gated on plan, all rows proven same device',()=>{
   assert.ok(!html.includes('_licSameDevice'),'self-asserted file hw no longer trusted');
   assert.match(html,/if\(_licPlan!=='applied'\)\{ const i=apply\.findIndex\(\(\[k\]\)=>k==='rikazLic_v1'\)/);

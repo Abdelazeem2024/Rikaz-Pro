@@ -62,15 +62,15 @@ test('VERIFIER custody/wa/stale/draft/notify wiring',()=>{
 });
 test('VERIFIER build/channel/scope guards',()=>{
   const conf=JSON.parse(readTree('src-tauri/tauri.conf.json'));
-  assert.equal(conf.version,'1.1.95');
-  assert.match(html,/APP_VERSION = '1.1.95'/);
+  assert.equal(conf.version,'1.1.96');
+  assert.match(html,/APP_VERSION = '1.1.96'/);
   assert.ok(!/cargo[^\n]*--locked|tauri build[^\n]*--locked/.test(readTree('.github/workflows/build.yml')),'no --locked first build');
   const lock=readTree('src-tauri/Cargo.lock');
   // Lock may lack ed25519-dalek before first CI build (cargo resolves, no --locked)
   // and must be accepted after owner commits regenerated lock — never trap either state.
   assert.ok(typeof lock==='string' && lock.includes('name = "rosetta-erp"'),'Cargo.lock present');
   const target=JSON.parse(readTree('tools/update/deploy-target.json'));
-  assertChannelState(assert,target); // 1.1.95: empty OR correctly registered
+  assertChannelState(assert,target); // 1.1.96: empty OR correctly registered
   const build=readTree('.github/workflows/build.yml');
   for(const v of ['RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY'])
     assert.ok(build.includes('vars.'+v),v);

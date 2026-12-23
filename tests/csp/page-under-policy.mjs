@@ -66,6 +66,7 @@ if (!csp) {
 }
 const preset = String(args.preset || 'shipped');
 if (preset === 'no-attr') csp = csp.split(';').map((d) => d.trim()).filter((d) => d && !d.startsWith('script-src-attr')).join('; ');
+else if (preset === 'no-app') { /* control: app.js served empty below, so no delegation/boot; press must do nothing */ }
 else if (preset !== 'shipped') {
   console.error('unknown preset: ' + preset);
   process.exit(2);
@@ -94,6 +95,10 @@ window.__TAURI__ = { core: { invoke: async (cmd, a) => {
     case 'backup_write': return { path: 'x', bytes: 0, sha256: '' };
     case 'backup_read': return { content: '{}', bytes: 2, sha256: '' };
     case 'save_file_dialog': return null;
+    case 'startup_status': return { ready: true, timings: [['heavyStartup', 0]] };
+    case 'hw_fingerprint': return null;
+    case 'assistant_pack_status': return { installed: false, partBytes: 0 };
+    case 'clipboard_write_text': return null;
     default: return null;
   }
 } } };
@@ -123,14 +128,16 @@ const PROBE = `
   // The shell boots behind a splash and a login gate, so the press waits for a button that is actually on
   // screen rather than pressing whatever happens to be in the document first.
   let target = null;
-  for (let i = 0; i < 40 && !target; i++) {
-    target = [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.offsetParent !== null);
+  for (let i = 0; i < 150 && !target; i++) {
+    const splash=document.getElementById('splash'); const booted=!splash || splash.style.display==='none'; target = booted ? [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.offsetParent !== null) : null;
     if (!target) await wait(100);
   }
   out.onclickTotal = document.querySelectorAll('[onclick]').length;
   out.delegatedTotal = document.querySelectorAll('[data-act-click],[data-fn-click]').length;
   out.onclickVisible = [...document.querySelectorAll('[data-act-click],[data-fn-click]')].filter((e) => e.offsetParent !== null).length;
   out.buttonsFound = target ? 1 : 0;
+  out.splashVisible = (()=>{const e=document.getElementById('splash'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
+  out.loginVisible = (()=>{const e=document.getElementById('loginScreen'); return !!(e && e.style.display !== 'none' && e.offsetParent !== null);})();
   out.bodyText = String(document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160);
   out.pressed = target ? (target.tagName + '#' + (target.id || '') + ' ' + (target.getAttribute('data-act-click')||target.getAttribute('data-fn-click')||'')).slice(0, 80) : null;
   if (target) {
@@ -191,6 +198,7 @@ const server = http.createServer((req, res) => {
     res.end(rel === '__stub.js' ? STUB : PROBE);
     return;
   }
+  if (preset === 'no-app' && rel === 'app.js') { res.setHeader('Content-Security-Policy', csp); res.setHeader('Content-Type', 'text/javascript; charset=utf-8'); res.end('/* control: app withheld */'); return; }
   const file = path.join(DIST, rel);
   if (!file.startsWith(DIST) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     res.statusCode = 404;

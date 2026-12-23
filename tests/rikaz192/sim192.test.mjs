@@ -1,6 +1,6 @@
-// Rikaz 1.1.95 simulation — different angle: a full shop conversation
+// Rikaz 1.1.96 simulation — different angle: a full shop conversation
 // sequence, pack download interrupted/resumed/verified in a mock store,
-// channel gate in both states, and accounting story untouched by 1.1.95
+// channel gate in both states, and accounting story untouched by 1.1.96
 // surfaces (assistant/update/pack never move a figure).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -68,5 +68,5 @@ test('sim: channel both states + accounting story invariant', () => {
     announceHosts: ['abdelazeem2024.github.io'], announcePublicKey: k2 }), 'registered');
   const before = snapshot(story());
   const after = snapshot(clone(story()));
-  assert.deepEqual(after, before, 'accounting snapshot deterministic; 1.1.95 surfaces move no figure');
+  assert.deepEqual(after, before, 'accounting snapshot deterministic; 1.1.96 surfaces move no figure');
 });

@@ -1,4 +1,4 @@
-// 1.1.95 build-gate fix: the channel registration file is valid in exactly
+// 1.1.96 build-gate fix: the channel registration file is valid in exactly
 // two states — completely empty (not yet registered; release build refuses)
 // or correctly registered (exact https hosts + canonical 32-byte Ed25519
 // public keys, update and announce keys distinct). A half-filled file is
