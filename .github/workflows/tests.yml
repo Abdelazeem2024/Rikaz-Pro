@@ -1,0 +1,463 @@
+name: Tests (money tree)
+
+# CI is additional to the local sweep, never a replacement: the same run.mjs produces the numbers on both,
+# so a green here and a green on a developer machine are the same claim about the same tree.
+#
+# VALIDATION ONLY. This workflow contains no publish, release or deploy step of any kind, and it uploads
+# nothing anywhere except its own run artifacts. Nothing here can put a build in front of anyone.
+#
+# What a green here does NOT mean: it is not installer, updater or WebView2 acceptance for the rows that
+# need a built MSI actually installed (R-005, R-033, R-034, R-036, R-079, R-080). Those rows are measured
+# by the `installer-acceptance` job at the bottom of this file and by nothing else. A green case set must
+# never be read as those six being measured.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The installer job is slow by design (two MSI builds and a second case run), so it is gated: nightly and
+  # on demand only. A check everyone waits on is a check people start skipping.
+  schedule:
+    - cron: '17 2 * * *'
+
+# R-091: read-only token; no job here publishes anything.
+permissions:
+  contents: read
+
+env:
+  # The case set was written against a runtime that reports Africa/Cairo (UTC+2), measured 17 Dec by asking
+  # the page rather than the environment. The runner is UTC, so the offset is set here: a case that depends
+  # on it must see the same offset it was measured on, or it would pass on nothing.
+  TZ: Africa/Cairo
+
+jobs:
+  money-tree-linux:
+    name: Cases and Rust on Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      # The sandbox that wrote this workflow has no root, so these dev packages are exactly what it could not
+      # install. Without them `cargo check` stops at glib-2.0 and the Rust half of the tree is only ever read.
+      - name: Install Tauri's Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config build-essential \
+            libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      # 1.1.90 build preflight: dist must exist before cargo (tauri build.rs
+      # reads frontendDist); copy-dist first, in BOTH jobs, or cargo stops.
+      - name: Build dist before cargo
+        run: node copy-dist.js
+
+      - name: Compile check (Rust)
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      # The Rust tests first, and green before anything is mutated: a control that runs against an already-red
+      # test would "pass" for the wrong reason.
+      #
+      # R-069 (10 tests), R-065 (3), R-075 (3, one unix-only), R-085 (2).
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --all-targets
+
+      # A test whose first run is green and that nothing can make red is not coverage. Each control puts one
+      # defect back into main.rs, runs the one test that is supposed to catch it, and requires that test to
+      # FAIL. A mutation that does not apply, does not compile, or leaves the test green fails this step and
+      # says which - a control that breaks the build is not evidence that the test observes anything.
+      - name: Prove the Rust tests can fail
+        run: python3 .github/ci/rust-negative-controls.py
+
+      # R-074 Stage 1: the page, in a real browser, under the policy the installer will ship. jsdom cannot
+      # enforce CSP, so this is the only place where "the buttons still work and the licence module loads" is
+      # measured rather than reasoned about. The control after it proves the press leg can fail.
+      - name: Build dist with a loopback channel
+        run: |
+          PUB=$(node tools/update/keygen.mjs --out "$RUNNER_TEMP/csp-key.pem" | grep -E '^[A-Za-z0-9+/]{43}=$')
+          node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key="$PUB"
+
+      - name: The page under its shipped policy
+        run: node tests/csp/page-under-policy.mjs
+
+      - name: Control - a policy without script-src-attr kills the press
+        run: node tests/csp/page-under-policy.mjs --preset=no-attr --expect=press-blocked
+
+      # R-078's size cap, on real bytes over a real connection. The jsdom harness cannot reach it: the body is
+      # never consumed there, so the cap never engages and the mutation that removes it survives. This runs the
+      # case against a reference cap and then with that cap removed, so both directions are measured on this
+      # tree. Once the save-path lane's cap landed (index.html:4240) --selftest stopped being the right call:
+      # it removes the injected reference cap and expects the run to go red, but the tree's own cap still holds
+      # it, so it failed on a tree that was fine. --mutate=cap removes the tree's cap instead, and the plain
+      # run passes — both directions measured on the bytes this tree ships.
+      - name: R-078 size cap on a real stream (case and its mutation)
+        run: node tests/real-bytes/download-cap.mjs --mutate=cap --key "$RUNNER_TEMP/csp-key.pem"
+
+      - name: Install harness dependencies
+        working-directory: tests/import-regression
+        run: npm ci
+
+      - name: Money-tree cases
+        working-directory: tests/import-regression
+        run: node --no-warnings run.mjs
+
+      # One mutation per guard: if a guard can be removed and its case stays green, the case is the problem.
+      - name: Mutations
+        working-directory: tests/import-regression
+        run: node --no-warnings mutate.mjs
+
+      - name: Stamp the run with the tree identity
+        working-directory: tests/import-regression
+        run: |
+          node --no-warnings rebuild-results.mjs
+          node -e "
+            const s=require('./results/summary.json');
+            const c=require('crypto'), fs=require('fs');
+            const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex');
+            console.log('tree rosetta_desktop_176#'+h.slice(0,8));
+            console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)');
+            if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); }
+            if (s.fail||s.error) process.exit(1);
+          "
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: money-tree-results-linux
+          path: |
+            tests/import-regression/results/summary.json
+            tests/import-regression/results/checks.csv
+            tests/import-regression/results/evidence/
+
+  money-tree-windows:
+    name: Cases and updater on Windows
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      # 1.1.90 build preflight: dist must exist before cargo (tauri build.rs
+      # reads frontendDist); copy-dist first, in BOTH jobs, or cargo stops.
+      - name: Build dist before cargo
+        run: node copy-dist.js
+
+      - name: Compile check (Rust)
+        working-directory: src-tauri
+        run: cargo check --all-targets
+
+      - name: Updater tests
+        run: npm run test:updater
+
+      - name: Install harness dependencies
+        working-directory: tests/import-regression
+        run: npm ci
+
+      # The same case set on the platform the shop actually runs. A case that passes on Linux and fails here
+      # is a Windows behaviour, and that is the whole reason this job exists.
+      - name: Money-tree cases
+        working-directory: tests/import-regression
+        run: node --no-warnings run.mjs
+
+      - name: Stamp the run with the tree identity
+        working-directory: tests/import-regression
+        shell: pwsh
+        run: |
+          node --no-warnings rebuild-results.mjs
+          node -e "const s=require('./results/summary.json'); const c=require('crypto'), fs=require('fs'); const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex'); console.log('tree rosetta_desktop_176#'+h.slice(0,8)); console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)'); if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); } if (s.fail||s.error) process.exit(1);"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: money-tree-results-windows
+          path: |
+            tests/import-regression/results/summary.json
+            tests/import-regression/results/checks.csv
+            tests/import-regression/results/evidence/
+
+  # ── Installer and updater acceptance ───────────────────────────────────────────────────────────────
+  # The only job that turns R-034's installer half, R-036, R-079 and R-080's Windows half from read to
+  # measured: it builds a real MSI, installs it silently, launches the installed binary, signs a newer
+  # manifest, lets the product's own update code download and verify it, then applies it with msiexec and
+  # reads the version that is installed afterwards.
+  #
+  # What it still does not do, and must not be read as doing: pressing the update button inside the
+  # running app. There is no UI driver here, so the update tick is driven from the shipped dist code by
+  # tests/updater/e2e-runtime.mjs and the install is performed by msiexec on the artifact. The button
+  # itself is still only ever exercised by hand on Abdelazeem's machine.
+  installer-acceptance:
+    name: Installer and updater on Windows
+    runs-on: windows-2022
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Install build dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Read APP_VERSION
+        id: appver
+        shell: pwsh
+        run: |
+          $v = node .github/ci/app-version.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'APP_VERSION is not in index.html' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "APP_VERSION = $v"
+
+      # A throwaway Ed25519 keypair for this run only. The build injects its public half into dist, so the
+      # app under test trusts exactly the manifest this job signs, and no real signing key is ever needed in
+      # CI. The private half lives in RUNNER_TEMP and dies with the runner.
+      - name: Generate a run-only update signing key
+        id: key
+        shell: pwsh
+        run: |
+          $key = Join-Path $env:RUNNER_TEMP 'rikaz-update-key.pem'
+          $out = node tools/update/keygen.mjs --out $key
+          $pub = ($out | Select-String -Pattern '^[A-Za-z0-9+/]{43}=$' | Select-Object -First 1).Line
+          if (-not $pub) { $out | Out-Host; throw 'keygen did not print a public key' }
+          "public=$pub" >> $env:GITHUB_OUTPUT
+          "private=$key" >> $env:GITHUB_OUTPUT
+          Write-Host "public key length: $($pub.Length)"
+
+      - name: Stamp version and gate it
+        run: |
+          node version.mjs
+          node version.mjs --check
+
+      # The channel is injected at build time, never committed: copy-dist.js writes feedUrl and publicKey into
+      # dist/index.html only. Three constraints meet here, and they are why this is not `--release`:
+      #   * a release build may only point at the hosts and key recorded in tools/update/deploy-target.json,
+      #     and that file is empty on purpose until Abdo fills it in with review - so `--release` stops the
+      #     build, correctly;
+      #   * a build with explicit flags may only point at loopback, which is what a test build needs;
+      #   * make-manifest refuses a non-https feed, so the loopback URL is https. Nothing resolves it: the
+      #     update tick below is driven through the harness's own fetch, not over the network.
+      - name: Build the frontend with a loopback update channel
+        shell: pwsh
+        run: |
+          node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key=${{ steps.key.outputs.public }}
+          if ($LASTEXITCODE -ne 0) { throw 'copy-dist refused the loopback channel' }
+
+      - name: Build the installer
+        run: npx tauri build --bundles msi --
+
+      # R-034's second half, and the half no case has ever reached: the number inside the installer, read from
+      # the MSI's own Property table rather than from the file name Tauri gave it.
+      - name: The installer carries the stamped version
+        id: msi
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $msi = Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi
+          $pv = Get-MsiProperty -MsiPath $msi -Name ProductVersion
+          Write-Host "MSI: $msi  ProductVersion: $pv"
+          if ($pv -ne '${{ steps.appver.outputs.version }}') { throw "the installer's ProductVersion is $pv, APP_VERSION is ${{ steps.appver.outputs.version }} - Windows refuses an upgrade over an equal version" }
+          $stage = Join-Path $env:RUNNER_TEMP 'stage-first'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $msi (Join-Path $stage 'first.msi') -Force
+          Copy-Item dist (Join-Path $stage 'dist') -Recurse -Force
+          "path=$stage\first.msi" >> $env:GITHUB_OUTPUT
+          "dist=$stage\dist" >> $env:GITHUB_OUTPUT
+
+      - name: Install the MSI silently and read what landed
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\install.log"
+          if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { Get-Content $r.Log -Tail 40 | Out-Host; throw "msiexec failed with $($r.ExitCode)" }
+          $entries = @(Get-InstalledEntry)
+          if ($entries.Count -ne 1) { throw "there are $($entries.Count) installed programs named Rikaz Pro, expected exactly one" }
+          Write-Host "installed: $($entries[0].DisplayVersion)  product code: $($entries[0].ProductCode)"
+          if ($entries[0].DisplayVersion -ne '${{ steps.appver.outputs.version }}') { throw "the installed version is $($entries[0].DisplayVersion), expected ${{ steps.appver.outputs.version }}" }
+          $exe = Get-InstalledExe
+          if (-not $exe) { throw 'the installed binary is not under Program Files' }
+          "RIKAZ_INSTALLED_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "exe: $exe"
+
+      # The shop's data, before the first launch of the installed build: 300 invoices with priced lines and a
+      # settings row marked seeded, plus the figures those rows must produce. Abdo's shop has more than 10,000
+      # invoices; a few hundred of the same shape proves the mechanism, and his data is not ours to copy.
+      - name: Seed a shop-sized database before the first launch
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'com.rosetta.erp'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $db = Join-Path $dir 'rosetta.db'
+          $expect = Join-Path $env:RUNNER_TEMP 'seeded-expect.json'
+          npm ci --prefix tests/import-regression --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'the harness dependencies did not install' }
+          node tests/real-bytes/seed-and-read.mjs --db $db --seed --invoices 300 --expect-out $expect
+          if ($LASTEXITCODE -ne 0) { throw 'seeding the database failed' }
+          "RIKAZ_SEED_DB=$db" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RIKAZ_SEED_EXPECT=$expect" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "seeded $db"
+
+      # A binary that installs and cannot start is not acceptance. No UI assertion here - only that the
+      # process comes up and stays up, which is the part a silent install can prove.
+      - name: Launch the installed binary and keep it up
+        shell: pwsh
+        run: |
+          $p = Start-Process $env:RIKAZ_INSTALLED_EXE -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "the installed app exited after $([math]::Round((New-TimeSpan -Start $p.StartTime).TotalSeconds))s with code $($p.ExitCode)" }
+          Write-Host "the installed app is running (pid $($p.Id))"
+          Stop-Process -Id $p.Id -Force
+
+      # The same fact in three places, before the update: the rows in the database, the closing balance the
+      # statement prints, and the profit the report owns. The page is booted over the seeded database, so
+      # these are its own figures, not a re-implementation of them.
+      - name: The seeded figures, read before the update
+        shell: pwsh
+        run: |
+          node tests/real-bytes/seed-and-read.mjs --db "$env:RIKAZ_SEED_DB" --read --expect "$env:RIKAZ_SEED_EXPECT" --label before --dump-out "$env:RUNNER_TEMP\read-before.json"
+          if ($LASTEXITCODE -ne 0) { throw 'the installed build did not read the seeded data correctly before the update' }
+
+      # A newer build, so the update can be proven by the version that is installed afterwards rather than by
+      # a field the updater wrote. The number has to move in index.html, because version.mjs stamps the three
+      # manifests from APP_VERSION: bumping the manifests alone would be undone by the stamp two lines later.
+      - name: Build the newer installer
+        id: newer
+        shell: pwsh
+        run: |
+          $v = '${{ steps.appver.outputs.version }}'.Split('.')
+          $v[2] = [int]$v[2] + 1
+          $next = $v -join '.'
+          node .github/ci/bump-version.mjs $next
+          if ($LASTEXITCODE -ne 0) { throw 'the version bump was refused' }
+          node version.mjs
+          node version.mjs --check
+          node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key=${{ steps.key.outputs.public }}
+          if ($LASTEXITCODE -ne 0) { throw 'copy-dist refused the loopback channel for the newer build' }
+          npx tauri build --bundles msi --
+          if ($LASTEXITCODE -ne 0) { throw 'the newer build failed' }
+          . .github/ci/msi-lib.ps1
+          $msi = Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi
+          $pv = Get-MsiProperty -MsiPath $msi -Name ProductVersion
+          if ($pv -ne $next) { throw "the newer installer carries $pv, expected $next" }
+          $stage = Join-Path $env:RUNNER_TEMP 'stage-newer'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $msi (Join-Path $stage 'newer.msi') -Force
+          "version=$next" >> $env:GITHUB_OUTPUT
+          "msi=$stage\newer.msi" >> $env:GITHUB_OUTPUT
+          "stage=$stage" >> $env:GITHUB_OUTPUT
+          Write-Host "newer installer: $pv"
+
+      - name: Sign a manifest for the newer version
+        id: manifest
+        shell: pwsh
+        run: |
+          node tools/update/make-manifest.mjs --installer '${{ steps.newer.outputs.msi }}' --version '${{ steps.newer.outputs.version }}' --feed-url https://127.0.0.1:8123/manifest.json --out-dir '${{ steps.newer.outputs.stage }}' --key-file '${{ steps.key.outputs.private }}'
+          if ($LASTEXITCODE -ne 0) { throw 'make-manifest failed' }
+          "path=${{ steps.newer.outputs.stage }}\manifest.json" >> $env:GITHUB_OUTPUT
+
+      # The product's own update code, from the dist that went into the first MSI, against the signed
+      # manifest: it verifies the signature, offers the version and applies it. The harness simulates the
+      # running app's version as 1.1.70 (tests/updater/harness.mjs), so this is the code path and the
+      # artifact - not a claim that an installed older build noticed the newer one on its own.
+      - name: "Update tick - verify and apply from the signed manifest"
+        shell: pwsh
+        run: |
+          $out = node tests/updater/e2e-runtime.mjs '${{ steps.msi.outputs.dist }}' '${{ steps.manifest.outputs.path }}' '${{ steps.newer.outputs.msi }}' 2>&1
+          $code = $LASTEXITCODE
+          $out | Out-Host
+          if ($code -ne 0) { throw "the update tick did not complete: exit $code" }
+
+      # Abdo's requirement, measured rather than assumed: the new build arrives as an MSI update over the
+      # installed version, not as a second program beside it. One entry before, one entry after, version moved.
+      - name: Apply the update over the installed version
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $r = Install-Msi -MsiPath '${{ steps.newer.outputs.msi }}' -LogPath "$env:RUNNER_TEMP\update.log"
+          if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { Get-Content $r.Log -Tail 40 | Out-Host; throw "the update install failed with $($r.ExitCode)" }
+          $entries = @(Get-InstalledEntry)
+          Write-Host ("entries: " + (($entries | ForEach-Object { "$($_.DisplayVersion)/$($_.ProductCode)" }) -join ', '))
+          if ($entries.Count -ne 1) { throw "after the update there are $($entries.Count) installed programs - the update went beside the old build instead of over it" }
+          if ($entries[0].DisplayVersion -ne '${{ steps.newer.outputs.version }}') { throw "the installed version after the update is $($entries[0].DisplayVersion), expected ${{ steps.newer.outputs.version }}" }
+          $ver = (Get-Item $env:RIKAZ_INSTALLED_EXE).VersionInfo.ProductVersion
+          Write-Host "version after the update: $ver"
+          if ($ver -notlike '${{ steps.newer.outputs.version }}*') { throw "the update did not land: the installed binary is $ver" }
+
+      # The data half of the update, and the part Abdo asked for: launch the updated build once, so any
+      # first-run migration runs, then read the same three figures back. A fresh database here would look like
+      # a working install, which is the worst outcome, so this fails loudly instead of creating one.
+      - name: Launch the updated build and read the same figures back
+        shell: pwsh
+        run: |
+          $p = Start-Process $env:RIKAZ_INSTALLED_EXE -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "the updated app exited within 15s (exit $($p.ExitCode)) - the update did not produce a working install" }
+          Stop-Process -Id $p.Id -Force
+          if (-not (Test-Path $env:RIKAZ_SEED_DB)) { throw "the seeded database is gone after the update: $env:RIKAZ_SEED_DB - the update deleted the shop's data" }
+          node tests/real-bytes/seed-and-read.mjs --db "$env:RIKAZ_SEED_DB" --read --expect "$env:RIKAZ_SEED_EXPECT" --label after --dump-out "$env:RUNNER_TEMP\read-after.json"
+          if ($LASTEXITCODE -ne 0) { throw 'the seeded data did not survive the update with the same figures' }
+
+      - name: The same figures before and after
+        shell: pwsh
+        run: |
+          $b = Get-Content "$env:RUNNER_TEMP\read-before.json" -Raw | ConvertFrom-Json
+          $a = Get-Content "$env:RUNNER_TEMP\read-after.json" -Raw | ConvertFrom-Json
+          $rows = @(
+            @{ n='invoices in the database'; b=$b.rows.invoices; a=$a.rows.invoices },
+            @{ n='invoices the page reads'; b=$b.invoicesInPage; a=$a.invoicesInPage },
+            @{ n='statement closing balance'; b=$b.statementTotalText; a=$a.statementTotalText },
+            @{ n='profit report figure'; b=$b.profitTotalText; a=$a.profitTotalText }
+          )
+          foreach ($r in $rows) { Write-Host ("{0}: {1} -> {2}" -f $r.n, $r.b, $r.a) }
+          $bad = $rows | Where-Object { $_.b -ne $_.a }
+          if ($bad) { throw ('the update changed ' + (($bad | ForEach-Object { $_.n }) -join ', ')) }
+          if ($a.rows.invoices -lt 1) { throw 'the database after the update holds no invoices - a fresh database that looks like an install' }
+          Write-Host 'the shop data survived the update and reads the same in all three places'
+
+      # R-080's Windows half: an older MSI over a newer install. This is Windows Installer's own refusal, not
+      # the app's version comparison - the app's half has no case, because the harness pins the simulated
+      # running version, so a lower-version feed still reads as "available" there.
+      - name: An older installer over the newer install is refused
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $before = (@(Get-InstalledEntry))[0].DisplayVersion
+          $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\downgrade.log"
+          $after = (@(Get-InstalledEntry))[0].DisplayVersion
+          Write-Host "downgrade attempt: exit $($r.ExitCode), version $before -> $after"
+          if ($after -ne $before) { throw "installing an older MSI changed the installed version: $before -> $after" }
+          if ($r.ExitCode -eq 0 -or $r.ExitCode -eq 3010) { throw "installing an older MSI succeeded (exit $($r.ExitCode)) - nothing prevents a rollback" }
+
+      - name: Uninstall
+        if: always()
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          foreach ($e in @(Get-InstalledEntry)) {
+            $r = Uninstall-Msi -MsiPath $e.ProductCode
+            Write-Host "uninstall $($e.ProductCode): exit $($r.ExitCode)"
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: installer-acceptance-logs
+          path: |
+            ${{ runner.temp }}/*.log
+            ${{ runner.temp }}/stage-newer/manifest.json

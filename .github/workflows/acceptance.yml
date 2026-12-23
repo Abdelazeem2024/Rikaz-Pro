@@ -1,0 +1,219 @@
+name: Acceptance — the conditions a hosted runner has to create
+
+# Two measurements that tests.yml cannot make, because each needs a condition the image does not have out of
+# the box: a Windows machine with the WebView2 runtime gone and no internet, and a kill inside the app's
+# Roaming→Local copy. Dispatch only, and neither job publishes anything.
+#
+# The installer/updater acceptance lives in tests.yml (`installer-acceptance`), where the two MSI builds and
+# the case set already are. This file adds only what is not there.
+#
+# WHAT EACH JOB DOES NOT PROVE, said here rather than discovered later:
+#   * webview-absent can only say what this image allows. If the runtime cannot be removed, the job says
+#     INCONCLUSIVE and stays red. It never reports a pass it did not measure.
+#   * kill-during-migration guards R-025: the copy lands in a .migrating-* temp file and is renamed
+#     into place only when complete, so a kill inside the copy leaves no partial destination and the
+#     next launch retries. The driver watches the .migrating-* temp, not the destination.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TZ: Africa/Cairo
+
+jobs:
+  webview-absent:
+    name: Install with WebView2 absent and no internet (windows) — R-033
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Build dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the MSI
+        run: |
+          node version.mjs
+          node copy-dist.js
+          npx tauri build --bundles msi --
+
+      - name: Locate the MSI
+        id: msi
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          "path=$(Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi)" >> $env:GITHUB_OUTPUT
+
+      # R-033's condition is the runtime's absence. If it cannot be created on this image, the job stops here
+      # and says so: a run that could not create the condition measures nothing.
+      - name: Remove the WebView2 runtime
+        id: webview
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $before = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          Write-Host "runtime before: $before"
+          if (-not $before) { throw 'INCONCLUSIVE: no WebView2 runtime is installed, so there is no absence to measure' }
+          $roots = @("${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application", "$env:ProgramFiles\Microsoft\EdgeWebView\Application")
+          $setup = $null
+          foreach ($r in $roots) {
+            if (Test-Path $r) {
+              $setup = Get-ChildItem $r -Filter setup.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($setup) { break }
+            }
+          }
+          if (-not $setup) { throw 'INCONCLUSIVE: the WebView2 uninstaller was not found on this image' }
+          & $setup.FullName --uninstall --msedgewebview2 --system-level --verbose-logging --force-uninstall | Out-Null
+          Start-Sleep -Seconds 10
+          $after = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          Write-Host "runtime after uninstall: $after"
+          if ($after) { throw "INCONCLUSIVE: WebView2 is still installed ($after) - the row's condition was not created" }
+
+      - name: Cut the runner off from the internet
+        shell: pwsh
+        run: |
+          netsh winhttp set proxy proxy-server="127.0.0.1:9" bypass-list=""
+          Write-Host 'WinHTTP now points at a dead port: the WebView2 bootstrapper cannot download anything'
+
+      - name: Install with the runtime absent and no internet
+        id: install
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\install-no-webview.log"
+          Write-Host "msiexec exit $($r.ExitCode)"
+          "code=$($r.ExitCode)" >> $env:GITHUB_OUTPUT
+          "log=$($r.Log)" >> $env:GITHUB_OUTPUT
+
+      # The row's own wording: the installer either provisions the runtime or stops with a message that names
+      # it. Either is a pass; silence, or a success with no runtime on the machine, is not.
+      - name: Verdict
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $runtime = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
+          $code = [int]'${{ steps.install.outputs.code }}'
+          $log = '${{ steps.install.outputs.log }}'
+          $named = (Select-String -Path $log -Pattern 'WebView2' -SimpleMatch -Quiet)
+          Write-Host "install exit: $code  runtime after: $runtime  log names WebView2: $named"
+          if ($runtime -and ($code -eq 0 -or $code -eq 3010)) {
+            Write-Host 'PASS (provisioned): the installer put WebView2 on the machine with no internet'
+            exit 0
+          }
+          if (($code -ne 0 -and $code -ne 3010) -and $named) {
+            Write-Host 'PASS (refused and named): the install stopped and its log names WebView2'
+            exit 0
+          }
+          throw "R-033 neither measured nor fixed: exit $code, runtime '$runtime', and the log does not name WebView2. Neither a provision nor a message that names the reason."
+
+      - name: Restore the network
+        if: always()
+        shell: pwsh
+        run: netsh winhttp reset proxy
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: webview-absent
+          path: ${{ runner.temp }}/*.log
+          retention-days: 14
+
+  kill-during-migration:
+    name: R-025 kill inside the Roaming→Local copy (windows, .migrating-* temp + rename)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Build dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build and install the app
+        shell: pwsh
+        run: |
+          node version.mjs
+          node copy-dist.js
+          npx tauri build --bundles msi --
+          if ($LASTEXITCODE -ne 0) { throw 'the build failed' }
+          . .github/ci/msi-lib.ps1
+          $msi = Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi
+          $r = Install-Msi -MsiPath $msi -LogPath "$env:RUNNER_TEMP\install-kill.log"
+          if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { throw "the install failed with $($r.ExitCode)" }
+
+      # A database big enough that the copy has a window. It is a valid SQLite file, so a completed copy opens.
+      - name: Seed a large database where the old build left it
+        shell: pwsh
+        run: |
+          $roaming = Join-Path $env:APPDATA 'com.rosetta.erp'
+          New-Item -ItemType Directory -Force -Path $roaming | Out-Null
+          $db = Join-Path $roaming 'rosetta.db'
+          Remove-Item $db -Force -ErrorAction SilentlyContinue
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table kv_store(store text, id text, data text, primary key(store,id))'); c.execute('insert into kv_store values(?,?,?)',('invoices','big','x'*300000000)); c.commit(); c.close()" $db
+          if ($LASTEXITCODE -ne 0) { throw 'seeding the old database failed' }
+          Write-Host ("seeded: {0:N0} bytes" -f (Get-Item $db).Length)
+
+      - name: Kill the app inside the copy
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $exe = Get-InstalledExe
+          if (-not $exe) { throw 'INCONCLUSIVE: the installed executable was not found' }
+          $roaming = Join-Path $env:APPDATA 'com.rosetta.erp\rosetta.db'
+          $local = Join-Path $env:LOCALAPPDATA 'com.rosetta.erp\rosetta.db'
+          . .github/ci/kill-mid-copy.ps1 -Exe $exe -RoamingDb $roaming -LocalDb $local -Out "$env:RUNNER_TEMP\r025.json"
+          $r = Get-Content "$env:RUNNER_TEMP\r025.json" -Raw | ConvertFrom-Json
+          if ($r.inconclusive) { throw "INCONCLUSIVE: the kill did not land inside the copy (app_exited_first=$($r.app_exited_first)) - no measurement" }
+          if ($r.verdict -eq 'RED-partial') {
+            throw "R-025 reproduced: after a kill inside the copy the destination exists at $($r.destination_bytes) of $($r.source_bytes) bytes and does not match the source. The next launch sees a database, so the migration never retries."
+          }
+          Write-Host "verdict: $($r.verdict)"
+
+      # Whether the next launch retries and completes the migration.
+      - name: What the next launch does
+        if: always()
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          $exe = Get-InstalledExe
+          $local = Join-Path $env:LOCALAPPDATA 'com.rosetta.erp\rosetta.db'
+          if (-not $exe) { Write-Host 'no installed executable - skipped'; exit 0 }
+          $before = if (Test-Path $local) { (Get-Item $local).Length } else { -1 }
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 12
+          $after = if (Test-Path $local) { (Get-Item $local).Length } else { -1 }
+          if (-not $p.HasExited) { & taskkill.exe /F /PID $p.Id | Out-Null }
+          Write-Host "local db before: $before  after: $after  (unchanged means the migration never retried)"
+
+      - name: Uninstall
+        if: always()
+        shell: pwsh
+        run: |
+          . .github/ci/msi-lib.ps1
+          foreach ($e in @(Get-InstalledEntry)) {
+            $r = Uninstall-Msi -MsiPath $e.ProductCode
+            Write-Host "uninstall $($e.ProductCode): exit $($r.ExitCode)"
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: kill-during-migration
+          path: |
+            ${{ runner.temp }}/r025.json
+            ${{ runner.temp }}/*.log
+          retention-days: 14
