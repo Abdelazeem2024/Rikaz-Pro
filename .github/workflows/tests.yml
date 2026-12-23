@@ -89,8 +89,8 @@ jobs:
       - name: The page under its shipped policy
         run: node tests/csp/page-under-policy.mjs
 
-      - name: Control - withholding app.js kills the press
-        run: node tests/csp/page-under-policy.mjs --preset=no-app --expect=press-blocked
+      - name: Control - withholding delegation kills the press
+        run: node tests/csp/page-under-policy.mjs --preset=no-delegation --expect=press-blocked
 
       # R-078's size cap, on real bytes over a real connection. The jsdom harness cannot reach it: the body is
       # never consumed there, so the cap never engages and the mutation that removes it survives. This runs the
