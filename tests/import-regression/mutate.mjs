@@ -20,8 +20,8 @@ const OUT = args.out || path.join(HERE, 'results');
 const WORK = path.join(OUT, 'tmp-mutations');
 fs.mkdirSync(WORK, { recursive: true });
 
-const indexText = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
-const licenseText = fs.readFileSync(path.join(APP_DIR, 'license.cjs'), 'utf8');
+const indexText = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const licenseText = fs.readFileSync(path.join(APP_DIR, 'license.cjs'), 'utf8').replace(/\r\n/g,'\n');
 const MARK = '/*__LICENSE_FILE__*/';
 
 // R-034: not every guard lives in index.html. A mutation that targets a build file (version.mjs, the release
@@ -40,7 +40,7 @@ function appVariant(file, from, to) {
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, rel));
   }
   const target = path.join(dir, file);
-  const before = fs.readFileSync(target, 'utf8');
+  const before = fs.readFileSync(target, 'utf8').replace(/\r\n/g,'\n');
   const after = before.split(from).join(to);
   if (after === before) throw new Error('anchor not found in ' + file + ': ' + from.slice(0, 60));
   fs.writeFileSync(target, after, 'utf8');
@@ -63,7 +63,7 @@ function licenseWith(from, to) {
 // mutations are a broken copy of that same file, loaded through POLICY_MODULE.
 const POLICY_SRC = path.join(HERE, 'lib', 'policy.mjs');
 function policyVariant(id, from, to) {
-  const src = fs.readFileSync(POLICY_SRC, 'utf8');
+  const src = fs.readFileSync(POLICY_SRC, 'utf8').replace(/\r\n/g,'\n');
   const n = src.split(from).length - 1;
   if (n !== 1) throw new Error(`policy mutation anchor found ${n} times, expected 1: ${from.slice(0, 60)}`);
   const p = path.join(WORK, 'policy-' + id + '.mjs');
@@ -74,7 +74,7 @@ function policyVariant(id, from, to) {
 // of that file with one anchor replaced — the product file is never edited.
 function rustVariant(id, file, from, to) {
   const rel = file === 'cargo' ? 'Cargo.toml' : file === 'readme' ? 'README.md' : path.join('src', 'main.rs');
-  const src = fs.readFileSync(file === 'readme' ? path.join(APP_DIR, 'README.md') : path.join(APP_DIR, 'src-tauri', rel), 'utf8');
+  const src = fs.readFileSync(file === 'readme' ? path.join(APP_DIR, 'README.md') : path.join(APP_DIR, 'src-tauri', rel), 'utf8').replace(/\r\n/g,'\n');
   const n = src.split(from).length - 1;
   if (n !== 1) throw new Error(`rust mutation anchor found ${n} times, expected 1: ${from.slice(0, 60)}`);
   const p = path.join(WORK, 'rust-' + id + '-' + path.basename(rel));
@@ -3709,7 +3709,7 @@ if (TAG) {
   const partPath = path.join(OUT, 'mutations.' + TAG + '.json');
   if (fs.existsSync(partPath)) {
     let done = [];
-    try { done = JSON.parse(fs.readFileSync(partPath, 'utf8')).map(r => r && r.id).filter(Boolean); } catch (e) { done = []; }
+    try { done = JSON.parse(fs.readFileSync(partPath, 'utf8').replace(/\r\n/g,'\n')).map(r => r && r.id).filter(Boolean); } catch (e) { done = []; }
     if (done.length) {
       const before = list.length;
       const doneSet = new Set(done.map(String));
@@ -3767,7 +3767,7 @@ const rows = [];
 // this feature lost three rows exactly that way - caught by running it twice before believing it.)
 if (TAG && fs.existsSync(JSON_PATH)) {
   try {
-    const prior = JSON.parse(fs.readFileSync(JSON_PATH, 'utf8'));
+    const prior = JSON.parse(fs.readFileSync(JSON_PATH, 'utf8').replace(/\r\n/g,'\n'));
     if (Array.isArray(prior)) rows.push(...prior.filter(r => r && r.id));
   } catch (e) { console.error('resume: could not read ' + JSON_PATH + ' - starting that part empty: ' + (e && e.message || e)); }
 }
@@ -3866,7 +3866,7 @@ function csvRecordCount(txt) {
   }
   return n - 1;   // minus the header
 }
-const csvLines = csvRecordCount(fs.readFileSync(CSV_PATH, 'utf8'));
+const csvLines = csvRecordCount(fs.readFileSync(CSV_PATH, 'utf8').replace(/\r\n/g,'\n'));
 if (rows.length !== list.length) {
   console.error(`❌ the sweep wrote ${rows.length} rows for ${list.length} mutations — the record is PARTIAL`);
   process.exitCode = 1;

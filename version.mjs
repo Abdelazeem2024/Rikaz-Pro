@@ -6,10 +6,11 @@
 // السبب التقني: Windows Installer لا يرقّي فوق نسخة مثبَّتة إلا لو كان ProductVersion أعلى.
 // رقم ثابت = الترقية في المكان تفشل بلا رسالة، أو تُثبِّت نسختين جنبًا إلى جنب.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
-const indexHtml = fs.readFileSync(path.join(here, 'index.html'), 'utf8');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const indexHtml = fs.readFileSync(path.join(here, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const m = indexHtml.match(/const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
 if (!m) {
   console.error('❌ APP_VERSION غير موجود في index.html — لا يمكن توليد رقم النسخة.');
@@ -23,7 +24,7 @@ if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
 
 function stampJson(rel, keyPath) {
   const f = path.join(here, rel);
-  const raw = fs.readFileSync(f, 'utf8');
+  const raw = fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n');
   const obj = JSON.parse(raw);
   let o = obj;
   for (const k of keyPath.slice(0, -1)) o = o[k];
@@ -34,7 +35,7 @@ function stampJson(rel, keyPath) {
 
 function stampCargo(rel) {
   const f = path.join(here, rel);
-  const raw = fs.readFileSync(f, 'utf8');
+  const raw = fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n');
   const re = /^version = "([^"]*)"$/m;
   const m = raw.match(re);
   if (!m) {
@@ -58,7 +59,7 @@ function stampCargo(rel) {
 const CHECK = process.argv.includes('--check');
 if (CHECK) {
   const read = (rel, get) => {
-    try { return get(fs.readFileSync(path.join(here, rel), 'utf8')); }
+    try { return get(fs.readFileSync(path.join(here, rel), 'utf8').replace(/\r\n/g,'\n')); }
     catch (e) { return '⚠️ unreadable'; }
   };
   const found = [
@@ -84,7 +85,7 @@ stampCargo('src-tauri/Cargo.toml');
 // NEW184-B3: keep Cargo.lock's rosetta-erp entry in step (no cargo needed for a bump)
 {
   const f = path.join(here, 'src-tauri/Cargo.lock');
-  const raw = fs.readFileSync(f, 'utf8');
+  const raw = fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n');
   const re = /(name = "rosetta-erp"\nversion = ")[^"]*(")/;
   if (!re.test(raw)) { console.error('❌ لم أجد rosetta-erp في Cargo.lock'); process.exit(1); }
   fs.writeFileSync(f, raw.replace(re, '$1' + version + '$2'), 'utf8');

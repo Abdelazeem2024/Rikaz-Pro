@@ -105,7 +105,7 @@ export function loadPrivateKey(opts) {
   const o = opts || {};
   if (!o.keyFile) throw new Error('لا مفتاح خاص: التوقيع محلي فقط — مرّر --key-file لمسار المفتاح على جهازك');
   if (!fs.existsSync(o.keyFile)) throw new Error('ملف المفتاح غير موجود: ' + o.keyFile);
-  const pem = fs.readFileSync(o.keyFile, 'utf8');
+  const pem = fs.readFileSync(o.keyFile, 'utf8').replace(/\r\n/g,'\n');
   let key;
   try { key = crypto.createPrivateKey(pem); } catch (e) { throw new Error('المفتاح الخاص غير مقروء (الملف ' + o.keyFile + '): ' + String(e && e.message || e)); }
   if (key.asymmetricKeyType !== 'ed25519') throw new Error('المفتاح الخاص ليس Ed25519 (وجد: ' + key.asymmetricKeyType + ')');

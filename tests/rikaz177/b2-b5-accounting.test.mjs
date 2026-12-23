@@ -5,8 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
 
 // faithful stubs of the app helpers the pure core depends on
 const n2 = v => { const x = Number(v); if (!Number.isFinite(x)) return 0;
@@ -298,7 +298,7 @@ test('static guards: stores in JS+Rust, format v12, app 1.1.90, page + guards wi
     assert.ok(rust.includes(`"${st}"`), st + ' in Rust allowlist');
   }
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
-  assert.ok(html.includes("APP_VERSION = '1.1.93'"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("APP_VERSION = '1.1.94'"), 'version bumped to 1.1.90');
   assert.ok(html.includes('id="page-accounting"'));
   assert.ok(html.includes('acctAddExpenseItem') && html.includes('>إضافة صنف</button>'));
   assert.ok(html.includes('deleteFinSettlement'));

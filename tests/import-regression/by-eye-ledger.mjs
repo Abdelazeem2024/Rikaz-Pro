@@ -11,7 +11,7 @@ const want = process.argv.slice(2);
 const out = [];
 
 for (const f of files) {
-  const lines = fs.readFileSync(path.join(HERE, 'lib', f), 'utf8').split('\n');
+  const lines = fs.readFileSync(path.join(HERE, 'lib', f), 'utf8').replace(/\r\n/g,'\n').split('\n');
   lines.forEach((l, i) => {
     const m = l.match(/^\s+id: '([A-Z0-9]+)', group:/);
     if (!m || (want.length && !want.includes(m[1]))) return;

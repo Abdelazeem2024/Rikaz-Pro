@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { story, snapshot, clone } from '../rikaz187/lib.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const seg = (a, b) => html.split(a)[1].split(b)[0];
 const C = new Function(seg('/*CUSTODY-CORE-START*/', '/*CUSTODY-CORE-END*/') +
   ';return{custodyCompute,custodyReportText};')();

@@ -56,7 +56,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   });
   assert.equal(built.status, 0, String(built.stderr));
 
-  const current = fs.readFileSync(path.join(tree, 'index.html'),'utf8').match(/const APP_VERSION = '([0-9.]+)';/)[1];
+  const current = fs.readFileSync(path.join(tree, 'index.html'),'utf8').replace(/\r\n/g,'\n').match(/const APP_VERSION = '([0-9.]+)';/)[1];
   const parts=current.split('.').map(Number); parts[2]++;
   const offered=parts.join('.');
   const outDir = path.join(tree, 'update-out');
@@ -65,7 +65,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   fs.writeFileSync(msi, crypto.randomBytes(15000));
 
   const signed = node(['tools/update/make-manifest.mjs', '--installer', msi, '--version', offered, '--feed-url', FEED, '--out-dir', outDir, '--key-file', keyPath,
-    '--deploy-target', path.join(tree, 'tools', 'update', 'deploy-target.json')]); // 1.1.93 isolation
+    '--deploy-target', path.join(tree, 'tools', 'update', 'deploy-target.json')]); // 1.1.94 isolation
   assert.equal(signed.status, 0, String(signed.stderr));
 
   const run = node(['tests/updater/e2e-runtime.mjs', path.join(tree, 'dist'), path.join(outDir, 'manifest.json'), msi]);

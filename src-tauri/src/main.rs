@@ -317,13 +317,41 @@ fn lic_num(v: &serde_json::Value, key: &str) -> i64 {
 // Clock guard mirroring licNow: rollback is pinned to lastSeen, a far-future
 // lastSeen (>2d skew) is a wrong clock / restored copy and is not believed.
 fn lic_effective_now(rec: &serde_json::Value, now_ms: i64) -> i64 {
-    let last = lic_num(rec, "lastSeen");
-    if last <= now_ms {
-        now_ms
-    } else if last - now_ms <= 2 * LIC_DAY_MS {
-        last
+    // Mirror JS licClockPlan (Chaos2): maxSeen never moves backward. A rollback
+    // past a known expiry stays locked however far the clock fell; only an
+    // absurd >180d forward jump (wrong year), with sys not before trialStart,
+    // is corrected back to sys. The old >2d clamp revived expired trials.
+    let pos = |k: &str| { let v = lic_num(rec, k); if v > 0 { v } else { 0 } };
+    let mut trial_start = pos("trialStart");
+    if trial_start == 0 { trial_start = now_ms; }
+    let install_seen = pos("installSeen");
+    if install_seen > 0 && trial_start < install_seen - 2 * LIC_DAY_MS {
+        trial_start = install_seen;
+    }
+    let prev_max = pos("maxSeen").max(pos("lastSeen"));
+    let behind = prev_max - now_ms;
+    if behind <= 0 {
+        return now_ms;
+    }
+    if behind <= 2 * LIC_DAY_MS {
+        return prev_max;
+    }
+    let expiry_ms = match rec.get("verifiedExpiresAt").and_then(|v| v.as_str()) {
+        Some(s) if s.len() >= 10 => {
+            let compact = s.replace('-', "");
+            match lic_parse_yyyymmdd(&compact[..8.min(compact.len())]) {
+                Some(days) => lic_expiry_until_ms(days),
+                None => trial_start + LIC_TRIAL_DAYS * LIC_DAY_MS,
+            }
+        }
+        _ => trial_start + LIC_TRIAL_DAYS * LIC_DAY_MS,
+    };
+    if prev_max > expiry_ms && prev_max - expiry_ms <= 180 * LIC_DAY_MS && now_ms < expiry_ms {
+        prev_max // rollback past expiry: stay locked
+    } else if behind > 180 * LIC_DAY_MS && now_ms >= trial_start - 2 * LIC_DAY_MS {
+        now_ms // absurd forward jump corrected
     } else {
-        now_ms
+        prev_max
     }
 }
 fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
@@ -3261,16 +3289,22 @@ fn is_pre_import_name(name: &str) -> bool {
     let prefix: &[u8] = b"rikaz_before_import_";
     let suffix: &[u8] = b".json";
     let nb: &[u8] = name.as_bytes();
-    if nb.len() != prefix.len() + 20 + suffix.len() {
+    // Current names carry milliseconds (stamp 20); older copies without them
+    // (stamp 17) must stay listable/deletable, never orphaned on disk.
+    let stamp_len = if nb.len() == prefix.len() + 20 + suffix.len() {
+        20
+    } else if nb.len() == prefix.len() + 17 + suffix.len() {
+        17
+    } else {
         return false;
-    }
+    };
     if &nb[..prefix.len()] != prefix {
         return false;
     }
     if &nb[nb.len() - suffix.len()..] != suffix {
         return false;
     }
-    let stamp = &nb[prefix.len()..prefix.len() + 20];
+    let stamp = &nb[prefix.len()..prefix.len() + stamp_len];
     for (i, c) in stamp.iter().enumerate() {
         if i == 4 || i == 7 {
             if *c != b'-' { return false; }

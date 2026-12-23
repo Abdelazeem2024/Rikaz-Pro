@@ -9,8 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g,'\n');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const coreSrc = html.split('/*B1-CORE-START*/')[1].split('/*B1-CORE-END*/')[0];
 const core = new Function(coreSrc + ';return {B1_STORES,B1_SECRET_SETTINGS,b1ValidateBackup,'
@@ -319,15 +319,15 @@ test('R-074 delegation coverage + CSP: allowlist covers data-fn, act indices in 
   const actUsed = [...html.matchAll(/data-act-\w+="(\d+)"/g)].map(m => Number(m[1]));
   assert.ok(actUsed.length > 200, 'delegated static handlers: ' + actUsed.length);
   assert.ok(Math.max(...actUsed) < actCount, 'act index in range');
-  const conf = fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8');
+  const conf = fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(conf.includes("script-src-attr 'none'"));
   assert.ok(!conf.includes("script-src-attr 'unsafe-inline'"));
   assert.ok(conf.includes("style-src-elem 'self'"), 'style blocks externalized');
   assert.ok(conf.includes("style-src-attr 'unsafe-inline'"), 'style attr remainder named, not hidden');
-  const csp = fs.readFileSync(path.join(root, 'tools/update/csp.cjs'), 'utf8');
+  const csp = fs.readFileSync(path.join(root, 'tools/update/csp.cjs'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(csp.includes('scriptSrcAttr: "\'none\'"'));
   assert.ok(!/267|517/.test(csp), 'stale handler/size counts removed');
-  const copyDist = fs.readFileSync(path.join(root, 'copy-dist.js'), 'utf8');
+  const copyDist = fs.readFileSync(path.join(root, 'copy-dist.js'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!/267 inline|517 KB/.test(copyDist));
 });
 
@@ -342,19 +342,19 @@ test('R-025/R-075 Rust: caps, migration states, recovery — static guards (carg
 });
 
 test('N-30 docs truth + identity gate', () => {
-  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!readme.includes('ويترك الأصل مكانه'), 'migration tombstones, not leaves in place');
   assert.ok(readme.includes('تصدير مشفّر كامل'));
-  const backupDoc = fs.readFileSync(path.join(root, 'docs/backup-export.md'), 'utf8');
+  const backupDoc = fs.readFileSync(path.join(root, 'docs/backup-export.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(backupDoc.includes('AES-256-GCM') && backupDoc.includes('check-identity'));
   assert.ok(!backupDoc.includes('ما لا يسافر أبدًا'));
-  const ci = fs.readFileSync(path.join(root, 'CI-CHANGES.md'), 'utf8');
+  const ci = fs.readFileSync(path.join(root, 'CI-CHANGES.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(ci.includes('Historical (superseded in part'));
-  const reg = fs.readFileSync(path.join(root, 'RIKAZ-1.1.76-register.md'), 'utf8');
+  const reg = fs.readFileSync(path.join(root, 'RIKAZ-1.1.76-register.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(reg.includes('Historical register for 1.1.76'));
   assert.ok(fs.existsSync(path.join(root, 'tools/check-identity.mjs')), 'identity gate script exists');
   // version bumped at packaging to 1.1.80
-  assert.ok(/APP_VERSION\s*=\s*'1.1.93'/.test(html));
+  assert.ok(/APP_VERSION\s*=\s*'1.1.94'/.test(html));
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
   // encrypted export UI: modal, no prompt() for password, short labels
   assert.ok(html.includes('id="encPwModal"') && html.includes('تصدير مشفّر كامل'));

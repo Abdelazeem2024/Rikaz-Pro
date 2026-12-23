@@ -11,8 +11,8 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 
 // Same merge copy-dist.js does before the app is packaged.
 export function buildHtml(indexPath, licensePath) {
-  let html = fs.readFileSync(indexPath, 'utf8');
-  const lic = fs.readFileSync(licensePath, 'utf8');
+  let html = fs.readFileSync(indexPath, 'utf8').replace(/\r\n/g,'\n');
+  const lic = fs.readFileSync(licensePath, 'utf8').replace(/\r\n/g,'\n');
   const MARK = '/*__LICENSE_FILE__*/';
   if (html.split(MARK).length !== 2) throw new Error('license marker missing or duplicated in index.html');
   return html.replace(MARK, () => lic);

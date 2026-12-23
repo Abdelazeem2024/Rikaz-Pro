@@ -1,5 +1,6 @@
 // cases.mjs — the case list. Every case drives the app's real functions
 // (importData, idbAtomic, buildBackupData, autoBackupRun, refreshDash) against
+import { fileURLToPath } from 'node:url';
 // a real SQLite file; nothing is re-implemented here.
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -94,7 +95,7 @@ export function licTestKey(app) {
 export const BACKUP_STORES = ['clients', 'products', 'delegates', 'invoices', 'returns', 'adjustments', 'financiers', 'finTransactions', 'finSettlements'];
 
 const stable = v => JSON.stringify(v);
-const APP_DIR_FOR_CASES = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..');
+const APP_DIR_FOR_CASES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 export function makeCtx({ appDir, workRoot, html }) {
   let seq = 0;
@@ -528,7 +529,7 @@ function cancelCases() {
         const pre = all.filter(f => /^rikaz_before_import_\d{4}-\d{2}-\d{2}_\d{9}\.json$/.test(f));
         ctx.check('a uniquely named pre-import copy exists on disk', pre.length >= 2, all.join(','));
         const latest = pre.length ? pre.sort()[pre.length - 1] : '';
-        const bk = latest ? JSON.parse(fs.readFileSync(path.join(bkDir, latest), 'utf8')) : {};
+        const bk = latest ? JSON.parse(fs.readFileSync(path.join(bkDir, latest), 'utf8').replace(/\r\n/g,'\n')) : {};
         ctx.check('the newest copy holds the state from before this import', (bk.clients || [])[0] && bk.clients[0].name !== 'اسم معدّل', JSON.stringify((bk.clients || [])[0] && bk.clients[0].name));
         ctx.check('the daily auto-backup file was not written by the import', !all.some(f => /^rikaz_auto_backup_/.test(f)), all.join(','));
         const st = await ctx.app.pageState();
@@ -563,7 +564,7 @@ function cancelCases() {
         const pre = all.filter(f => /^rikaz_before_import_\d{4}-\d{2}-\d{2}_\d{9}\.json$/.test(f));
         ctx.check('exactly one uniquely named pre-import copy was written', pre.length === 1, all.join(','));
         ctx.check('no daily auto-backup file was touched by the import', !all.some(f => /^rikaz_auto_backup_/.test(f)), all.join(','));
-        const bk = pre.length ? JSON.parse(fs.readFileSync(path.join(bkDir, pre[0]), 'utf8')) : {};
+        const bk = pre.length ? JSON.parse(fs.readFileSync(path.join(bkDir, pre[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
         const savedInv = (bk.invoices || []).map(i => i.id).sort();
         ctx.check('the copy holds the pre-import invoices', stable(preInv) === stable(savedInv), `pre=${preInv.join(',')} saved=${savedInv.join(',')}`);
         ctx.check('the copy is checksummed like any other backup', typeof bk.integrity === 'string' && bk.integrity.length === 64, String(bk.integrity).slice(0, 12));
@@ -619,7 +620,7 @@ function interruptionCases() {
         const { spawnSync } = await import('node:child_process');
         const before = ctx.be.snapshot();
         ctx.be.close(); // release the file so the child can use it
-        const r = spawnSync(process.execPath, ['--no-warnings', path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'crash-child.mjs'), path.join(ctx.dir, 'rosetta.db')], { encoding: 'utf8' });
+        const r = spawnSync(process.execPath, ['--no-warnings', path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'crash-child.mjs'), path.join(ctx.dir, 'rosetta.db')], { encoding: 'utf8' });
         ctx.check('child was killed by SIGKILL mid-transaction', r.signal === 'SIGKILL', `signal=${r.signal} status=${r.status} stderr=${(r.stderr || '').slice(0, 200)}`);
         const reopened = new KvBackend(path.join(ctx.dir, 'rosetta.db'));
         const after = reopened.snapshot();
@@ -638,7 +639,7 @@ function staticRustCases() {
     {
       id: 'R1', group: 'R', title: 'the startup path no longer panics on a failure it can report',
       run: async ctx => {
-        const src = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'src', 'main.rs'), 'utf8');
+        const src = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         const setupStart = src.indexOf('fn main() {');
         const setupEnd = src.indexOf('// ── نافذة حفظ ملف حقيقية');
         const setup = src.slice(setupStart, setupEnd > 0 ? setupEnd : undefined);
@@ -653,8 +654,8 @@ function staticRustCases() {
     {
       id: 'R2', group: 'R', title: 'one process per database: single-instance lock plus a wait instead of an instant failure',
       run: async ctx => {
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'src', 'main.rs'), 'utf8');
-        const cargo = fs.readFileSync(process.env.RUST_CARGO || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'Cargo.toml'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+        const cargo = fs.readFileSync(process.env.RUST_CARGO || path.join(ctx.appDir || APP_DIR_FOR_CASES, 'src-tauri', 'Cargo.toml'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the single-instance plugin is a dependency', /^tauri-plugin-single-instance\s*=/m.test(cargo), '');
         ctx.check('the plugin is registered on the builder', /[.]plugin[(]tauri_plugin_single_instance::init[(]/.test(main), '');
         ctx.check('a second launch brings the existing window forward', /get_webview_window\("main"\)/.test(main) && /[.]set_focus[(][)]/.test(main), '');
@@ -671,8 +672,8 @@ function staticRustCases() {
       id: 'R3', group: 'R', title: 'the database lives in Local, moves once, and WAL is folded in on exit',
       run: async ctx => {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8');
-        const readme = fs.readFileSync(process.env.RUST_README || path.join(dir, 'README.md'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+        const readme = fs.readFileSync(process.env.RUST_README || path.join(dir, 'README.md'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the database path comes from the local app folder', /app_local_data_dir[(][)]/.test(main), '');
         ctx.check('the move only runs when the local database is absent', /if !db_path[.]exists[(][)] \{/.test(main), '');
         ctx.check('the copy is verified against the original', /src_sha != dst_sha/.test(main), '');
@@ -1213,7 +1214,7 @@ function staticRustCases() {
       run: async ctx => {
         const fs = await import('node:fs');
         const path = await import('node:path');
-        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8');
+        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         // structural half: the overdue rule is assigned in exactly one place, inside acctAging,
         // and both the boot alert and genOverdue read that same function (lateOf delegates to it).
         const assigns = (src.match(/overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days/g) || []).length;
@@ -2434,7 +2435,7 @@ function staticRustCases() {
           return { biz, draftBefore:(await _rawRows(DRAFT_STORE)).length };`);
         const bk = await ctx.app.run(`return await autoBackupRun(true);`);
         const files = fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f));
-        const draftIn = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+        const draftIn = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g,'\n'));
           const d = (p.extraStores || {}).drafts; return Array.isArray(d) ? d.length : 0; } catch (e) { return -1; } });
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
@@ -2466,7 +2467,7 @@ function staticRustCases() {
         // the copy the clear takes for itself, asked for exactly the way confirmClear asks for it
         const bk = await ctx.app.run(`return await autoBackupRun(true);`);
         const files = fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f));
-        const carried = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); return ((p.extraStores || {}).priceHistory || []).length; } catch (e) { return -1; } });
+        const carried = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g,'\n')); return ((p.extraStores || {}).priceHistory || []).length; } catch (e) { return -1; } });
         // and the clear itself, on the same book
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
@@ -2563,8 +2564,8 @@ function staticRustCases() {
       id: 'R4', group: 'R', title: 'the backup folder comes from the OS known folder and the commands accept only allowed folders',
       run: async ctx => {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8');
-        const cargo = fs.readFileSync(process.env.RUST_CARGO || path.join(dir, 'src-tauri', 'Cargo.toml'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+        const cargo = fs.readFileSync(process.env.RUST_CARGO || path.join(dir, 'src-tauri', 'Cargo.toml'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the Documents folder comes from the OS, not from a hand-built path', /dirs::document_dir[(][)]/.test(main), '');
         ctx.check('no hand-built USERPROFILE Documents path is the only source', !/p[.]push\("Documents"\)/.test(main), '');
         ctx.check('the dirs crate is a dependency', /^dirs\s*=/m.test(cargo), '');
@@ -2584,7 +2585,7 @@ function staticRustCases() {
       id: 'R5', group: 'R', title: 'the database is optimised, compacted when it pays off, and checked at startup',
       run: async ctx => {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('PRAGMA optimize runs on the way out', /PRAGMA optimize/.test(main), '');
         // threshold as shipped: >10% free pages and more than 50 free pages (the Rust comment
         // still says >20%/200 pages — comment/code mismatch in the product, code is what runs)
@@ -2604,8 +2605,8 @@ function staticRustCases() {
       id: 'R6', group: 'R', title: 'backups can be read back from inside the program, and nothing is deleted before that read',
       run: async ctx => {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8');
-        const page = fs.readFileSync(process.env.INDEX_HTML || path.join(dir, 'index.html'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+        const page = fs.readFileSync(process.env.INDEX_HTML || path.join(dir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('a backup_read command exists and returns content, size and digest', /fn backup_read\(state: State<BackupDir>/.test(main) && /struct FileReadResult/.test(main) && /sha256: String/.test(main), '');
         ctx.check('it accepts only the same names and folders as the writer', /fn backup_read[\s\S]{0,700}is_auto_backup_name/.test(main) && /fn backup_read[\s\S]{0,900}allowed_backup_dir/.test(main), '');
         ctx.check('it is registered with the other backup commands', /backup_write, backup_read, backup_list/.test(main), '');
@@ -2619,7 +2620,7 @@ function staticRustCases() {
       id: 'R7', group: 'R', title: 'the Rust source has no duplicate attributes and no identifier from the other function',
       run: async ctx => {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
-        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8');
+        const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         const lines = main.split('\n');
         const dupes = [];
         for (let i = 1; i < lines.length; i++) {
@@ -2831,7 +2832,7 @@ function phase2SafetyCases() {
         const dir = made.dir || ctx.be.defaultBackupDir;
         const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f)) : [];
         ctx.check('the file exists on disk', files.length >= 1, files.join(','));
-        const parsed = files.length ? JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8')) : {};
+        const parsed = files.length ? JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
         ctx.check('the readable invoices are in the backup', Array.isArray(parsed.invoices) && parsed.invoices.length === raw - 1, String((parsed.invoices || []).length) + ' of ' + raw);
         return { status: made.status, error: made.error, raw };
       },
@@ -2937,11 +2938,11 @@ function regressionCases() {
         ctx.check('a draft exists on this machine', ctx.be.rows('drafts').length === 1, String(ctx.be.rows('drafts').length));
         const made = await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return await autoBackupRun(true);`);
         const file = path.join(made.dir, made.filename);
-        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n'));
         const extra = Object.keys(parsed.extraStores || {});
         ctx.check('the backup carries the drafts store', extra.includes('drafts') && parsed.extraStores.drafts.length === 1,
           JSON.stringify({ extra, n: (parsed.extraStores.drafts || []).length }));
-        const other = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const other = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n'));
         other.extraStores = Object.assign({}, other.extraStores, { drafts: [{ id: 'current', items: [{ prodId: 9, qty: 5, price: 1 }], clName: 'مسودة الملف' }] });
         const confirms = [];
         await ctx.app.importText(JSON.stringify(seal(other)), { confirm: [true] });
@@ -3041,7 +3042,7 @@ function repairAndScopeCases() {
         ctx.check('no unreadable row is left', ctx.be.cmd_kv_raw_rows({ store: 'invoices' }).every(r => { try { JSON.parse(r.data); return true; } catch (e) { return false; } }), JSON.stringify(ctx.be.cmd_kv_raw_rows({ store: 'invoices' })).slice(0, 160));
         const files = fs.existsSync(ctx.be.dialogDir) ? fs.readdirSync(ctx.be.dialogDir).filter(f => /^rikaz_corrupt_rows_/.test(f)) : [];
         ctx.check('the corrupt rows were written to a file first', files.length === 1, files.join(','));
-        const exported = files.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.dialogDir, files[0]), 'utf8')) : {};
+        const exported = files.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.dialogDir, files[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
         ctx.check('the exported file holds the raw rows', Array.isArray(exported.rows) && exported.rows.length >= 2, String((exported.rows || []).length));
         // and the backup works again
         await ctx.app.run(`C.settings.autoBackup.lastDate=''; return null;`);
@@ -3331,7 +3332,7 @@ function restoreCases() {
         await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return null;`);
         const made = await ctx.app.run(`return await autoBackupRun(true);`);
         const file = path.join(made.dir, made.filename);
-        const raw = fs.readFileSync(file, 'utf8');
+        const raw = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
         // change real content after it was sealed: the digest no longer matches
         const tampered = JSON.parse(raw);
         const target = (tampered.clients && tampered.clients[0]) || (tampered.invoices && tampered.invoices[0]);
@@ -3432,7 +3433,7 @@ function backupFolderCases() {
         let overwrite = '';
         try { ctx.be.cmd_backup_write({ dir: ctx.be.defaultBackupDir, filename: name, content: '{"a":2}' }); } catch (e) { overwrite = e.message; }
         ctx.check('an existing backup file is never overwritten', /لم يُكتب فوقه/.test(overwrite), overwrite);
-        ctx.check('the original file still holds its first content', fs.readFileSync(path.join(ctx.be.defaultBackupDir, name), 'utf8') === '{"a":1}', '');
+        ctx.check('the original file still holds its first content', fs.readFileSync(path.join(ctx.be.defaultBackupDir, name), 'utf8').replace(/\r\n/g,'\n') === '{"a":1}', '');
 
         // a folder the user picked in the system dialog is accepted from then on
         ctx.be.dialog = { mode: 'ok', dir: foreign };
@@ -3564,7 +3565,7 @@ function autoBackupScheduleCases() {
         const timed = files.filter(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f));
         ctx.check('a second, time-named copy exists', timed.length === 1, files.join(','));
         ctx.check('the daily copy is still there', files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}\.json$/.test(f)), files.join(','));
-        const parsed = timed.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.defaultBackupDir, timed[0]), 'utf8')) : {};
+        const parsed = timed.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.defaultBackupDir, timed[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
         ctx.check('the timed copy is a complete backup', Array.isArray(parsed.invoices) && parsed.invoices.length === ctx.be.count('invoices'), String((parsed.invoices || []).length));
         ctx.check('the hourly timer is registered', await ctx.app.run(`return !!_abTimer;`) === true, '');
         return { files };
@@ -3597,7 +3598,7 @@ function logoCases() {
         const r = await ctx.app.run(`return await autoBackupRun(true);`);
         const files = fs.readdirSync(r.dir).filter(f => /^rikaz_auto_backup_/.test(f)).sort();
         const file = path.join(r.dir, files[files.length - 1]);
-        const raw = fs.readFileSync(file, 'utf8');
+        const raw = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
         const parsed = JSON.parse(raw);
         ctx.check('the backup carries the logo', parsed.settings && parsed.settings.logo === bigLogo, String((parsed.settings || {}).logo || '').slice(0, 40));
         ctx.check('the backup file holds the full image', Buffer.byteLength(raw, 'utf8') > bigLogo.length, String(Buffer.byteLength(raw, 'utf8')));
@@ -3700,7 +3701,7 @@ function robustReadCases() {
         await app.run(`return await exportGoodRows().then(()=>'done');`);
         const files = fs.existsSync(ctx.be.dialog.dir) ? fs.readdirSync(ctx.be.dialog.dir) : [];
         ctx.check('exporting the good rows writes a file', files.some(f => /^rikaz_good_rows_/.test(f)), files.join(','));
-        const out = files.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.dialog.dir, files[0]), 'utf8')) : {};
+        const out = files.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.dialog.dir, files[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
         ctx.check('the export holds the readable clients only', (out.clients || []).length === 3, String((out.clients || []).length));
         return { banner: banner.slice(0, 200), exportFile: files[0] };
       },
@@ -4041,7 +4042,7 @@ function backupCases() {
         const dir = r.dir;
         const files = fs.readdirSync(dir);
         ctx.check('exactly one auto-backup file, no .tmp left behind', files.length === 1 && /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}(_\d{6})?\.json$/.test(files[0]), files.join(','));
-        const raw = fs.readFileSync(path.join(dir, files[0]), 'utf8');
+        const raw = fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n');
         const parsed = JSON.parse(raw);
         ctx.check('file parses and carries every store', BACKUP_STORES.every(s => Array.isArray(parsed[s])), Object.keys(parsed).join(','));
         const invCount = ctx.be.count('invoices');
@@ -4059,7 +4060,7 @@ function backupCases() {
         ctx.check('auto-backup written before the damage', r && r.status === 'ok', stable(r));
         const autoFiles = fs.readdirSync(r.dir).filter(f => /^rikaz_auto_backup_/.test(f)).sort();
         const file = path.join(r.dir, autoFiles[autoFiles.length - 1]);
-        const text = fs.readFileSync(file, 'utf8');
+        const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
         const backup = JSON.parse(text);
         // damage the live data with the app's own write functions
         const firstInv = backup.invoices[0].id;

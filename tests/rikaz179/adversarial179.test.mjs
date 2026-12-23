@@ -13,8 +13,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
 const require = createRequire(import.meta.url);
 const lic = require(path.join(root, 'license.cjs'));
 const n2 = v => { const x = Number(v); if (!Number.isFinite(x)) return 0;
@@ -245,7 +245,7 @@ test('XSS/CSP attacks that held: no inline handlers, escapers, announcement imag
     html.replace(/\.on(click|load|error)=/g, '')), 'zero inline on*= handlers');
   assert.ok(!html.includes('insertAdjacentHTML') && !html.includes('outerHTML')
     && !html.includes('document.write'), 'no uninventoried sinks');
-  const conf = fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8');
+  const conf = fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(conf.includes("script-src-attr 'none'"), 'CSP refuses injected handlers');
   assert.ok(conf.includes("object-src 'none'") && conf.includes("base-uri 'none'"));
   // Announcement/logo images: https or data:image only, escaped at render.
@@ -316,13 +316,13 @@ test('BREAK: print margin cannot exceed the sheet (preview/@page agree)', () => 
 
 test('update channel gate: release refuses empty deploy target, local loopback only', () => {
   const target = JSON.parse(fs.readFileSync(
-    path.join(root, 'tools', 'update', 'deploy-target.json'), 'utf8'));
-  assertChannelState(assert, target); // 1.1.93: empty OR correctly registered
-  const buildConfig = fs.readFileSync(path.join(root, 'tools', 'update', 'build-config.cjs'), 'utf8');
+    path.join(root, 'tools', 'update', 'deploy-target.json'), 'utf8').replace(/\r\n/g,'\n'));
+  assertChannelState(assert, target); // 1.1.94: empty OR correctly registered
+  const buildConfig = fs.readFileSync(path.join(root, 'tools', 'update', 'build-config.cjs'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(buildConfig.includes('assertAnnounceAllowed') && buildConfig.includes('assertFeedAllowed'));
   // No private key material anywhere in the tree sources.
   for (const src of [html, rust])
     assert.ok(!src.includes('BEGIN PRIVATE KEY') && !src.includes('BEGIN OPENSSH PRIVATE KEY'));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version,
-    '1.1.93', 'version bumped at packaging');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version,
+    '1.1.94', 'version bumped at packaging');
 });

@@ -3,7 +3,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
 const seg=(a,b)=>html.split(a)[1].split(b)[0];
 const n2=v=>{const x=Number(v);if(!Number.isFinite(x))return 0;
   const s=Number((Math.abs(x)*100).toPrecision(12));const o=Math.round(s)/100;return x<0?-o:o;};

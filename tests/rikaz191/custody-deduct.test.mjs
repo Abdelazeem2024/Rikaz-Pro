@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const seg = (a, b) => html.split(a)[1].split(b)[0];
 const C = new Function(seg('/*CUSTODY-CORE-START*/', '/*CUSTODY-CORE-END*/') +
   ';return{custodyCompute,custodyReportText,custodyValidateMove};')();
@@ -106,9 +106,9 @@ test('assistant answers custody incl. today deduction; export round-trip', () =>
   assert.equal(stock(back), 93, 'restored file restocks identically');
 });
 
-test('version 1.1.93, small edition only', () => {
-  assert.match(html, /const APP_VERSION = '1.1.93';/);
-  const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
-  assert.equal(conf.version, '1.1.93');
+test('version 1.1.94, small edition only', () => {
+  assert.match(html, /const APP_VERSION = '1.1.94';/);
+  const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
+  assert.equal(conf.version, '1.1.94');
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
 });

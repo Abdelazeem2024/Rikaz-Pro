@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n'));
 
 const n2 = v => { const x = Number(v); if (!Number.isFinite(x)) return 0;
   return Math.sign(x) * Math.round((Math.abs(x) + Number.EPSILON) * 100) / 100; };
@@ -198,7 +198,7 @@ test('item 12: invoice filter shared, batch cap/order/empty named', () => {
 });
 
 test('item 13 inventory + CSP allowlist + no version bump', () => {
-  assert.equal(pkg.version, '1.1.93', 'no version bump in this band');
+  assert.equal(pkg.version, '1.1.94', 'no version bump in this band');
   const allow = new Set(html.match(/const _ACT_ALLOW_NAMES=\[([\s\S]*?)\];/)[1]
     .match(/'(\w+)'/g).map(x => x.slice(1, -1)));
   for (const f of new Set([...html.matchAll(/data-fn-\w+="(\w+)"/g)].map(m => m[1])))

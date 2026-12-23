@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 const wipeSrc = script.split('/*WIPE-CORE-START*/')[1].split('/*WIPE-CORE-END*/')[0];
@@ -223,6 +223,6 @@ test('wipe wiring in index.html: dynamic enumeration, survives text, memory rese
   const carried = script.slice(script.indexOf('function backupCarried'),
     script.indexOf('async function autoBackupRun'));
   assert.ok(!carried.includes("purpose==='clear'"), 'clear counts everything but licence');
-  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], '1.1.93', 'version bumped centrally in this band');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, '1.1.93');
+  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], '1.1.94', 'version bumped centrally in this band');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version, '1.1.94');
 });

@@ -10,9 +10,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8');
-const backend = fs.readFileSync(path.join(root, 'tests', 'import-regression', 'lib', 'backend.mjs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+const backend = fs.readFileSync(path.join(root, 'tests', 'import-regression', 'lib', 'backend.mjs'), 'utf8').replace(/\r\n/g,'\n');
 const seg = (a, b) => html.split(a)[1].split(b)[0];
 const C = new Function(seg('/*CUSTODY-CORE-START*/', '/*CUSTODY-CORE-END*/') +
   ';return{custodyCompute,custodyReportText,custodyValidateMove,custodyMoveSignedQty,CUSTODY_SEP};')();
@@ -204,7 +204,7 @@ test('manual + auto + encrypted all build from the one BACKUP_STORES list incl c
 test('wiring: page, big report button, CSP data-fn only, guidance-only', () => {
   assert.ok(html.includes('id="page-custody"') && html.includes('id="sb-custody"'));
   assert.match(html, /data-fn-click="custodyOpenReport"[^>]*>📋 تقرير العهد</, 'big top report button');
-  assert.ok(html.includes('إرشادية — الإرجاع السليم يزيد مخزون المخزن، والتلف لا يزيده')); // 1.1.93 owner policy
+  assert.ok(html.includes('إرشادية — الإرجاع السليم يزيد مخزون المخزن، والتلف لا يزيده')); // 1.1.94 owner policy
   const page = html.slice(html.indexOf('id="page-custody"'), html.indexOf('id="page-expenses"'));
   assert.ok(!/ on(click|input|change|focus|blur|mousedown)=/.test(page), 'no inline handlers (CSP)');
   for (const fn of ['custodyGo', 'custodySave', 'custodyGenReport', 'custodyPrintReport', 'custodyWaReport'])

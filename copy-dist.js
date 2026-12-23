@@ -84,7 +84,7 @@ if (!fs.existsSync(distDir)) fs.mkdirSync(distDir, { recursive: true });
 
 // BOM = Byte Order Mark — يُجبر WebView2 على قراءة الملف كـ UTF-8
 const BOM = '\uFEFF';
-let content = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+let content = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 
 // ── دمج ملف الترخيص (license.cjs) ─────────────────────────────
 // لو الملف ناقص نوقف البناء فوراً برسالة واضحة، بدل ما نُخرج برنامجاً لا يمكن تفعيله
@@ -93,7 +93,7 @@ if (!fs.existsSync(licPath)) {
   console.error('❌ ملف license.cjs غير موجود بجانب index.html — ضعه في جذر المشروع ثم أعد البناء.');
   process.exit(1);
 }
-const licSource = fs.readFileSync(licPath, 'utf8');
+const licSource = fs.readFileSync(licPath, 'utf8').replace(/\r\n/g,'\n');
 if (/<\/script/i.test(licSource) || licSource.includes('<!--')) {
   console.error('❌ ملف license.cjs يحتوي على نص غير مسموح داخل الصفحة (</script أو <!--).');
   process.exit(1);
@@ -144,8 +144,8 @@ content=content.replace('</head>','<link rel="stylesheet" href="app.css"></head>
 const _appCss=_cssBlocks.join('\n');
 
 // NEW184-B5: loading window under the same CSP — no inline style/script.
-const _loadingHtml=fs.readFileSync(path.join(__dirname,'loading.html'),'utf8');
-const _loadingCss=fs.readFileSync(path.join(__dirname,'loading.css'),'utf8');
+const _loadingHtml=fs.readFileSync(path.join(__dirname,'loading.html'),'utf8').replace(/\r\n/g,'\n');
+const _loadingCss=fs.readFileSync(path.join(__dirname,'loading.css'),'utf8').replace(/\r\n/g,'\n');
 if(/<style|<script|\sstyle=/i.test(_loadingHtml)){
   console.error('❌ loading.html فيه style/script مضمّن — سياسة CSP تمنعه. استخدم loading.css.');
   process.exit(1);

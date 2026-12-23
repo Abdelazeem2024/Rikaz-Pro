@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const n2 = v => { const x = Number(v); if (!Number.isFinite(x)) return 0;
   return Math.sign(x) * Math.round((Math.abs(x) + Number.EPSILON) * 100) / 100; };
 const isoDate = v => { if (!v) return null; const s = String(v).trim();

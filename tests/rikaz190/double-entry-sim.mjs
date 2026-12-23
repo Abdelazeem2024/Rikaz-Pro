@@ -4,7 +4,8 @@
 // program surfaces must match at every cutoff. No random, no personas,
 // no metamorphic pairs, no fuzzing.
 import path from 'node:path';
-const TREE = process.env.TREE || path.join(path.dirname(new URL(import.meta.url).pathname), '../..');
+import { fileURLToPath } from 'node:url';
+const TREE = process.env.TREE || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const M = await import(path.join(TREE, 'tests/rikaz188/lib.mjs'));
 const M187 = await import(path.join(TREE, 'tests/rikaz187/lib.mjs'));
 const { C, snapshot, n2 } = M;

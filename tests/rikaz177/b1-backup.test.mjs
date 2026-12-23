@@ -9,8 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g,'\n');
 const coreSrc = html.split('/*B1-CORE-START*/')[1].split('/*B1-CORE-END*/')[0];
 const core = new Function(coreSrc + ';return {B1_STORES,B1_EXTRA_STORES,B1_LOCAL_KEYS,B1_SECRET_SETTINGS,'
   + 'b1ValidateBackup,b1SanitizeSettings,b1Counters,b1Retention,b1Chunk,b1Diff,b1Stable,b1SecretsInExport};')();

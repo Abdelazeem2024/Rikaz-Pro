@@ -14,7 +14,7 @@ const OUT = args.out || path.join(HERE, 'results');
 const parts = String(args.parts || '').split(',').map(s => s.trim()).filter(Boolean);
 if (!parts.length) { console.error('give --parts=half1,half2'); process.exit(1); }
 
-const src = fs.readFileSync(path.join(HERE, 'mutate.mjs'), 'utf8');
+const src = fs.readFileSync(path.join(HERE, 'mutate.mjs'), 'utf8').replace(/\r\n/g,'\n');
 // The definition list is read from the MUTATIONS array itself, with any id prefix, so a mutation
 // added later (MR1, MR30, ...) can never be "extra" while the record claims to be complete.
 const arrStart = src.indexOf('const MUTATIONS = [');
@@ -29,7 +29,7 @@ const NP = args.np ? path.resolve(HERE, args.np) : null;
 const npIds = [];
 if (NP) {
   if (!fs.existsSync(NP)) { console.error('no features mutation record: ' + NP); process.exit(1); }
-  const npDoc = JSON.parse(fs.readFileSync(NP, 'utf8'));
+  const npDoc = JSON.parse(fs.readFileSync(NP, 'utf8').replace(/\r\n/g,'\n'));
   const npRows = Array.isArray(npDoc) ? npDoc : (npDoc.rows || []);
   if (!Array.isArray(npRows) || !npRows.length) { console.error('the features record has no rows: ' + NP); process.exit(1); }
   // A record that claims to be complete while carrying fewer rows than it declares used to merge
@@ -49,7 +49,7 @@ if (NP) {
   // must not come out of the merge as complete just because every row it kept has a row here
   const npComplete = npDoc.complete !== false;
   if (!npComplete) { console.error('the features record says it is INCOMPLETE: ' + NP); process.exitCode = 1; }
-  const npVersion = (fs.readFileSync(path.join(HERE, '..', '..', 'index.html'), 'utf8').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
+  const npVersion = (fs.readFileSync(path.join(HERE, '..', '..', 'index.html'), 'utf8').replace(/\r\n/g,'\n').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
   for (const r of npRows) {
     npIds.push(r.id);
     rows.push({ id: r.id, name: r.name, target: r.target, guard: r.guard, verdict: r.mutated, ok: r.ok,
@@ -63,8 +63,8 @@ for (const p of parts) {
   const f = path.join(OUT, 'mutations.' + p + '.json');
   const mf = path.join(OUT, 'mutations.' + p + '.meta.json');
   if (!fs.existsSync(f)) { console.error('missing part: ' + f); process.exit(1); }
-  for (const r of JSON.parse(fs.readFileSync(f, 'utf8'))) rows.push({ ...r, suite: 'money' });
-  if (fs.existsSync(mf)) metas.push(JSON.parse(fs.readFileSync(mf, 'utf8')));
+  for (const r of JSON.parse(fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n'))) rows.push({ ...r, suite: 'money' });
+  if (fs.existsSync(mf)) metas.push(JSON.parse(fs.readFileSync(mf, 'utf8').replace(/\r\n/g,'\n')));
 }
 const by = new Map();
 const dupes = [];
@@ -124,7 +124,7 @@ if (blankNamed.length) { console.error('killed rows with no named failing check:
 if (blankTree.length) { console.error('rows with no tree identity: ' + blankTree.join(', ')); process.exitCode = 1; }
 if (trees.length > 1) { console.error('rows come from more than one tree: ' + trees.join(' , ')); process.exitCode = 1; }
 fs.writeFileSync(path.join(OUT, 'mutations.csv'), '\ufeff' + csv.join('\n') + '\n');
-const csvBack = csvRecordCount(fs.readFileSync(path.join(OUT, 'mutations.csv'), 'utf8'));
+const csvBack = csvRecordCount(fs.readFileSync(path.join(OUT, 'mutations.csv'), 'utf8').replace(/\r\n/g,'\n'));
 if (csvBack !== merged.length) { console.error(`the CSV holds ${csvBack} records for ${merged.length} rows`); process.exitCode = 1; }
 fs.writeFileSync(path.join(OUT, 'mutations.json'), JSON.stringify(merged, null, 2));
 fs.writeFileSync(path.join(OUT, 'mutations.meta.json'), JSON.stringify(meta, null, 2));

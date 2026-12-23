@@ -34,12 +34,12 @@ function sliceTo(src, from, to, label) {
 }
 
 export function sources() {
-  let html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
+  let html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
   // R-074 Stage 1: في نسخة dist القشرة بتستدعي app.js والسكربت كله (والشيم جواه) في app.js،
   // فقراءة index.html لوحدها كانت بتدوّر على شيم مش موجود فيها. نقرأ السكربت نفسه.
   if (html.indexOf('const RikazLicShim = (function(){') < 0) {
     const appJs = path.join(APP, 'app.js');
-    if (fs.existsSync(appJs)) html = fs.readFileSync(appJs, 'utf8');
+    if (fs.existsSync(appJs)) html = fs.readFileSync(appJs, 'utf8').replace(/\r\n/g,'\n');
   }
   // الاقتطاع يتوقف قبل سطر إغلاق الـIIFE، فنعيده هنا (بدونه يصير النص ناقص الأقواس)
   const shim = slice(html, 'const RikazLicShim = (function(){', '\n})();\n', 'RikazLicShim') + '\n})();';

@@ -54,7 +54,7 @@ if (!newEntries.length) die('حدّد --code أو --machine مع --max-reissue')
 let entries = [];
 if (fs.existsSync(String(args.out))) {
   try {
-    const old = JSON.parse(fs.readFileSync(String(args.out), 'utf8'));
+    const old = JSON.parse(fs.readFileSync(String(args.out), 'utf8').replace(/\r\n/g,'\n'));
     if (Array.isArray(old.entries)) entries = old.entries;
   } catch (e) { die('الملف القائم غير مقروء — لم يُكتب شيء: ' + e.message); }
 }
@@ -69,7 +69,7 @@ const { key } = loadPrivateKey({ keyFile: String(args['key-file']) });
     const _dtPath = (args['deploy-target'] && args['deploy-target'] !== true)
       ? String(args['deploy-target'])
       : path.join(path.dirname(fileURLToPath(import.meta.url)), 'deploy-target.json');
-    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8'));
+    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8').replace(/\r\n/g,'\n'));
     registered = String(t.publicKey || '');
   } catch (e) {}
   if (registered && registered !== publicKeyRawB64(key)) {

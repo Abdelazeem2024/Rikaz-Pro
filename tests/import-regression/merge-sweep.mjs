@@ -11,7 +11,7 @@ const OUT = path.join(HERE, 'results');
 const parts = process.argv.slice(2);
 if (!parts.length) { console.error('usage: node merge-sweep.mjs <chunk-summary.json> ...'); process.exit(2); }
 
-const sums = parts.map(p => JSON.parse(fs.readFileSync(p, 'utf8')));
+const sums = parts.map(p => JSON.parse(fs.readFileSync(p, 'utf8').replace(/\r\n/g,'\n')));
 const sha = new Set(sums.map(s => s.index_sha256));
 if (sha.size !== 1) { console.error('chunks ran against different index hashes: ' + [...sha].join(', ')); process.exit(1); }
 const merged = {
@@ -20,7 +20,7 @@ const merged = {
   // the header compares this with the newest evidence record's own time, so it comes from the evidence, not
   // from the chunk summary: a chunk's summary time is when that chunk closed, not when its last case ran
   ran_at: fs.readdirSync(path.join(OUT, 'evidence')).filter(f => f.endsWith('.json'))
-    .map(f => JSON.parse(fs.readFileSync(path.join(OUT, 'evidence', f), 'utf8')).ran_at)
+    .map(f => JSON.parse(fs.readFileSync(path.join(OUT, 'evidence', f), 'utf8').replace(/\r\n/g,'\n')).ran_at)
     .filter(t => typeof t === 'string').sort().slice(-1)[0],
   app_dir: sums[0].app_dir,
   cases: sums.reduce((n, s) => n + s.cases, 0),
@@ -32,7 +32,7 @@ const merged = {
 };
 const evid = path.join(OUT, 'evidence');
 const evidChecks = fs.readdirSync(evid).filter(f => f.endsWith('.json'))
-  .reduce((n, f) => n + (JSON.parse(fs.readFileSync(path.join(evid, f), 'utf8')).checks || []).length, 0);
+  .reduce((n, f) => n + (JSON.parse(fs.readFileSync(path.join(evid, f), 'utf8').replace(/\r\n/g,'\n')).checks || []).length, 0);
 if (evidChecks !== merged.checks) {
   console.error(`refusing: evidence holds ${evidChecks} checks, the chunk summaries add to ${merged.checks}`);
   process.exit(1);

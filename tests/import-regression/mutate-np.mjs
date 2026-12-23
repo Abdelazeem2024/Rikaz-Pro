@@ -20,11 +20,11 @@ const OUT = args.out || path.join(HERE, 'results-np');
 const WORK = path.join(OUT, 'tmp-mutations-np');
 fs.mkdirSync(WORK, { recursive: true });
 
-const indexText = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8');
+const indexText = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const APP_VERSION_OF_TREE = (indexText.match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || '';
 const TREE = path.basename(APP_DIR) + '@' + APP_VERSION_OF_TREE + '#' +
   crypto.createHash('sha256').update(indexText).digest('hex').slice(0, 8);
-const licenseText = fs.readFileSync(path.join(APP_DIR, 'license.cjs'), 'utf8');
+const licenseText = fs.readFileSync(path.join(APP_DIR, 'license.cjs'), 'utf8').replace(/\r\n/g,'\n');
 const MARK = '/*__LICENSE_FILE__*/';
 function htmlWith(transform) {
   const src = transform ? transform(indexText) : indexText;

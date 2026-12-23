@@ -10,10 +10,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const version = (indexHtml.match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[1];
 const sha = crypto.createHash('sha256').update(indexHtml).digest('hex');
-const identity = fs.readFileSync(path.join(ROOT, 'ARCHIVE-IDENTITY.txt'), 'utf8');
+const identity = fs.readFileSync(path.join(ROOT, 'ARCHIVE-IDENTITY.txt'), 'utf8').replace(/\r\n/g,'\n');
 
 const problems = [];
 if (!version) problems.push('APP_VERSION not found in index.html');

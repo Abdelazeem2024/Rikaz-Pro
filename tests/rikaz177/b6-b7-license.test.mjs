@@ -12,8 +12,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g,'\n');
 const require = createRequire(import.meta.url);
 const lic = require(path.join(root, 'license.cjs'));
 
@@ -188,10 +188,10 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   assert.match(rust, /clipboard_write_text/);
   assert.match(rust, /Get-Clipboard/);
   assert.ok(!rust.includes('ProcessorId'), 'no weak CPU source');
-  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8');
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!wf.includes('secrets.'), 'no GitHub secrets in build workflow');
   assert.match(wf, /upload-artifact/);
-  const manifestLib = fs.readFileSync(path.join(root, 'tools/update/lib/manifest.mjs'), 'utf8');
+  const manifestLib = fs.readFileSync(path.join(root, 'tools/update/lib/manifest.mjs'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!manifestLib.includes('RIKAZ_UPDATE_PRIVATE_KEY'), 'private key never from env');
   const csp = require(path.join(root, 'tools/update/csp.cjs'));
   const policy = csp.buildCsp({ feedUrl: 'https://upd.example.test/manifest.json',
@@ -201,11 +201,11 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   assert.match(policy, /img-src[^;]*https:\/\/ann\.example\.test/);
   assert.match(policy, /media-src[^;]*https:\/\/ann\.example\.test/);
   assert.ok(!/https:(;| )/.test(policy), 'no bare https: in CSP');
-  assert.ok(html.includes("const APP_VERSION = '1.1.93';"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("const APP_VERSION = '1.1.94';"), 'version bumped to 1.1.90');
   assert.ok(html.includes('licGuardWrite()'), 'lock reaches save paths');
   assert.ok(html.includes('loginLockUntil'), 'login lockout');
   assert.ok(html.includes('pwGateAdmin'), 'profit first-setter owner check');
   assert.ok(!html.includes('licLoginLine'), 'single banner');
-  const deploy = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8'));
-  assertChannelState(assert, deploy); // 1.1.93: empty OR correctly registered
+  const deploy = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8').replace(/\r\n/g,'\n'));
+  assertChannelState(assert, deploy); // 1.1.94: empty OR correctly registered
 });

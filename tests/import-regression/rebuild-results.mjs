@@ -20,7 +20,7 @@ const APP = args.app || path.resolve(HERE, '..', '..');
 const dir = path.join(OUT, 'evidence');
 if (!fs.existsSync(dir)) { console.error('no evidence directory: ' + dir); process.exit(1); }
 const rows = fs.readdirSync(dir).filter(f => f.endsWith('.json'))
-  .map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')))
+  .map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g,'\n')))
   .sort((a, b) => String(a.group || '').localeCompare(String(b.group || '')) || String(a.id).localeCompare(String(b.id)));
 
 const index_sha256=crypto.createHash('sha256').update(fs.readFileSync(path.join(APP,'index.html'))).digest('hex');
@@ -51,7 +51,7 @@ for (const r of rows) {
 fs.writeFileSync(path.join(OUT, 'cases.csv'), cases.join('\n') + '\n');
 fs.writeFileSync(path.join(OUT, 'checks.csv'), detail.join('\n') + '\n');
 
-const version = (fs.readFileSync(path.join(APP, 'index.html'), 'utf8').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
+const version = (fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
 const summary = {
   index_sha256,
   ran_at,

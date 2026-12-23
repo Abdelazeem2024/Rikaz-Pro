@@ -7,9 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
-const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g,'\n');
+const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
 
 const coreSrc = html.split('/*B8-CORE-START*/')[1].split('/*B8-CORE-END*/')[0];
 const { asstAnswer, asstNorm } = new Function(coreSrc + ';return {asstAnswer,asstNorm};')();
@@ -119,15 +119,15 @@ test('dashboard privacy + no formulation calculator + dates + expenses UI', () =
 });
 
 test('WebView2 editions config + docs, version untouched', () => {
-  const light = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.light.conf.json'), 'utf8'));
-  const full = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.full.conf.json'), 'utf8'));
+  const light = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.light.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
+  const full = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.full.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
   assert.equal(light.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
   assert.equal(full.bundle.windows.webviewInstallMode.type, 'offlineInstaller');
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
-  const doc = fs.readFileSync(path.join(root, 'docs/webview2-editions.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(root, 'docs/webview2-editions.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.match(doc, /النسخة الصغيرة فقط/); assert.match(doc, /لا يُبنى/); // owner: light only, full deferred
-  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8');
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8').replace(/\r\n/g,'\n');
   assert.match(wf, /edition: \[light\]/); // owner: small edition only now
-  assert.equal(conf.version, '1.1.93');
-  assert.match(html, /APP_VERSION = '1.1.93'/);
+  assert.equal(conf.version, '1.1.94');
+  assert.match(html, /APP_VERSION = '1.1.94'/);
 });

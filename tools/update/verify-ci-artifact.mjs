@@ -29,7 +29,7 @@ if (name !== `RikazPro-${version}-x64-light.msi`) die('اسم المثبّت ل�
 if (!(fs.statSync(msi).size > 0)) die('ملف MSI فاضي');
 
 const dist = path.join(root, 'dist');
-const stamp = JSON.parse(fs.readFileSync(path.join(dist, '.rikaz-build.json'), 'utf8'));
+const stamp = JSON.parse(fs.readFileSync(path.join(dist, '.rikaz-build.json'), 'utf8').replace(/\r\n/g,'\n'));
 if (stamp.mode !== 'release') die('ختم dist ليس release: ' + stamp.mode);
 if (stamp.version !== version) die(`إصدار الختم ${stamp.version} ≠ ${version}`);
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -41,10 +41,10 @@ for (const [file, key] of [['app.js', 'appJsSha256'], ['index.html', 'indexSha25
   if (sha(bytes) !== stamp[key]) die(`dist/${file} لا يطابق ختمه (${key})`);
   if (bytes.includes('PRIVATE KEY')) die(`مادة مفتاح خاص داخل dist/${file} — توقف فورًا`);
 }
-const app = fs.readFileSync(path.join(dist, 'app.js'), 'utf8');
+const app = fs.readFileSync(path.join(dist, 'app.js'), 'utf8').replace(/\r\n/g,'\n');
 const injected = readInjected(app);
 if (!injected) die('UPDATE_CONFIG غير مقروء من dist/app.js');
-const target = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8'));
+const target = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8').replace(/\r\n/g,'\n'));
 const env = process.env;
 const pairs = [
   ['feedUrl', env.RIKAZ_UPDATE_FEED_URL, null],

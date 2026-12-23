@@ -4,12 +4,13 @@
 // Run tests:  node --test ~/workspace/rikaz187-sim/metamorphic.test.mjs
 // Point at another tree:  RIKAZ_INDEX=/path/to/index.html node --test ...
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
 
 export const INDEX = process.env.RIKAZ_INDEX
-  || path.join(path.dirname(new URL(import.meta.url).pathname), '../../index.html');
-export const html = fs.readFileSync(INDEX, 'utf8');
+  || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../index.html');
+export const html = fs.readFileSync(INDEX, 'utf8').replace(/\r\n/g,'\n');
 
 const seg = (a, b) => {
   const i = html.indexOf(a); if (i < 0) throw new Error('marker missing: ' + a);

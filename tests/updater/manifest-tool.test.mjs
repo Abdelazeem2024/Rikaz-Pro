@@ -35,7 +35,7 @@ test('keygen: يكتب المفتاح الخاص ويطبع المفتاح ال�
   const b64 = (String(r.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(b64, 'المفتاح العام مطبوع كـ base64 بطول 44');
   assert.equal(Buffer.from(b64, 'base64').length, 32);
-  const pem = fs.readFileSync(keyPath, 'utf8');
+  const pem = fs.readFileSync(keyPath, 'utf8').replace(/\r\n/g,'\n');
   assert.match(pem, /BEGIN PRIVATE KEY/);
   assert.equal(crypto.createPrivateKey(pem).asymmetricKeyType, 'ed25519');
   // لا يُستبدل ملف موجود بلا --force: استبداله يعني فقدان ثقة كل نسخة مثبَّتة
@@ -53,7 +53,7 @@ test('make-manifest: يكتب مانيفست بالشكل المطلوب وتو�
   const pub = (String(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(pub, 'المفتاح العام مطبوع');
 
-  // 1.1.93: isolate from the real registration — gate must pass empty AND registered
+  // 1.1.94: isolate from the real registration — gate must pass empty AND registered
   const dt = path.join(dir, 'deploy-target.json');
   fs.writeFileSync(dt, JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub,
     announceHosts: ['updates.example.test'], announcePublicKey: pub }), 'utf8');
@@ -61,8 +61,8 @@ test('make-manifest: يكتب مانيفست بالشكل المطلوب وتو�
   assert.equal(r.status, 0, String(r.stderr));
   assert.doesNotMatch(String(r.stdout), /PRIVATE/, 'المفتاح الخاص لم يُطبع');
 
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  const sig = fs.readFileSync(path.join(dir, 'manifest.json.sig'), 'utf8').trim();
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8').replace(/\r\n/g,'\n'));
+  const sig = fs.readFileSync(path.join(dir, 'manifest.json.sig'), 'utf8').replace(/\r\n/g,'\n').trim();
 
   assert.deepEqual(Object.keys(manifest).sort(), ['issuedAt', 'sha256', 'signature', 'size', 'url', 'version']);
   assert.equal(manifest.version, '1.1.71');
@@ -126,7 +126,7 @@ test('make-manifest يرفض المفتاح من متغيّر بيئة: التو
   const { dir, msi } = workspace();
   const keyPath = path.join(dir, 'signing.pem');
   assert.equal(node(['tools/update/keygen.mjs', '--out', keyPath]).status, 0);
-  const pem = fs.readFileSync(keyPath, 'utf8');
+  const pem = fs.readFileSync(keyPath, 'utf8').replace(/\r\n/g,'\n');
   const r = spawnSync(process.execPath, ['tools/update/make-manifest.mjs', '--installer', msi, '--version', '1.1.71', '--feed-url', FEED, '--out-dir', path.join(dir, 'out')], {
     cwd: APP,
     env: { ...process.env, RIKAZ_UPDATE_PRIVATE_KEY: Buffer.from(pem, 'utf8').toString('base64') },

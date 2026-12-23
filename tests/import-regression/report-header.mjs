@@ -17,10 +17,10 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 const APP = args.app || path.resolve(HERE, '..', '..');
 const OUT = args.out || path.join(HERE, 'results');
 
-const indexHtml = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const version = (indexHtml.match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
 
-const read = f => fs.existsSync(path.join(OUT, f)) ? fs.readFileSync(path.join(OUT, f), 'utf8') : null;
+const read = f => fs.existsSync(path.join(OUT, f)) ? fs.readFileSync(path.join(OUT, f), 'utf8').replace(/\r\n/g,'\n') : null;
 // CSV rows, counted as records and not as lines: a mutation name can contain a newline,
 // and a naive line count then reports a false mismatch (it did, on half1 of this very sweep).
 function csvRecordCount(txt) {
@@ -120,7 +120,7 @@ const evid = path.join(OUT, 'evidence');
 let mineCases = 0, mineChecks = 0, featCases = 0, featChecks = 0;
 if (fs.existsSync(evid)) {
   for (const f of fs.readdirSync(evid).filter(f => f.endsWith('.json'))) {
-    const r = JSON.parse(fs.readFileSync(path.join(evid, f), 'utf8'));
+    const r = JSON.parse(fs.readFileSync(path.join(evid, f), 'utf8').replace(/\r\n/g,'\n'));
     const n = (r.checks || []).length;
     if (FEATURE_GROUPS.includes(r.group)) { featCases++; featChecks += n; } else { mineCases++; mineChecks += n; }
   }
@@ -149,7 +149,7 @@ if (args.write && blocking.length) {
 }
 if (args.write) {
   const rp = path.join(OUT, 'report.md');
-  let md = fs.readFileSync(rp, 'utf8');
+  let md = fs.readFileSync(rp, 'utf8').replace(/\r\n/g,'\n');
   if (md.includes('<!--HEADER:START-->')) {
     md = md.replace(/<!--HEADER:START-->[\s\S]*?<!--HEADER:END-->/, line);
   } else {

@@ -16,6 +16,7 @@
 //   * the page says so: a failure notice that names the size
 // On a tree without the cap the first assertion fails, which is the defect, not a harness problem.
 import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import https from 'node:https';
 import os from 'node:os';
@@ -34,7 +35,7 @@ const args = {};
   }
 }
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const PORT = 8123; // the port the build injects into the page, and the only one its connect-src allows
 const DECLARED = 1024 * 1024; // bigger than one chunk, so a working cap engages mid-stream rather than on the first read
@@ -87,7 +88,7 @@ function prepareDist(mode, workDir) {
   const copy = path.join(workDir, 'dist-' + mode);
   fs.cpSync(base, copy, { recursive: true });
   const appPath = path.join(copy, 'app.js');
-  let app = fs.readFileSync(appPath, 'utf8');
+  let app = fs.readFileSync(appPath, 'utf8').replace(/\r\n/g,'\n');
 
   if (mode === 'reference' || mode === 'reference-mutated') {
     const hits = app.split(CAP_ANCHOR).length - 1;
@@ -257,7 +258,7 @@ async function run(mode) {
     const mime = ext === '.html' ? 'text/html; charset=utf-8' : ext === '.js' ? 'text/javascript; charset=utf-8' : ext === '.woff2' ? 'font/woff2' : 'application/octet-stream';
     res.setHeader('Content-Type', mime);
     if (rel === 'index.html') {
-      let html = fs.readFileSync(file, 'utf8');
+      let html = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
       html = html.replace('<script src="license-module.js">', '<script src="__stub.js"></script>\n<script src="license-module.js">');
       html = html.replace('</body>', '<script src="__probe.js"></script>\n</body>');
       res.end(html);
@@ -267,7 +268,7 @@ async function run(mode) {
   }
 
   function cspFor(dir) {
-    return JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8')).app.security.csp;
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri', 'tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n')).app.security.csp;
   }
 
   await new Promise((resolve) => server.listen(PORT, '127.0.0.1', resolve));

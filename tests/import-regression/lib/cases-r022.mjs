@@ -39,10 +39,10 @@ export function csvExportCases() {
         const cliFile = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
         const invFile = newestCsv(ctx.be.dialogDir, 'rikaz_invoices_');
         const retFile = newestCsv(ctx.be.dialogDir, 'rikaz_returns_');
-        const adj = adjFile ? fs.readFileSync(adjFile, 'utf8') : '';
-        const cli = cliFile ? fs.readFileSync(cliFile, 'utf8') : '';
-        const inv = invFile ? fs.readFileSync(invFile, 'utf8') : '';
-        const ret = retFile ? fs.readFileSync(retFile, 'utf8') : '';
+        const adj = adjFile ? fs.readFileSync(adjFile, 'utf8').replace(/\r\n/g,'\n') : '';
+        const cli = cliFile ? fs.readFileSync(cliFile, 'utf8').replace(/\r\n/g,'\n') : '';
+        const inv = invFile ? fs.readFileSync(invFile, 'utf8').replace(/\r\n/g,'\n') : '';
+        const ret = retFile ? fs.readFileSync(retFile, 'utf8').replace(/\r\n/g,'\n') : '';
         const hasAdj = /خصم تصدير/.test(adj) && /"-?60"/.test(adj) && /خصم/.test(adj);
         const hasClient = /عميل تصدير R-022/.test(cli);
         ctx.check('the adjustments export exists and carries the adjustment with its amount and direction', !!adjFile && hasAdj, JSON.stringify({ file: adjFile, head: adj.slice(0, 160) }));
@@ -104,7 +104,7 @@ export function csvExportCases() {
         ctx.app.win.__toasts.length = 0;
         await ctx.app.run(`await exportCSV('clients'); return null;`);
         const f = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
-        const csv = f ? fs.readFileSync(f, 'utf8') : '';
+        const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
         // every cell that starts with a formula character must have been prefixed with an apostrophe
         const cells = csv.split('\r\n').slice(1).join('\r\n').split('","').map(c => c.replace(/^"|"$/g, ''));
         const dangerous = cells.filter(c => /^[=+\-@]/.test(c) && !/^-?[0-9]+(\.[0-9]+)?$/.test(c));
@@ -135,7 +135,7 @@ export function csvExportCases() {
         catch (e) { exportError = String(e && e.message || e); }
         const toasts = [...ctx.app.win.__toasts];
         const f = newestCsv(ctx.be.dialogDir, 'rikaz_invoices_');
-        const csv = f ? fs.readFileSync(f, 'utf8') : '';
+        const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
         const lines = csv.split('\r\n').filter(Boolean);
         ctx.check('the export does not throw out at the caller', exportError === '', JSON.stringify({ exportError }));
         ctx.check('the export still wrote a file, and both invoices are in it', !!f && /9943/.test(csv) && /9944/.test(csv), JSON.stringify({ file: f, lines: lines.length, toasts }));
@@ -805,7 +805,7 @@ export function csvExportCases() {
         // the matrix, in CI: every surface that prints a period total must name the ledger in its own body
         // the source the app under test was actually built from, so a mutation that removes a ledger call is
         // visible here; the file on disk is the fallback when no html was handed to the scenario
-        const src = String(ctx.html || fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8'));
+        const src = String(ctx.html || fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n'));
         const body = (name) => {
           const i = src.indexOf('function ' + name + '(');
           if (i < 0) return '';

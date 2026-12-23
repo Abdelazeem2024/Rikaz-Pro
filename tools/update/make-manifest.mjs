@@ -88,7 +88,7 @@ try {
     const _dtPath = (args['deploy-target'] && args['deploy-target'] !== true)
       ? String(args['deploy-target'])
       : path.join(path.dirname(fileURLToPath(import.meta.url)), 'deploy-target.json');
-    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8'));
+    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8').replace(/\r\n/g,'\n'));
     if (!registered) registered = String(t.publicKey || '');
     hosts = (t.feedHosts || []).map(h => String(h).toLowerCase());
   } catch (e) {}

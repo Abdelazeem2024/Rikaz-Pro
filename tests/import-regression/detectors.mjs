@@ -266,7 +266,7 @@ for (const d of DETECTORS) {
       const json = files.find(f => f.endsWith('.json'));
       if (!json) { extra.ok = false; extra.expected = 'a backup file written'; extra.actual = 'no file in ' + ddir + ' (toasts: ' + String(extra.actual).slice(0, 120) + ')'; }
       else {
-        const text = fs.readFileSync(path.join(ddir, json), 'utf8');
+        const text = fs.readFileSync(path.join(ddir, json), 'utf8').replace(/\r\n/g,'\n');
         const found = ['adminPass', 'adminPassHash', 'passSalt'].filter(k => text.includes('"' + k + '"'));
         extra.ok = found.length === 0;
         extra.expected = 'none of adminPass / adminPassHash / passSalt in the file';

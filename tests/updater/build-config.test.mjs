@@ -88,11 +88,11 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
   assert.equal(ok.status, 0, String(ok.stderr));
   // R-074 Stage 1: البناء بيفصل سكربت التطبيق إلى dist/app.js، وقناة التحديث بتتحقن في السكربت
   // نفسه — فقراءة dist/index.html كانت بتقرأ القشرة اللي مالهاش UPDATE_CONFIG خالص.
-  const dist = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8');
+  const dist = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8').replace(/\r\n/g,'\n');
   const injected = cfg.readInjected(dist);
   assert.equal(injected.feedUrl, FEED, 'النسخة النهائية تحمل عنوان القناة');
   assert.equal(injected.publicKey, key, 'النسخة النهائية تحمل المفتاح العام');
-  const source = fs.readFileSync(path.join(tree, 'index.html'), 'utf8');
+  const source = fs.readFileSync(path.join(tree, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(source.indexOf(cfg.MARKER + cfg.EMPTY_LITERAL) > 0, 'الملف المصدر بقي بلا قيم');
 });
 
@@ -112,7 +112,7 @@ test('نسخة مطوّر: متغيّرات البيئة وحدها لا تُو�
     encoding: 'utf8',
   });
   assert.equal(dev.status, 0, String(dev.stderr));
-  const dist = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8');
+  const dist = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(dist.indexOf(cfg.MARKER + cfg.EMPTY_LITERAL) > 0, 'نسخة المطوّر لا تُوصَل بقناة من البيئة وحدها');
   assert.match(String(dev.stdout), /unconfigured/);
 
@@ -126,6 +126,6 @@ test('نسخة مطوّر: متغيّرات البيئة وحدها لا تُو�
     cwd: tree, env: { ...process.env }, encoding: 'utf8',
   });
   assert.equal(local.status, 0, String(local.stderr));
-  const dist2 = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8');
+  const dist2 = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8').replace(/\r\n/g,'\n');
   assert.equal(cfg.readInjected(dist2).feedUrl, 'http://127.0.0.1:8123/manifest.json', 'القناة المحلية تحتاج أعلامًا صريحة');
 });

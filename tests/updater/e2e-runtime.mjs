@@ -13,7 +13,7 @@ process.env.RIKAZ_APP = distDir;
 
 const { createUpdater } = await import('./harness.mjs');
 
-const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8').replace(/\r\n/g,'\n'));
 const bytes = fs.readFileSync(installerPath);
 let feedUrl = '';
 

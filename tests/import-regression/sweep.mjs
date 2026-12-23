@@ -29,12 +29,12 @@ const TIMEOUT = Number(args.timeout || 110) * 1000;
 const PROGRESS = args.progress ? path.resolve(String(args.progress)) : path.join(OUT, 'sweep-progress.json');
 const t0 = Date.now();
 
-const readIds = f => fs.readFileSync(f, 'utf8').trim().split(',').map(s => s.trim()).filter(Boolean);
+const readIds = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n').trim().split(',').map(s => s.trim()).filter(Boolean);
 const tagOf = f => path.basename(f).replace(/\.txt$/, '');
 
 let prog = { lists: lists.slice(), done: {}, splits: {}, events: [] };
 if (fs.existsSync(PROGRESS)) {
-  try { prog = JSON.parse(fs.readFileSync(PROGRESS, 'utf8')); } catch { /* a corrupt progress file is no progress */ }
+  try { prog = JSON.parse(fs.readFileSync(PROGRESS, 'utf8').replace(/\r\n/g,'\n')); } catch { /* a corrupt progress file is no progress */ }
 }
 prog.lists = lists.slice();
 prog.done = prog.done || {};
@@ -74,7 +74,7 @@ while (queue.length) {
   fs.rmSync(sumPath, { force: true });
   const r = spawnSync(process.execPath, ['--no-warnings', 'run.mjs', `--only=${job.ids.join(',')}`, `--summary-out=${sumPath}`], { cwd: HERE, timeout: TIMEOUT, encoding: 'utf8' });
   let sum = null;
-  try { sum = JSON.parse(fs.readFileSync(sumPath, 'utf8')); } catch { sum = null; }
+  try { sum = JSON.parse(fs.readFileSync(sumPath, 'utf8').replace(/\r\n/g,'\n')); } catch { sum = null; }
   // A valid summary IS the proof of completion: run.mjs writes it once, at the end, through a rename, and
   // this chunk's path was cleared before it started. A process killed a moment after that write is a finished
   // chunk, not a lost one - reading only the signal threw away a good chunk and reported it as unfinished.

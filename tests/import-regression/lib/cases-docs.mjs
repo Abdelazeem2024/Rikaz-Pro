@@ -1,8 +1,9 @@
 // cases-docs.mjs — items about files that are not the page: the README a support conversation reads.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const APP_FOR_DOCS = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..');
+const APP_FOR_DOCS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 export function docCases() {
   return [
@@ -11,7 +12,7 @@ export function docCases() {
       title: 'R-087: the README tells the truth about the password and the database, says the backup carries no password, and lists what the program needs to run on Windows',
       run: async ctx => {
         const p = process.env.RUST_README || path.join(ctx.appDir || APP_FOR_DOCS, 'README.md');
-        const readme = fs.readFileSync(p, 'utf8');
+        const readme = fs.readFileSync(p, 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the README no longer says the password is stored as it is',
           !/محفوظة كما هي/.test(readme), JSON.stringify({ found: (readme.match(/.{0,40}محفوظة كما هي.{0,40}/) || [])[0] || null }));
         ctx.check('it says the password is hashed with a salt',
@@ -43,7 +44,7 @@ export function docCases() {
         const dir = ctx.be.dialogDir;
         const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith('rikaz_adjustments_') && f.endsWith('.csv'))
           .map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t) : [];
-        const text = files.length ? fs.readFileSync(path.join(dir, files[0].f), 'utf8') : '';
+        const text = files.length ? fs.readFileSync(path.join(dir, files[0].f), 'utf8').replace(/\r\n/g,'\n') : '';
         const line = text.split('\r\n').find(l => l.includes('خصم قديم')) || '';
         ctx.check('the adjustment exported', line !== '', JSON.stringify({ files: files.map(x => x.f), head: text.slice(0, 120) }));
         ctx.check('and no cell says "undefined"', !/undefined/.test(text), JSON.stringify({ line }));

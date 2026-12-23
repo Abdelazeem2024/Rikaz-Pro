@@ -199,7 +199,7 @@ export function printAndMoneyCases() {
         const ths = [...r.html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
         ctx.check('the redesigned columns are exact (no reference column)', ths.join('|')==='العميل|خط السير|آخر فاتورة|منذ آخر فاتورة (أيام)|الرصيد|حالة التأخر', ths.join(' | '));
         ctx.check('the old "manual invoice number" label is gone from the print', !r.html.includes('رقم الفاتورة (يدوي)'), 'print html');
-        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8');
+        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the old label is gone from the source too', !src.includes('رقم الفاتورة (يدوي)'), 'index.html');
         return { headers: ths };
       },
@@ -276,7 +276,7 @@ export function printAndMoneyCases() {
         ctx.check('the Latin file is a real woff2', magic(la) === 'wOF2', magic(la));
         ctx.check('the page no longer loads a webfont from the internet',
           !/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(ctx.html), 'index.html font links');
-        const copyDist = fs.readFileSync(path.join(ctx.appDir, 'copy-dist.js'), 'utf8');
+        const copyDist = fs.readFileSync(path.join(ctx.appDir, 'copy-dist.js'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the build copies the fonts next to the page', /fonts/.test(copyDist) && /copyFileSync/.test(copyDist), 'copy-dist.js');
         const r = await ctx.app.run(`
           printClients();
@@ -396,7 +396,7 @@ export function printAndMoneyCases() {
       title: 'F12a: no poisoned-lock unwrap left in the Rust command layer',
       run: async ctx => {
         // the Rust text cases let a mutation point RUST_MAIN at a deliberately broken copy
-        const rs = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir, 'src-tauri', 'src', 'main.rs'), 'utf8');
+        const rs = fs.readFileSync(process.env.RUST_MAIN || path.join(ctx.appDir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         // R-065/R-069/R-075/R-085 added a #[cfg(test)] module whose assertions panic on purpose - that is how
         // a test fails. The rule this case states is about the code a shop runs, so the scan stops at the test
         // module, and says so in the check's own name rather than quietly counting fewer lines.
@@ -444,18 +444,18 @@ export function printAndMoneyCases() {
       id: 'T17', group: 'T',
       title: 'version: one constant, the app shows it, and the installer reads the same number',
       run: async ctx => {
-        const idx = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8');
+        const idx = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         const m = idx.match(/const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
         ctx.check('there is one version constant in the page', !!m, m ? m[1] : 'not found');
         const ver = m ? m[1] : '';
         ctx.check('the constant appears exactly once (no second place to edit)',
           (idx.match(/APP_VERSION = '/g) || []).length === 1, String((idx.match(/APP_VERSION = '/g) || []).length));
-        const tauri = JSON.parse(fs.readFileSync(path.join(ctx.appDir, 'src-tauri', 'tauri.conf.json'), 'utf8'));
+        const tauri = JSON.parse(fs.readFileSync(path.join(ctx.appDir, 'src-tauri', 'tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
         ctx.check('the installer config carries the same version', tauri.version === ver, `${tauri.version} vs ${ver}`);
-        const cargo = fs.readFileSync(path.join(ctx.appDir, 'src-tauri', 'Cargo.toml'), 'utf8');
+        const cargo = fs.readFileSync(path.join(ctx.appDir, 'src-tauri', 'Cargo.toml'), 'utf8').replace(/\r\n/g,'\n');
         const cv = (cargo.match(/^version = "([^"]+)"/m) || [])[1];
         ctx.check('the Rust package carries the same version', cv === ver, `${cv} vs ${ver}`);
-        const pkg = JSON.parse(fs.readFileSync(path.join(ctx.appDir, 'package.json'), 'utf8'));
+        const pkg = JSON.parse(fs.readFileSync(path.join(ctx.appDir, 'package.json'), 'utf8').replace(/\r\n/g,'\n'));
         ctx.check('the page package carries the same version', pkg.version === ver, `${pkg.version} vs ${ver}`);
         ctx.check('the build stamps the version before it packages', /version\.mjs/.test(String(pkg.scripts && pkg.scripts.build)), String(pkg.scripts && pkg.scripts.build));
         ctx.check('the stamp script exists', fs.existsSync(path.join(ctx.appDir, 'version.mjs')), 'version.mjs');
@@ -474,7 +474,7 @@ export function printAndMoneyCases() {
         // disagree. Two checks read the workflow; the next three run the gate, because a gate that is only
         // read is a gate nobody has seen close.
         const wfPath = path.join(ctx.appDir, '.github', 'workflows', 'build.yml');
-        const wf = fs.existsSync(wfPath) ? fs.readFileSync(wfPath, 'utf8') : '';
+        const wf = fs.existsSync(wfPath) ? fs.readFileSync(wfPath, 'utf8').replace(/\r\n/g,'\n') : '';
         const stampAt = wf.indexOf('node version.mjs');
         const gateAt = wf.indexOf('node version.mjs --check');
         const buildAt = wf.indexOf('npm run tauri build');
@@ -494,7 +494,7 @@ export function printAndMoneyCases() {
         const clean = runCheck();
         ctx.check('the gate passes when the three files carry the one constant', clean.status === 0, `exit ${clean.status}: ${String(clean.stdout || '').trim().split('\n').pop()}`);
         const confPath = path.join(app, 'src-tauri', 'tauri.conf.json');
-        const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
+        const conf = JSON.parse(fs.readFileSync(confPath, 'utf8').replace(/\r\n/g,'\n'));
         conf.version = '1.1.74';
         const lagged = JSON.stringify(conf, null, 2) + '\n';
         fs.writeFileSync(confPath, lagged, 'utf8');
@@ -503,7 +503,7 @@ export function printAndMoneyCases() {
         ctx.check('the gate fails when the installer manifest lags the page, and names the file',
           bad.status !== 0 && named, `exit ${bad.status}, named ${named}`);
         ctx.check('the gate writes nothing in check mode: the lagging file is left exactly as it was',
-          fs.readFileSync(confPath, 'utf8') === lagged, 'file unchanged');
+          fs.readFileSync(confPath, 'utf8').replace(/\r\n/g,'\n') === lagged, 'file unchanged');
         fs.rmSync(tmp, { recursive: true, force: true });
         return { version: ver, tauri: tauri.version, cargo: cv, package: pkg.version, shown: shown.text, gateExit: clean.status, laggedExit: bad.status };
       },
@@ -1323,7 +1323,7 @@ export function printAndMoneyCases() {
           const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_invoices_.*\.csv$/.test(f)) : [];
           if (!files.length) throw new Error('no rikaz_invoices_*.csv under ' + dir);
           files.sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
-          const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8'));
+          const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());
           const iNum = head.indexOf('رقم الفاتورة'), iRem = head.indexOf('المتبقي');
           if (iNum < 0 || iRem < 0) throw new Error('the exported header carries no ' + (iNum < 0 ? 'رقم الفاتورة' : 'المتبقي') + ': ' + head.join(' | '));
@@ -1346,7 +1346,7 @@ export function printAndMoneyCases() {
           const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_returns_.*\.csv$/.test(f)) : [];
           if (!files.length) throw new Error('no rikaz_returns_*.csv under ' + dir);
           files.sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
-          const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8'));
+          const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());
           const iNum = head.indexOf('رقم المرتجع'), iTot = head.indexOf('مرتجعات إجمالية'),
                 iCash = head.indexOf('مسترد نقدًا'), iBal = head.indexOf('clientBalanceAfter');
@@ -1418,7 +1418,7 @@ export function printAndMoneyCases() {
         ctx.check('the aging bands are read in T28 and listed as an own-formula reader here', by['own-formula:aging-buckets'] !== undefined && !by['own-formula:aging-buckets'].error, by['own-formula:aging-buckets'] ? 'read' : 'missing');
         ctx.check('the clients sort and the CSV are read, not listed as not covered', by['list:clients-sorted'] !== undefined && csv.ok, `clients sort ${by['list:clients-sorted'] ? 'read' : 'missing'}, csv ${csv.ok ? 'read' : 'not read'}`);
         // condition 4: the drift guard
-        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8');
+        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         const calls = name => (src.match(new RegExp('\\b' + name + '\\(', 'g')) || []).length - 1;
         // clRemain moved 28 -> 29 when AC-12 was fixed: the aging bands now read each customer's
         // balance once (they used to read invoice nets). The number changed for a stated reason, not
@@ -6378,7 +6378,7 @@ export function printAndMoneyCases() {
           return {button:!!b&&!b.closest('[hidden]')&&getComputedStyle(panel).display!=='none',toast:window.__toasts.at(-1)};
         `);
         const output=fs.existsSync(ctx.be.dialog.dir)?fs.readdirSync(ctx.be.dialog.dir).filter(n=>n.endsWith('.csv')):[];
-        const data=output.length===1?fs.readFileSync(path.join(ctx.be.dialog.dir,output[0]),'utf8').replace(/^\uFEFF/,''):'';
+        const data=output.length===1?fs.readFileSync(path.join(ctx.be.dialog.dir,output[0]),'utf8').replace(/\r\n/g,'\n').replace(/^\uFEFF/,''):'';
         const rows=data.trimEnd().split(/\r?\n/).filter(Boolean);
         ctx.check('the refused restore has an export control and writes exactly one CSV when pressed',r.button&&output.length===1,JSON.stringify({r,output}));
         ctx.check('exactly the two conflicting rows are exported with five named fields, dashes and the backup client, without the healthy invoice',
@@ -6386,7 +6386,7 @@ export function printAndMoneyCases() {
           rows[1]==='"conflict-1","70.00","—","عميل, الفحص","2026-11-12"' &&
           rows[2]==='"conflict-2","55.00","—","عميل, الفحص","2026-11-14"',data);
         ctx.check('the source backup stays byte-identical and the live invoices are unchanged',
-          fs.readFileSync(backup,'utf8')===payload&&JSON.stringify(ctx.be.rows('invoices'))===before,'backup bytes and live invoices compared');
+          fs.readFileSync(backup,'utf8').replace(/\r\n/g,'\n')===payload&&JSON.stringify(ctx.be.rows('invoices'))===before,'backup bytes and live invoices compared');
         return {r,rows};
       },
     },

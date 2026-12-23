@@ -60,7 +60,7 @@ if (item.imageUrl) {
 let items = [];
 if (fs.existsSync(String(args.out))) {
   try {
-    const old = JSON.parse(fs.readFileSync(String(args.out), 'utf8'));
+    const old = JSON.parse(fs.readFileSync(String(args.out), 'utf8').replace(/\r\n/g,'\n'));
     if (Array.isArray(old.items)) items = old.items.filter((x) => x && x.id !== item.id);
   } catch (e) { die('الملف القائم غير مقروء — لم يُكتب شيء: ' + e.message); }
   for (const x of items) { const p = annItemProblems(x);
@@ -78,7 +78,7 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
     const _dtPath = (args['deploy-target'] && args['deploy-target'] !== true)
       ? String(args['deploy-target'])
       : path.join(path.dirname(fileURLToPath(import.meta.url)), 'deploy-target.json');
-    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8'));
+    const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8').replace(/\r\n/g,'\n'));
     registered = String(t.announcePublicKey || '');
     hosts = (t.announceHosts || []).map((h) => String(h).toLowerCase());
   } catch (e) {}

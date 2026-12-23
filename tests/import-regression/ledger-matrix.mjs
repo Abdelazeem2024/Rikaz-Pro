@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = process.argv[2] || path.resolve(HERE, '..', '..');
-const src = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
+const src = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 
 const SURFACES = ['refreshDash','genBalance','genClRep','genDlRep','genReturnsRep','genExpensesRep','genMonthly',
   'genDaily','genRouteRep','genClientSettleRep','genOverdue','showStatement'];

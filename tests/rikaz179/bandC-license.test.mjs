@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(APP, 'src-tauri', 'src', 'main.rs'), 'utf8');
+const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(APP, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
 const require = createRequire(import.meta.url);
 const lic = require(path.join(APP, 'license.cjs'));
 
@@ -164,7 +164,7 @@ test('R-072 Rust gate wiring: every write command gate-checked', () => {
 });
 
 test('R-072 licence public key bytes in Rust equal license.cjs PEM', () => {
-  const pem = fs.readFileSync(path.join(APP, 'license.cjs'), 'utf8')
+  const pem = fs.readFileSync(path.join(APP, 'license.cjs'), 'utf8').replace(/\r\n/g,'\n')
     .match(/MCowBQYDK2VwAyEA[A-Za-z0-9+/=]+/)[0];
   const der = Buffer.from(pem, 'base64');
   const raw = der.subarray(der.length - 32);

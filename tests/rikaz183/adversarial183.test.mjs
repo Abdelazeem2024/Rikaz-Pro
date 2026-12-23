@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
 const seg=(a,b)=>html.split(a)[1].split(b)[0];
 const n2=v=>{const x=Number(v);return Number.isFinite(x)?Math.round(x*100)/100:0;};
 const isoDate=v=>v?String(v).slice(0,10):null;

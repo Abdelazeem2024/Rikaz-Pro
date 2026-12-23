@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // the version the tree under test declares — cases must not hardcode a build number
 function treeVersion(appDir) {
-  const m = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8').match(/const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
+  const m = fs.readFileSync(path.join(appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n').match(/const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';/);
   return m ? m[1] : '';
 }
 const b64 = b => Buffer.from(b).toString('base64');
@@ -793,7 +793,7 @@ export function notificationPasswordUpdateCases() {
         const dir = ctx.be.dialog.dir;
         const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.endsWith('.json')) : [];
         ctx.check('a backup file was written', files.length === 1, JSON.stringify(files));
-        const text = files.length ? fs.readFileSync(path.join(dir, files[0]), 'utf8') : '';
+        const text = files.length ? fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n') : '';
         const clearFound = /"adminPass"\s*:\s*"[^"]/.test(text);
         ctx.check('the device really had a password when the file was written', /^pbkdf2-sha256\$/.test(String(seeded.hash)), String(seeded.hash).slice(0, 24));
         ctx.check('the password hash is NOT in the file', !text.includes('"adminPassHash"') && !text.includes('pbkdf2-sha256$'), JSON.stringify({ field: text.includes('"adminPassHash"'), hash: text.includes(String(seeded.hash)) }));

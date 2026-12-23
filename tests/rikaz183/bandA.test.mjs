@@ -2,7 +2,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','..');
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/\r\n/g,'\n');
 const seg=(a,b)=>html.split(a)[1].split(b)[0];
 const n2=v=>{const x=Number(v);if(!Number.isFinite(x))return 0;return Math.sign(x)*Math.round((Math.abs(x)+Number.EPSILON)*100)/100;};
 const isoDate=v=>{if(!v)return null;const s=String(v).trim();return /^\d{4}-\d{2}-\d{2}/.test(s)?s.slice(0,10):null;};
@@ -165,6 +165,6 @@ test('183A-10 quick-add from invoice registers in Items then selects the line',(
 test('183A export/import carries the new fields; version untouched by this band',()=>{
   assert.ok(B1.B1_STORES.includes('returns')&&B1.B1_STORES.includes('adjustments'),
     'whole records travel in the complete export');
-  assert.match(html,/APP_VERSION = '1.1.93'/,'coordinator bumps the version');
+  assert.match(html,/APP_VERSION = '1.1.94'/,'coordinator bumps the version');
   assert.ok(!/function genProfitRep|function showProfitRep/.test(html),'no profit page');
 });

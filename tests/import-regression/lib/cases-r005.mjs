@@ -2,6 +2,7 @@
 // landed (store allow-list + signature-verified update hash), so the pin now asserts that state;
 // the still-open surfaces (no capability file, withGlobalTauri) remain pinned as they are.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 export function rustSurfaceCases() {
@@ -10,11 +11,11 @@ export function rustSurfaceCases() {
       id: 'R8', group: 'R',
       title: 'R-005 pin: Rust now allow-lists store names in kv_put and only applies an update whose hash was signature-verified; still no capability file',
       run: async ctx => {
-        const dir = ctx.appDir || path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..');
+        const dir = ctx.appDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
         const mainPath = process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs');
         const confPath = path.join(dir, 'src-tauri', 'tauri.conf.json');
-        const main = fs.readFileSync(mainPath, 'utf8');
-        const conf = fs.readFileSync(confPath, 'utf8');
+        const main = fs.readFileSync(mainPath, 'utf8').replace(/\r\n/g,'\n');
+        const conf = fs.readFileSync(confPath, 'utf8').replace(/\r\n/g,'\n');
         const kvPutAt = main.indexOf('fn kv_put');
         const kvPut = kvPutAt >= 0 ? main.slice(kvPutAt, kvPutAt + 600) : '';
         const applyAt = main.indexOf('fn update_apply');

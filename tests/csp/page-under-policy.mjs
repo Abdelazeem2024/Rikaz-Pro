@@ -19,6 +19,7 @@
 // Stage 2 of R-074 landed: zero inline handlers (delegated listeners), script-src-attr 'none'.
 // An event handler injected through innerHTML must now be REFUSED — asserted below.
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -38,7 +39,7 @@ const args = {};
   }
 }
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const DIST = path.resolve(String(args.dist || path.join(ROOT, 'dist')));
 const CONF = path.join(ROOT, 'src-tauri', 'tauri.conf.json');
@@ -58,7 +59,7 @@ if (!fs.existsSync(path.join(DIST, 'index.html'))) {
 // that would fail silently here is the press: a policy with no script-src-attr leaves every button dead
 // while the licence still loads. That is exactly what the control runs.
 
-let csp = JSON.parse(fs.readFileSync(CONF, 'utf8')).app.security.csp;
+let csp = JSON.parse(fs.readFileSync(CONF, 'utf8').replace(/\r\n/g,'\n')).app.security.csp;
 if (!csp) {
   console.error('no app.security.csp in ' + CONF);
   process.exit(2);
@@ -165,16 +166,16 @@ const PROBE = `
 // The licence leg, proved without a browser trick: the artifact must contain no code built from a string,
 // and the policy must refuse eval (asserted in the browser below). Together those say the module can only
 // have loaded the way Stage 1 intends. A re-introduced new Function fails here, not in production.
-const appJs = fs.readFileSync(path.join(DIST, 'app.js'), 'utf8');
-const licJs = fs.readFileSync(path.join(DIST, 'license-module.js'), 'utf8');
-const distHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+const appJs = fs.readFileSync(path.join(DIST, 'app.js'), 'utf8').replace(/\r\n/g,'\n');
+const licJs = fs.readFileSync(path.join(DIST, 'license-module.js'), 'utf8').replace(/\r\n/g,'\n');
+const distHtml = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
 const executableInline = [...distHtml.matchAll(/<script(?![^>]*\bsrc=)([^>]*)>/g)].filter(
   (m) => !/type\s*=\s*["']text\/plain["']/.test(m[1])
 );
 if (/new Function\s*\(/.test(appJs)) fail('dist/app.js still builds code from a string (new Function)');
 if (!/__RIKAZ_LIC_FACTORY/.test(licJs)) fail('dist/license-module.js does not define the licence factory');
 if (executableInline.length) fail('dist/index.html still carries ' + executableInline.length + ' executable inline <script> block(s)');
-if (!/new Function\s*\(/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))) {
+if (!/new Function\s*\(/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').replace(/\r\n/g,'\n'))) {
   console.log('note: index.html no longer carries new Function, so the build transform is not what removes it');
 }
 
@@ -199,7 +200,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Security-Policy', csp);
   res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
   if (rel === 'index.html') {
-    let html = fs.readFileSync(file, 'utf8');
+    let html = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
     // The bridge stub goes before the first app script; the probe goes after it.
     html = html.replace('<script src="license-module.js">', '<script src="__stub.js"></script>\n<script src="license-module.js">');
     html = html.replace('</body>', '<script src="__probe.js"></script>\n</body>');

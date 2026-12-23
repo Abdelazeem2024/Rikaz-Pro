@@ -7,11 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8');
-const rust = fs.readFileSync(path.join(APP, 'src-tauri', 'src', 'main.rs'), 'utf8');
-const tauriConf = fs.readFileSync(path.join(APP, 'src-tauri', 'tauri.conf.json'), 'utf8');
-const cspTool = fs.readFileSync(path.join(APP, 'tools', 'update', 'csp.cjs'), 'utf8');
-const cargo = fs.readFileSync(path.join(APP, 'src-tauri', 'Cargo.toml'), 'utf8');
+const html = fs.readFileSync(path.join(APP, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
+const rust = fs.readFileSync(path.join(APP, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
+const tauriConf = fs.readFileSync(path.join(APP, 'src-tauri', 'tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n');
+const cspTool = fs.readFileSync(path.join(APP, 'tools', 'update', 'csp.cjs'), 'utf8').replace(/\r\n/g,'\n');
+const cargo = fs.readFileSync(path.join(APP, 'src-tauri', 'Cargo.toml'), 'utf8').replace(/\r\n/g,'\n');
 
 function core(start, end, returns) {
   const a = html.indexOf(start); const b = html.indexOf(end, a);

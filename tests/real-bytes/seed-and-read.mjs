@@ -129,7 +129,7 @@ async function read(expectFile) {
     process.exit(1);
   }
   const expect = expectFile && fs.existsSync(String(expectFile))
-    ? JSON.parse(fs.readFileSync(String(expectFile), 'utf8'))
+    ? JSON.parse(fs.readFileSync(String(expectFile), 'utf8').replace(/\r\n/g,'\n'))
     : null;
   const be = openDb();
   const rows = { invoices: be.cmd_kv_count({ store: 'invoices' }), clients: be.cmd_kv_count({ store: 'clients' }), products: be.cmd_kv_count({ store: 'products' }) };
