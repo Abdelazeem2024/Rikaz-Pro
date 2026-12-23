@@ -53,7 +53,7 @@ test('make-manifest: يكتب مانيفست بالشكل المطلوب وتو�
   const pub = (String(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(pub, 'المفتاح العام مطبوع');
 
-  // 1.1.94: isolate from the real registration — gate must pass empty AND registered
+  // 1.1.95: isolate from the real registration — gate must pass empty AND registered
   const dt = path.join(dir, 'deploy-target.json');
   fs.writeFileSync(dt, JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub,
     announceHosts: ['updates.example.test'], announcePublicKey: pub }), 'utf8');

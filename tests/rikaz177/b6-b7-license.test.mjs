@@ -201,11 +201,11 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   assert.match(policy, /img-src[^;]*https:\/\/ann\.example\.test/);
   assert.match(policy, /media-src[^;]*https:\/\/ann\.example\.test/);
   assert.ok(!/https:(;| )/.test(policy), 'no bare https: in CSP');
-  assert.ok(html.includes("const APP_VERSION = '1.1.94';"), 'version bumped to 1.1.90');
+  assert.ok(html.includes("const APP_VERSION = '1.1.95';"), 'version bumped to 1.1.90');
   assert.ok(html.includes('licGuardWrite()'), 'lock reaches save paths');
   assert.ok(html.includes('loginLockUntil'), 'login lockout');
   assert.ok(html.includes('pwGateAdmin'), 'profit first-setter owner check');
   assert.ok(!html.includes('licLoginLine'), 'single banner');
   const deploy = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8').replace(/\r\n/g,'\n'));
-  assertChannelState(assert, deploy); // 1.1.94: empty OR correctly registered
+  assertChannelState(assert, deploy); // 1.1.95: empty OR correctly registered
 });

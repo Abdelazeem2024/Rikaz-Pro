@@ -3864,9 +3864,16 @@ mod tests {
 
     #[test]
     fn a_store_name_over_the_cap_is_refused_and_the_message_names_it() {
-        let long = "س".repeat(MAX_STORE_LEN + 1);
+        // الحدّ نفسه (64) هو الموضوع، لا قيمة الثابت: لو بُني الاسم من MAX_STORE_LEN لظلّ
+        // الاختبار أخضر مهما رُفع الحدّ، لأن الاسم يطول معه والرسالة تسمّي القيمة الجديدة.
+        let long = "س".repeat(65);
         let err = check_store(&long).unwrap_err();
-        assert!(err.contains(&MAX_STORE_LEN.to_string()), "{}", err);
+        assert!(err.contains("أطول من 64"), "{}", err);
+        // وعند الحدّ بالضبط لا يُرفض لطوله (يُرفض لأنه غير مسموح، لا لأنه طويل)،
+        // فيُثبَّت الحدّ من الجهتين: رفعه أو خفضه يُسقط الاختبار.
+        let at_cap = "س".repeat(64);
+        let err = check_store(&at_cap).unwrap_err();
+        assert!(!err.contains("أطول من"), "{}", err);
     }
 
     #[test]
@@ -3884,9 +3891,12 @@ mod tests {
 
     #[test]
     fn a_record_over_the_byte_cap_is_refused_and_the_message_names_the_cap() {
-        let big = format!("{{\"x\":\"{}\"}}", "a".repeat(MAX_DATA_BYTES));
+        // Hardcoded cap: deriving from MAX_DATA_BYTES makes the control kill
+        // by allocation failure instead of by the assertion.
+        assert_eq!(MAX_DATA_BYTES, 32 * 1024 * 1024);
+        let big = format!("{{\"x\":\"{}\"}}", "a".repeat(32 * 1024 * 1024));
         let err = check_data(&big).unwrap_err();
-        assert!(err.contains(&MAX_DATA_BYTES.to_string()), "{}", err);
+        assert!(err.contains("33554432"), "{}", err);
     }
 
     #[test]
@@ -3998,13 +4008,16 @@ mod tests {
         let _ = std::fs::remove_file(path.with_extension("db-shm"));
     }
 
-    // R-085: الترتيب جزء من النتيجة. الصفوف تُدرج مبعثرة وتُقرأ مرتّبة، ولو حُذف ORDER BY من الاستعلام
-    // يصير هذا الاختبار معتمدًا على خطة الاستعلام - وهو ما نمنعه.
     // R-075: الحجم حدّ عند الحدود، والمسار الرمزي يُرفض بدل أن يُتبع.
     #[test]
     fn a_file_over_the_cap_is_refused_and_the_message_names_the_cap() {
-        let err = check_file_bytes(MAX_BACKUP_BYTES + 1, MAX_BACKUP_BYTES, "النسخة").unwrap_err();
-        assert!(err.contains(&MAX_BACKUP_BYTES.to_string()), "{}", err);
+        // الحدّ نفسه (256 MiB) هو الموضوع، لا قيمة الثابت: إضافة واحد إلى الثابت كانت تجعل
+        // طفرة usize::MAX لا تُترجم أصلًا (فيض ثابت وقت الترجمة)، ولو كانت الطفرة قيمة
+        // منتهية لظلّ الاختبار أخضر لأن الحجم والرسالة يتحركان مع الثابت.
+        let cap: usize = 256 * 1024 * 1024;
+        let err = check_file_bytes(cap + 1, MAX_BACKUP_BYTES, "النسخة").unwrap_err();
+        assert!(err.contains("268435456"), "{}", err);
+        assert!(check_file_bytes(cap, MAX_BACKUP_BYTES, "النسخة").is_ok());
         assert!(check_file_bytes(10, MAX_BACKUP_BYTES, "النسخة").is_ok());
     }
 
@@ -4034,13 +4047,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // R-085: الترتيب جزء من النتيجة. المخطط هو مخطط الإنتاج نفسه (create_schema) لا جدول
+    // مرسوم يدويًا: بلا فهرس idx_kv_store كان الاستعلام بلا ORDER BY يمشي على فهرس المفتاح
+    // الأساسي (store, id) فيرجع مرتّبًا بالمصادفة ويمرّ الاختبار حتى بعد حذف ORDER BY.
+    // بفهرس الإنتاج يختار المخطط idx_kv_store ويرجع الصفوف بترتيب إدراجها (c3, c1, c2)،
+    // فلا يرجعها مرتّبة إلا ORDER BY نفسه.
     #[test]
     fn rows_come_back_in_a_defined_order() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE kv_store (store TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (store, id));",
-        )
-        .unwrap();
+        create_schema(&conn).unwrap();
         for id in ["c3", "c1", "c2"] {
             conn.execute(
                 "INSERT INTO kv_store (store, id, data) VALUES ('clients', ?1, ?2)",
@@ -4049,8 +4064,14 @@ mod tests {
             .unwrap();
         }
         let rows = kv_rows_ordered(&conn, "clients").unwrap();
-        assert_eq!(rows.len(), 3);
-        assert!(rows[0].contains("c1") && rows[1].contains("c2") && rows[2].contains("c3"), "{:?}", rows);
+        assert_eq!(
+            rows,
+            vec![
+                "{\"id\":\"c1\"}".to_string(),
+                "{\"id\":\"c2\"}".to_string(),
+                "{\"id\":\"c3\"}".to_string(),
+            ]
+        );
     }
     // ── R-072/R-086 licence gate ────────────────────────────────────────────
     fn lic_test_rec(extra: serde_json::Value) -> serde_json::Value {

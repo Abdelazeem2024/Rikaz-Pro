@@ -15,6 +15,20 @@ const cfg = require('../../tools/update/build-config.cjs');
 
 const FEED = 'https://updates.example.test/rikaz/manifest.json';
 
+// Hermetic env for every copy-dist spawn: the CI build job exports all four
+// channel Variables into this gate's environment, so a spawn that inherits
+// process.env is not testing "variables missing" at all — it leaked the
+// announce pair (only the update pair was deleted) and the release-refusal
+// assertion failed on a correctly configured runner. Scrub all four, then
+// add back exactly what each case declares.
+const CHANNEL_VARS = ['RIKAZ_UPDATE_FEED_URL', 'RIKAZ_UPDATE_PUBLIC_KEY',
+  'RIKAZ_ANNOUNCE_URL', 'RIKAZ_ANNOUNCE_PUBLIC_KEY'];
+const cleanEnv = (over = {}) => {
+  const env = { ...process.env };
+  for (const v of CHANNEL_VARS) delete env[v];
+  return { ...env, ...over };
+};
+
 test('الحقن يكتب القيم داخل الصيغة التي يقرأها التشغيل', () => {
   const src = 'const UPDATE_CONFIG=' + cfg.MARKER + cfg.EMPTY_LITERAL + ';';
   const out = cfg.applyUpdateConfig(src, { feedUrl: FEED, publicKey: newSigningKey().publicKeyB64 });
@@ -54,9 +68,7 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.cpSync(path.join(APP, item), dst, { recursive: true });
   }
-  const env = { ...process.env };
-  delete env.RIKAZ_UPDATE_FEED_URL;
-  delete env.RIKAZ_UPDATE_PUBLIC_KEY;
+  const env = cleanEnv();
 
   const missing = spawnSync(process.execPath, ['copy-dist.js', '--release'], { cwd: tree, env, encoding: 'utf8' });
   assert.notEqual(missing.status, 0, 'بناء إصدار بلا قناة تحديث لازم يفشل');
@@ -67,7 +79,7 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
   // R-035: a release build now also needs a declared deploy target - the host and the key it may carry.
   const undeclared = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
     cwd: tree,
-    env: { ...env, RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key },
+    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key }),
     encoding: 'utf8',
   });
   assert.notEqual(undeclared.status, 0, 'بناء إصدار بلا هدف نشر معلن لازم يفشل');
@@ -81,8 +93,8 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
       announceHosts: ['ann.example.test'], announcePublicKey: annKey }), 'utf8');
   const ok = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
     cwd: tree,
-    env: { ...env, RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key,
-      RIKAZ_ANNOUNCE_URL: ANN, RIKAZ_ANNOUNCE_PUBLIC_KEY: annKey },
+    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key,
+      RIKAZ_ANNOUNCE_URL: ANN, RIKAZ_ANNOUNCE_PUBLIC_KEY: annKey }),
     encoding: 'utf8',
   });
   assert.equal(ok.status, 0, String(ok.stderr));
@@ -108,7 +120,7 @@ test('نسخة مطوّر: متغيّرات البيئة وحدها لا تُو�
   const key = newSigningKey().publicKeyB64;
   const dev = spawnSync(process.execPath, ['copy-dist.js'], {
     cwd: tree,
-    env: { ...process.env, RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key },
+    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key }),
     encoding: 'utf8',
   });
   assert.equal(dev.status, 0, String(dev.stderr));
@@ -118,12 +130,12 @@ test('نسخة مطوّر: متغيّرات البيئة وحدها لا تُو�
 
   // R-035: explicit flags are the local/test path, so a foreign host is refused and loopback is allowed.
   const foreign = spawnSync(process.execPath, ['copy-dist.js', '--feed-url=' + FEED, '--public-key=' + key], {
-    cwd: tree, env: { ...process.env }, encoding: 'utf8',
+    cwd: tree, env: cleanEnv(), encoding: 'utf8',
   });
   assert.notEqual(foreign.status, 0, 'بناء بالأعلام على مضيف خارجي لازم يفشل');
   assert.match(String(foreign.stderr), /ليس مضيفًا محليًا/, 'رسالة الفشل تقول إن البناء المحلي للاختبار فقط');
   const local = spawnSync(process.execPath, ['copy-dist.js', '--feed-url=http://127.0.0.1:8123/manifest.json', '--public-key=' + key], {
-    cwd: tree, env: { ...process.env }, encoding: 'utf8',
+    cwd: tree, env: cleanEnv(), encoding: 'utf8',
   });
   assert.equal(local.status, 0, String(local.stderr));
   const dist2 = fs.readFileSync(path.join(tree, 'dist', 'app.js'), 'utf8').replace(/\r\n/g,'\n');

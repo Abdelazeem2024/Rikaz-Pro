@@ -23,7 +23,7 @@ if (!identity.includes('index.html sha256:') || !identity.includes(sha))
   problems.push('identity index.html sha256 is stale — regenerate at cut, do not hand-edit');
 // EXT-180: verify EVERY hash line, not only index.html
 for (const rel of ['license.cjs','src-tauri/src/main.rs','src-tauri/tauri.conf.json']) {
-  const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, rel))).digest('hex');
+  const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g,'\n')).digest('hex');
   if (!identity.includes(h)) problems.push(`identity ${rel} sha256 is stale — regenerate at cut, do not hand-edit`);
 }
 

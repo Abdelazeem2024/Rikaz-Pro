@@ -147,12 +147,26 @@ test('H3 perf 20k invoices',()=>{
     if(i%4===0)book.collections.push({id:i/4,num:i/4,clientId:cid,delegateId:7,date:'2026-02-01',amount:50,method:'cash',allocations:[],createdAt:i});
     if(i%10===0)book.returns.push({id:i/10,num:i/10,clientId:cid,delegateId:7,date:'2026-02-02',total:10,cashRefunded:0,createdAt:i,items:[{prodId:100,prodName:'سماد',qty:1,price:10,total:10}]});
   }
-  const t0=Date.now();
-  const probs=C.acctConsumptionProblems(book.invoices,book.returns,book.collections,{today:'2026-12-31'});
-  const comm=C.acctCommission(book.invoices,book.returns,book.collections,book.delegates[0],null,'2026-12-31',[],book.clients);
-  const aging=C.acctAging(book,'2026-12-31',30);
-  const ms=Date.now()-t0;
-  console.log('perf20k ms',ms,'probs',probs.length,'comm',comm.accrued,'agingRows',aging.rows.length);
+  const runOnce=()=>({
+    probs:C.acctConsumptionProblems(book.invoices,book.returns,book.collections,{today:'2026-12-31'}),
+    comm:C.acctCommission(book.invoices,book.returns,book.collections,book.delegates[0],null,'2026-12-31',[],book.clients),
+    aging:C.acctAging(book,'2026-12-31',30),
+  });
+  // A single cold wall-clock sample under `node --test` (files run in
+  // parallel) measures scheduler contention + JIT, not this code: isolated
+  // it is ~700-900ms, in the full gate the same sample ranged 1583-4135ms
+  // and crossed the limit on a loaded runner. Warm up once, then take the
+  // best of three timed runs against the SAME 2500ms limit — an algorithmic
+  // regression (the O(returns x invoices) this guards) is slow in every
+  // sample, contention is not. Correctness is asserted on the result too,
+  // so a fast-but-wrong shortcut cannot pass either.
+  runOnce();
+  let ms=Infinity,out=null;
+  for(let i=0;i<3;i++){ const t0=Date.now(); out=runOnce(); ms=Math.min(ms,Date.now()-t0); }
+  console.log('perf20k ms',ms,'probs',out.probs.length,'comm',out.comm.accrued,'agingRows',out.aging.rows.length);
+  assert.equal(out.probs.length,0);
+  assert.equal(out.comm.accrued,25000);
+  assert.equal(out.aging.rows.length,500);
   assert.ok(ms<2500,'perf '+ms+'ms');
 });
 test('build preflight static',()=>{

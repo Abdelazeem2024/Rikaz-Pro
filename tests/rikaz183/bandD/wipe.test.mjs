@@ -223,6 +223,6 @@ test('wipe wiring in index.html: dynamic enumeration, survives text, memory rese
   const carried = script.slice(script.indexOf('function backupCarried'),
     script.indexOf('async function autoBackupRun'));
   assert.ok(!carried.includes("purpose==='clear'"), 'clear counts everything but licence');
-  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], '1.1.94', 'version bumped centrally in this band');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version, '1.1.94');
+  assert.equal(html.match(/const APP_VERSION = '([^']+)'/)[1], '1.1.95', 'version bumped centrally in this band');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8').replace(/\r\n/g,'\n')).version, '1.1.95');
 });

@@ -65,6 +65,8 @@ if (CHECK) {
   const found = [
     ['src-tauri/tauri.conf.json', read('src-tauri/tauri.conf.json', t => JSON.parse(t).version)],
     ['package.json', read('package.json', t => JSON.parse(t).version)],
+    ['package-lock.json', read('package-lock.json', t => JSON.parse(t).version)],
+    ['package-lock.json packages[""]', read('package-lock.json', t => (JSON.parse(t).packages['']||{}).version)],
     ['src-tauri/Cargo.toml', read('src-tauri/Cargo.toml', t => (t.match(/^version = "([^"]*)"/m) || [])[1])],
     // NEW184-B3: the lock's own-package version must agree with Cargo.toml
     ['src-tauri/Cargo.lock', read('src-tauri/Cargo.lock', t => (t.match(/name = "rosetta-erp"\nversion = "([^"]*)"/) || [])[1])],
@@ -81,6 +83,8 @@ if (CHECK) {
 
 stampJson('src-tauri/tauri.conf.json', ['version']);
 stampJson('package.json', ['version']);
+stampJson('package-lock.json', ['version']);
+stampJson('package-lock.json', ['packages', '', 'version']);
 stampCargo('src-tauri/Cargo.toml');
 // NEW184-B3: keep Cargo.lock's rosetta-erp entry in step (no cargo needed for a bump)
 {
