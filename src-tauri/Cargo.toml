@@ -13,7 +13,7 @@ sha2 = "0.10"   # NEW184-B2: build.rs verifies the dist seal hashes
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.31", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 rfd = "0.14"
 tauri-plugin-single-instance = "2"   # E20: نافذة واحدة، فمافيش عمليتين على نفس القاعدة
 dirs = "5"                        # E31: مجلد المستندات الرسمي من ويندوز
