@@ -1,0 +1,32 @@
+[package]
+name = "rosetta-erp"
+version = "1.1.92"
+description = "Rosetta ERP - نظام روزيتا المتحدة للمبيدات الزراعية"
+authors = ["Rosetta"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+sha2 = "0.10"   # NEW184-B2: build.rs verifies the dist seal hashes
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+rfd = "0.14"
+tauri-plugin-single-instance = "2"   # E20: نافذة واحدة، فمافيش عمليتين على نفس القاعدة
+dirs = "5"                        # E31: مجلد المستندات الرسمي من ويندوز
+sha2 = "0.10"
+ed25519-dalek = "2"   # B1/R-005: Rust-side update signature verification   # E28/E29: بصمة SHA-256 للملفات المكتوبة
+
+[[bin]]
+name = "rosetta-erp"
+path = "src/main.rs"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

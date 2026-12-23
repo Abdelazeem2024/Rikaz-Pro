@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Rikaz Pro",
+  "version": "1.1.92",
+  "identifier": "com.rosetta.erp",
+  "build": {
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "loading",
+        "title": "Rikaz Pro",
+        "url": "loading.html",
+        "width": 520,
+        "height": 340,
+        "resizable": false,
+        "center": true,
+        "visible": true
+      },
+      {
+        "label": "main",
+        "title": "Rikaz Pro",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "resizable": true,
+        "center": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://huggingface.co https://cdn-lfs.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "targets": [
+      "msi"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "wix": {
+        "upgradeCode": "86a4f37d-2b9d-53df-b380-f4cc54a3893f"
+      }
+    }
+  }
+}

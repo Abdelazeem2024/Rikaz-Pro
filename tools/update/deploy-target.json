@@ -1,0 +1,7 @@
+{
+  "_note": "PLACEHOLDERS — fill with review before any release. feedHosts/announceHosts: exact https hosts a release may fetch updates/announcements (and announcement images) from. publicKey/announcePublicKey: raw Ed25519 public keys (base64). Private keys NEVER go here or in GitHub — signing is local on the owner's device only. Empty = release build refuses.",
+  "feedHosts": [],
+  "publicKey": "",
+  "announceHosts": [],
+  "announcePublicKey": ""
+}
