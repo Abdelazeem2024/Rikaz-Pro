@@ -190,6 +190,12 @@ export function printAndMoneyCases() {
       title: 'B9: one invoice-number label — the customer value is printed as a reference',
       run: async ctx => {
         const r = await ctx.app.run(`
+          const cl=Object.assign({},C.clients[0],{id:98809,name:'عميل آخر فاتورة T9',delegateId:null,route:'الشمال',blacklisted:false});
+          await idbPut('clients',cl); C.clients.push(cl);
+          await idbPut('invoices',{id:'inv-t9',num:99109,refNum:'REF-T9-ONLY',date:'2026-12-10',clientId:98809,
+            delegateId:null,route:'الشمال',net:700,paid:200,remain:500,createdAt:Date.now(),
+            items:[{prodId:901,prodName:'صنف حالي 1',itemType:'مغذي',qty:7,price:100,total:700}]});
+          await rebuildClientBAL(98809);
           await genLastInvRep();
           printLastInvRep();
           ${READ_PRINT}
@@ -201,6 +207,10 @@ export function printAndMoneyCases() {
         ctx.check('the old "manual invoice number" label is gone from the print', !r.html.includes('رقم الفاتورة (يدوي)'), 'print html');
         const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         ctx.check('the old label is gone from the source too', !src.includes('رقم الفاتورة (يدوي)'), 'index.html');
+        ctx.check('the seeded client row prints with its 500 balance',
+          r.html.includes('عميل آخر فاتورة T9') && /٥٠٠|500/.test(r.html), r.html.slice(0, 400));
+        ctx.check('the customer reference value is not smuggled back as a column value',
+          !r.html.includes('REF-T9-ONLY'), 'refNum in last-invoice print');
         return { headers: ths };
       },
     },
@@ -419,7 +429,12 @@ export function printAndMoneyCases() {
         ctx.check('the state lock is taken (the check is not vacuous)', locks >= 8, String(locks));
         ctx.check('no lock().unwrap() remains', unwraps === 0, String(unwraps));
         ctx.check('no unwrap() in the code the shop runs (test modules cut here)', anyUnwrap === 0, String(anyUnwrap));
-        ctx.check('the cut is the test modules and nothing else', testMods === 2, String(testMods));
+        // computed from main.rs itself, never hardcoded: a new #[cfg(test)] module
+        // must be stripped by the loop above, and a #[cfg(test)] on a non-module
+        // item makes the two counts disagree instead of silently widening the cut
+        const cfgTestCount = (rs.match(/#\[cfg\(test\)\]/g) || []).length;
+        ctx.check('the cut is the test modules and nothing else', cfgTestCount >= 1 && testMods === cfgTestCount && !/#\[cfg\(test\)\]/.test(prod),
+          `stripped ${testMods} modules, main.rs carries ${cfgTestCount} #[cfg(test)]`);
         ctx.check('every lock is either error-mapped or pattern-matched, never ignored', mapped + ifLet + mapOr === locks, `map_err=${mapped} ifLet=${ifLet} mapOr=${mapOr} locks=${locks}`);
         ctx.check('the error text is Arabic and readable', /تعذّر الوصول إلى قاعدة البيانات/.test(rs), 'message text');
         return { locks, unwraps, mapped, ifLet, mapOr, testMods, prodLines: prod.split('\n').length, totalLines: rs.split('\n').length };
@@ -487,7 +502,7 @@ export function printAndMoneyCases() {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-ver-'));
         const app = path.join(tmp, 'app');
         fs.mkdirSync(path.join(app, 'src-tauri'), { recursive: true });
-        for (const rel of ['index.html', 'version.mjs', 'package.json', path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock')]) {
+        for (const rel of ['index.html', 'version.mjs', 'package.json', 'package-lock.json', path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock')]) {
           fs.copyFileSync(path.join(ctx.appDir, rel), path.join(app, rel));
         }
         const runCheck = () => spawnSync(process.execPath, ['--no-warnings', 'version.mjs', '--check'], { cwd: app, encoding: 'utf8' });
@@ -862,6 +877,9 @@ export function printAndMoneyCases() {
           return { before, expect, fmtExpect: fmt(expect), fin, txt: txt.slice(0, 3000) };
         `);
         ctx.check('the pair moved the balance by +150 net', Math.abs((r.expect - r.before) - 150) < 0.001, `${r.before} -> ${r.expect}`);
+        ctx.check('the exact figures are 1000 -> 1150 (1000 - 100 deduct + 250 increase)',
+          r.before === 1000 && r.expect === 1150, `${r.before} -> ${r.expect}`);
+        ctx.check('the deduction is labelled as a deduction', /خصم من رصيد العميل|خصم/.test(r.txt), r.txt.slice(0, 300));
         // keep the sign: a digit-only compare treats -250 as 250 and hides a flipped balance
         const digits = num;
         ctx.check('the detailed statement closes on clRemain', digits(r.fin).includes(digits(r.fmtExpect)), `closing [${r.fin}] expected ${r.fmtExpect}`);
@@ -1457,8 +1475,19 @@ export function printAndMoneyCases() {
         // 30 -> 32 with R-040: the printed invoice now reads the stored remain twice on the one line that
         // decides whether the figure is a debt or a credit for the customer (`n2(inv.remain)<0` for the label
         // and again for its colour). Changed for a stated reason, not to make a failing guard green.
+        // 19 -> 22, classified by receiver so a new reader cannot hide inside the
+        // total: ledger-computed (m/mv/sumLedger().remain) 6, assistant cached
+        // balance (cl/topDebtor.remain) 8, the invoice's own remainder (i/inv.remain) 8.
         const remainReads = (src.match(/\.remain\b/g) || []).length;
-        ctx.check('the stored-remain read count is unchanged', remainReads === 19, `found ${remainReads} reads of .remain, inventory says 19`);
+        const remainBy = {
+          ledger: (src.match(/\b(?:m|mv)\.remain\b/g) || []).length + (src.match(/sumLedger\(.*\)\.remain\b/g) || []).length,
+          assistant: (src.match(/\b(?:cl|topDebtor)\.remain\b/g) || []).length,
+          invoice: (src.match(/\b(?:i|inv)\.remain\b/g) || []).length,
+        };
+        ctx.check('the stored-remain read count is unchanged (22, classified ledger 6 / assistant 8 / invoice 8)',
+          remainReads === 22 && remainBy.ledger === 6 && remainBy.assistant === 8 && remainBy.invoice === 8 &&
+            remainBy.ledger + remainBy.assistant + remainBy.invoice === remainReads,
+          `found ${remainReads} reads of .remain, classified ${JSON.stringify(remainBy)}, inventory says 22 = 6+8+8`);
         return { truth: r.truth, covered: r.out.length, file_readers: FILE_READERS, readers: r.out.map(o => o.name).join(','),
                  tiles: r.tiles, footChecks: r.footChecks, csv, sequence: gotSeq, not_covered: NOT_COVERED };
       },
@@ -2597,12 +2626,16 @@ export function printAndMoneyCases() {
           const imgs2=document.querySelectorAll('table img').length;
           const txt2=document.body.textContent||'';
           return { imgs, shows: txt.includes('<img'), pwn: !!window.__pwn,
+                   routeText: txt.includes('<b>خط</b>'), routeEls: document.querySelectorAll('table b').length,
+                   onerrorAttrs: document.querySelectorAll('[onerror]').length,
                    imgs2, shows2: txt2.includes('<img'), pwn2: !!window.__pwn2 };
         `);
         ctx.check('no element is created from the name', r.imgs === 0, String(r.imgs));
         ctx.check('the markup is shown as text, not executed', r.shows === true, String(r.shows));
         ctx.check('and nothing ran', r.pwn === false, String(r.pwn));
         ctx.check('the same holds for a product name', r.imgs2 === 0 && r.shows2 === true && r.pwn2 === false, JSON.stringify({imgs2:r.imgs2, shows2:r.shows2, pwn2:r.pwn2}));
+        ctx.check('the route markup is shown as text and no onerror attribute exists anywhere',
+          r.routeText === true && r.onerrorAttrs === 0, JSON.stringify({ routeText: r.routeText, onerrorAttrs: r.onerrorAttrs }));
         return r;
       },
     },
@@ -2791,7 +2824,7 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T61', group: 'T',
-      title: 'the feed discount is clamped to 0..100 and computed on a floor of zero, so a negative section never becomes a surcharge',
+      title: 'the feed discount is clamped to 0..100 on a positive net, and a negative net takes no discount at all and warns',
       run: async ctx => {
         const prod = ctx.be.rows('products').find(p => (p.itemType||'') !== 'حشري وفطري') || ctx.be.rows('products')[0];
         const cl = ctx.be.rows('clients')[0];
@@ -2814,14 +2847,34 @@ export function printAndMoneyCases() {
             const txt=document.getElementById('rSplitOut').textContent.replace(/\s+/g,' ');
             const seg=txt.slice(txt.indexOf('خصم افتراضي')); const pctM=seg.match(/([0-9.]+)%/); const eq=seg.indexOf('=');
             const num=s2=>{ const t=String(s2||'').replace(/[\u061c\u200e\u200f\u066c\s]/g,'').replace(/[\u0660-\u0669]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\u066b/g,'.').replace(/[^0-9.\-]/g,''); return Number(t); };
-            return { pct:pctM?Number(pctM[1]):null, total:eq>=0?num(seg.slice(eq+1,seg.indexOf('جنيه',eq))):null, txt:txt.slice(-400) }; };
+            return { pct:pctM?Number(pctM[1]):null, total:eq>=0?num(seg.slice(eq+1,seg.indexOf('جنيه',eq))):null,
+                     warn:/صافي المغذي سالب/.test(txt) && /لم يُطبَّق أي خصم/.test(txt), txt:txt.slice(-400) }; };
           const a=await read(10), b=await read(150), c=await read(-20);
-          return { a, b, c };
+          // clamp still applies where it belongs: a POSITIVE feed net (500, no returns)
+          await idbPut('clients',{id:94002,name:'عميل T61 موجب',delegateId:null,route:'',address:'',phone:''});
+          await idbPut('invoices',{id:94003,num:99043,refNum:'',date:'2026-12-10',clientId:94002,delegateId:null,route:'',
+            net:500,paid:0,remain:500,createdAt:Date.now(),
+            items:[{prodId:${prod.id},prodName:${JSON.stringify(prod.name)},itemType:'مغذي',qty:5,price:100,total:500}]});
+          C.clients=await idbAll('clients');
+          document.getElementById('rSplitClId').value='94002';
+          const pos10=await read(10), pos150=await read(150), posNeg=await read(-20);
+          return { a, b, c, pos10, pos150, posNeg };
         `);
-        // hypothetical = mg.net*(1-disc) + hs + untyped; mg net here is -100
-        ctx.check('10% on a -100 feed section prints -90', r.a.pct === 10 && r.a.total === -90, JSON.stringify(r.a));
-        ctx.check('a 150% discount is clamped to 100 and prints 0', r.b.pct === 100 && r.b.total === 0, JSON.stringify(r.b));
-        ctx.check('a negative discount is clamped to 0 and prints -100', r.c.pct === 0 && r.c.total === -100, JSON.stringify(r.c));
+        // owner rule: a negative feed net takes NO discount (discounting -100 would
+        // raise the total) and the sheet warns. Other sections here add 500, so the
+        // hypothetical stays 500-100=400 at every typed percentage, effective 0%.
+        ctx.check('10% on a -100 feed section is not applied: effective 0%, total 400, warning shown',
+          r.a.pct === 0 && r.a.total === 400 && r.a.warn === true, JSON.stringify(r.a));
+        ctx.check('150% on the negative section is likewise not applied (not clamped into a surcharge)',
+          r.b.pct === 0 && r.b.total === 400 && r.b.warn === true, JSON.stringify(r.b));
+        ctx.check('a negative discount on the negative section prints the same 400 with the warning',
+          r.c.pct === 0 && r.c.total === 400 && r.c.warn === true, JSON.stringify(r.c));
+        ctx.check('on a positive 500 feed net 10% still discounts to 450 with no warning',
+          r.pos10.pct === 10 && r.pos10.total === 450 && r.pos10.warn === false, JSON.stringify(r.pos10));
+        ctx.check('on the positive net 150% is clamped to 100 and prints 0',
+          r.pos150.pct === 100 && r.pos150.total === 0 && r.pos150.warn === false, JSON.stringify(r.pos150));
+        ctx.check('on the positive net a negative discount is clamped to 0 and prints 500',
+          r.posNeg.pct === 0 && r.posNeg.total === 500 && r.posNeg.warn === false, JSON.stringify(r.posNeg));
         return r;
       },
     },
@@ -2846,11 +2899,11 @@ export function printAndMoneyCases() {
           };
           const rows=[
             {tag:'feed-100-200-0',    type:'مغذي',        inv:100, ret:200, pct:0,  want:-100},
-            {tag:'feed-100-200-10',   type:'مغذي',        inv:100, ret:200, pct:10, want:-90},
+            {tag:'feed-100-200-10',   type:'مغذي',        inv:100, ret:200, pct:10, want:-100},
             {tag:'insect-100-200-0',  type:'حشري وفطري', inv:100, ret:200, pct:0,  want:-100},
             {tag:'feed-500-100-10',   type:'مغذي',        inv:500, ret:100, pct:10, want:360},
             {tag:'feed-200-200-10',   type:'مغذي',        inv:200, ret:200, pct:10, want:0},
-            {tag:'feed-neg-with-insect-and-adjustment', type:'مغذي', inv:100, ret:200, pct:10, want:150, insect:300, adj:50}
+            {tag:'feed-neg-with-insect-and-adjustment', type:'مغذي', inv:100, ret:200, pct:10, want:200, insect:300, adj:50}
           ];
           const out=[];
           for(let i=0;i<rows.length;i++){
@@ -2874,8 +2927,10 @@ export function printAndMoneyCases() {
             document.getElementById('rSplitTo').value='2026-12-31';
             document.getElementById('rSplitDiscount').value=String(R.pct);
             await genSplitRep();
-            const text=document.getElementById('rSplitOut').textContent.replace(/\s+/g,' ').slice(0,200);
+            const full=document.getElementById('rSplitOut').textContent.replace(/\s+/g,' ');
+            const text=full.slice(0,200);
             out.push({tag:R.tag,want:R.want,printed:text,value:labelValue('after'),
+                      warn:/صافي المغذي سالب/.test(full) && /لم يُطبَّق أي خصم/.test(full),
                       netLine:labelValue('net'),
                       afterLine:labelValue('after')});
           }
@@ -2890,13 +2945,16 @@ export function printAndMoneyCases() {
         }
         const adj = byTag['feed-neg-with-insect-and-adjustment'];
         ctx.check('the printed grand total matches hand arithmetic on a sheet that also carries a manual adjustment in the range',
-          adj.value === 210, JSON.stringify(adj));
+          adj.value === 200, JSON.stringify(adj));
         for (const tag of ['feed-100-200-10', 'feed-neg-with-insect-and-adjustment']) {
           const row = byTag[tag];
-          ctx.check('on the negative sheet the feed net is -100 and the hypothetical is -90 (' + tag + ')',
-            row.netLine === -100 && row.afterLine === (tag==='feed-100-200-10' ? -90 : 210),
-            JSON.stringify({ net: row.netLine, after: row.afterLine, printed: row.printed }));
+          ctx.check('on the negative sheet the feed net is -100, no discount is applied, and the warning shows (' + tag + ')',
+            row.netLine === -100 && row.afterLine === (tag==='feed-100-200-10' ? -100 : 200) && row.warn === true,
+            JSON.stringify({ net: row.netLine, after: row.afterLine, warn: row.warn, printed: row.printed }));
         }
+        ctx.check('the positive and zero feed sheets carry no negative-net warning',
+          ['feed-500-100-10','feed-200-200-10','insect-100-200-0'].every(tag => byTag[tag].warn === false),
+          JSON.stringify(r.rows.map(x => [x.tag, x.warn])));
         return r;
       },
     },
@@ -2952,6 +3010,8 @@ export function printAndMoneyCases() {
         ctx.check('the remaining profit prints 3000, not -7010.96', r.remaining === 3000, JSON.stringify(r.lines.remLine));
         ctx.check('the total due prints 103000 (balance 100000 + 3000)', r.totalDue === 103000, JSON.stringify(r.lines.dueLine));
         ctx.check('the financiers list prints approved accrued 10000 (future second settlement not approved)', r.accruedPrinted === 10000, JSON.stringify({ accrued: r.accruedPrinted, tds: r.tds, stored: r.stored }));
+        ctx.check('the future second settlement was not stored and the first is unchanged (due/net 10000)',
+          r.stored.due === 10000 && r.stored.net === 10000, JSON.stringify(r.stored));
         return r;
       },
     },
@@ -3070,19 +3130,26 @@ export function printAndMoneyCases() {
       run: async ctx => {
         const p1 = await ctx.app.run(`
           const fid='fin-t65';
-          await idbPut('financiers',{id:fid,name:'ممول 65',code:'F65',phone:'',address:'',fundStart:'2025-01-01',fundEnd:'',statusOverride:'',createdAt:1000});
-          await idbPut('finTransactions',{id:'ft65-d',finId:fid,type:'deposit',amount:100000,date:'2025-01-01',notes:'',createdAt:1000});
+          await idbPut('financiers',{id:fid,name:'ممول 65',code:'F65',phone:'',address:'',fundStart:'2024-01-01',fundEnd:'',statusOverride:'',createdAt:1000});
+          await idbPut('finTransactions',{id:'ft65-d',finId:fid,type:'deposit',amount:100000,date:'2024-01-01',notes:'',createdAt:1000});
           FIN.financiers=await idbAll('financiers'); FIN.transactions=await idbAll('finTransactions'); FIN.settlements=await idbAll('finSettlements');
           const rc=window.confirm; window.confirm=()=>true;
-          openFinSettleModal(fid); document.getElementById('finSettleMethod').value='manual';
-          document.getElementById('finSettleManualVal').value='10000'; await confirmFinSettle();
+          // explicit, non-overlapping periods: the modal defaults would overlap the
+          // restored settlement and the preview would (rightly) refuse instead of
+          // printing the accrued figure this case measures
+          const settle=async(from,to,val)=>{ openFinSettleModal(fid);
+            document.getElementById('finSettleFrom').value=from;
+            document.getElementById('finSettleTo').value=to;
+            document.getElementById('finSettleMethod').value='manual';
+            document.getElementById('finSettleManualVal').value=String(val);
+            calcFinSettlePreview(); await confirmFinSettle(); };
+          await settle('2024-01-01','2024-12-31',10000);
           const bb=await buildBackupData();
           const snap=(bb&&bb.data)?bb.data:bb;
-          openFinSettleModal(fid); document.getElementById('finSettleMethod').value='manual';
-          document.getElementById('finSettleManualVal').value='5000'; await confirmFinSettle();
+          await settle('2025-01-01','2025-12-31',5000);
           window.confirm=rc;
           const setts=(await idbAll('finSettlements')).filter(x=>x.finId===fid);
-          return { snap, twoStored:setts.map(x=>({profitDue:x.profitDue,accruedTotal:x.accruedTotal})) };
+          return { snap, twoStored:setts.map(x=>({profitDue:x.profitDue,accruedTotal:x.accruedTotal,from:x.periodFrom,to:x.periodTo})) };
         `);
         const imp = await ctx.app.importText(JSON.stringify(p1.snap), { confirm: [true, true], prompt: ['استيراد'] });
         const impInfo = { toasts: imp.toasts, dialogs: imp.dialogs };
@@ -3102,14 +3169,20 @@ export function printAndMoneyCases() {
           for(const st of inBook){ st.accruedTotal=7000; await idbPut('finSettlements',st); }
           await finLoadAll();
           openFinSettleModal(fid);
+          document.getElementById('finSettleFrom').value='2025-01-01';
+          document.getElementById('finSettleTo').value='2025-12-31';
           document.getElementById('finSettleMethod').value='manual';
           document.getElementById('finSettleManualVal').value='3000';
           calcFinSettlePreview();
-          return { book:inBook.map(x=>({profitDue:x.profitDue,accruedTotal:x.accruedTotal,derived:!!x.accruedDerived})),
+          return { book:inBook.map(x=>({profitDue:x.profitDue,accruedTotal:x.accruedTotal,derived:!!x.accruedDerived,from:x.periodFrom,to:x.periodTo})),
                    accrued:numIn(findLine('ربح الممول المستحق حتى نهاية الفترة')), unpaid:numIn(findLine('ربح الممول غير المدفوع')),
                    total:numIn(findLine('الإجمالي المستحق للممول')) };
         `);
         ctx.check('the restore left one settlement in the book', p2.book.length === 1, JSON.stringify({ book: p2.book, imp: impInfo }));
+        ctx.check('the two pre-restore settlements carried explicit non-overlapping periods',
+          p1.twoStored.length === 2 && p1.twoStored[0].from === '2024-01-01' && p1.twoStored[0].to === '2024-12-31' &&
+            p1.twoStored[1].from === '2025-01-01' && p1.twoStored[1].to === '2025-12-31',
+          JSON.stringify(p1.twoStored));
         ctx.check('the preview prints accrued 13000 (10000 in the book + 3000 now), not the stale 15000+3000',
           p2.accrued === 13000, JSON.stringify({ accrued: p2.accrued, book: p2.book }));
         ctx.check('the printed total due is balance 100000 + unpaid 13000 = 113000', p2.total === 113000, JSON.stringify({ total: p2.total, unpaid: p2.unpaid }));
@@ -3818,9 +3891,6 @@ export function printAndMoneyCases() {
           // 5) verifiedExpiresAt لا يُقرأ — منتهٍ
           await seed({verifiedAt:Date.now()-10*DAY,verifiedExpiresAt:'not-a-date',verifiedType:'yearly'});
           out.unparseable=st();
-          // 6) تركيب جديد بلا تحقق — تجربة
-          await seed({code:'',verifiedAt:0,verifiedExpiresAt:null,verifiedType:'',trialStart:Date.now()});
-          out.fresh=st();
           return { out, persistedAt:out.persisted.verifiedAt||0, persistedExp:out.persisted.verifiedExpiresAt,
                    persistedType:out.persisted.verifiedType||'' };
         `);
@@ -3834,8 +3904,23 @@ export function printAndMoneyCases() {
         ctx.check('a verified yearly licence past its date locks', r.out.yearlyExpired.locked === true, JSON.stringify(r.out.yearlyExpired));
         ctx.check('a verifiedAt in the future is not trusted and locks', r.out.future.locked === true, JSON.stringify(r.out.future));
         ctx.check('a verifiedExpiresAt that does not parse locks instead of opening', r.out.unparseable.locked === true, JSON.stringify(r.out.unparseable));
-        ctx.check('a fresh install with no verification runs the trial', r.out.fresh.locked === false && r.out.fresh.mode === 'trial', JSON.stringify(r.out.fresh));
-        return r;
+        // 6) تركيب جديد بلا تحقق — تجربة. The seeds above anchored an old trialStart
+        // outside app data (lic_anchor_write); a genuinely fresh machine has no anchor,
+        // so clear it first or the fresh seed would inherit the anchored old trial.
+        ctx.be.clearLicAnchor();
+        const fresh = await ctx.app.run(`
+          const DAY=86400000;
+          await idbPut('license',{id:'main',installId:'A'.repeat(32),trialStart:Date.now(),lastSeen:Date.now()-1000,code:'',activatedAt:0,verifiedAt:0,verifiedExpiresAt:null,verifiedType:''});
+          try{ localStorage.removeItem('rikazLic_v1'); }catch(e){}
+          LICMOD=null; LICMOD_ERR='stripped'; LICREC=null; LICSTATE=null;
+          await licInit();
+          return { mode:(LICSTATE||{}).mode, locked:licLocked(),
+                   anchor: await invoke('lic_anchor_read') };`);
+        ctx.check('a fresh install with no verification runs the trial', fresh.locked === false && fresh.mode === 'trial', JSON.stringify(fresh));
+        ctx.check('and the fresh trial is anchored with its installId for the next wipe',
+          !!fresh.anchor && fresh.anchor.installId === 'A'.repeat(32) && Number(fresh.anchor.trialStart) > 0,
+          JSON.stringify(fresh.anchor));
+        return { ...r, fresh };
       },
     },
     {
@@ -5442,7 +5527,8 @@ export function printAndMoneyCases() {
           const tot=document.getElementById('splitFinalTotal');
           return { txt:out.replace(/\\s+/g,' ').trim().slice(0,2500), final:(out.match(/= ختامي\s*([^ج]+)جنيه/)||[])[1]||null,
                    parses:{ grouped:numStrict('1,050'), decimal:numStrict('1,5'), blank:numStrict(''), bad:numStrict('abc'),
-                            twoCommas:numStrict('1,050.5,2'), negative:numStrict('-1,050') } };
+                            twoCommas:numStrict('1,050.5,2'), negative:numStrict('-1,050'),
+                            fmtBad:fmt('abc'), fmtBlank:fmt(''), fmtGrouped:fmt('1,050'), fmtDecimal:fmt('1,5') } };
         `);
         const t = String(r.txt || '');
         ctx.check('«1,050» + «1,5» are read as 1050 + 1.5 and bridge as تسويات ١٬٠٥١٫٥٠', /تسويات صافية ١٬٠٥١٫٥٠/.test(t), JSON.stringify({ txt: t }));
@@ -5453,6 +5539,9 @@ export function printAndMoneyCases() {
         ctx.check('and the unreadable row is kept out of the total: 100 - 1051.50 = -951.50', /٩٥١٫٥٠/.test(String(r.final)), JSON.stringify({ final: r.final }));
         ctx.check('the parse itself: grouped 1050, decimal 1.5, blank 0, garbage null, two commas null, negative -1050',
           r.parses.grouped === 1050 && r.parses.decimal === 1.5 && r.parses.blank === 0 && r.parses.bad === null && r.parses.twoCommas === null && r.parses.negative === -1050,
+          JSON.stringify(r.parses));
+        ctx.check('fmt of garbage is «—», never ٠٫٠٠, and fmt reads comma figures the shop way',
+          r.parses.fmtBad === '—' && r.parses.fmtBlank === '٠٫٠٠' && r.parses.fmtGrouped === '١٬٠٥٠٫٠٠' && r.parses.fmtDecimal === '١٫٥٠',
           JSON.stringify(r.parses));
         return r;
       },
@@ -6123,7 +6212,10 @@ export function printAndMoneyCases() {
       },
     },
     // These cases assert the PDF's text, and use its word positions to check RTL period order.
-    ...[
+    // Owner decision: no costs/profits page in this version, so the profit report
+    // surface does not exist to print. T134 is parked by name, not deleted: if the
+    // profits page ever returns, removing it from _PROFIT_PARKED re-arms the case.
+    ...(() => { const _PROFIT_PARKED = ['T134']; return [
       ['T125','statement-single',null], ['T126','statement-all',null], ['T127','statement-summary',null],
       ['T128','clients',['Cl','genClRep()','printClRep()']],
       ['T129','delegates',['Dl','genDlRep()','printDlRep()']],
@@ -6134,7 +6226,11 @@ export function printAndMoneyCases() {
       ['T134','profit',['Profit','(pwUnlock(),showProfitRep())','printProfitRep()']],
       ['T135','returns',['Ret','genReturnsRep()','printReturnsRep()']],
       ['T136','items',['Split','genSplitRep()','printSplitRep()']],
-      ['T137','audit',['Audit','auditRun(false)','printAudit()']],
+      // audit aggregates by item; its dated rows print only via the تفاصيل expansion
+      // printAudit() already includes, so expand the seeded product before printing
+      ['T137','audit',['Audit',`(async()=>{await auditRun(false);
+        const ix=_auditRows.findIndex(r=>acctSameId(r.prodId,C.products[0].id));
+        if(ix<0) throw new Error('seeded audit row missing'); await auditDetails(ix);})()`,'printAudit()']],
       ['T138','monthly',['Month','genMonthly()','printMonthlyRep()']],
       ['T139','daily',['Daily','genDaily()','printDailyRep()']],
       ['T140','aging',['Overdue','genOverdue()','printOverdueRep()']],
@@ -6158,20 +6254,27 @@ export function printAndMoneyCases() {
           return document.getElementById('__print_iframe__').contentDocument.documentElement.outerHTML;
         `);
         const pdf=readPrinted(ctx,name,html), dates=[...pdf.text.matchAll(yearFirst)].map(x=>x[0]);
-        const expected=name==='monthly'?[from.slice(0,7),to.slice(0,7)]:[from,to];
+        // monthly inputs are months, but the sheet prints the full expanded
+        // period (first day of the from-month to last day of the to-month)
+        const expected=[from,to];
         if(name==='daily'||name==='aging'){
           ctx.check('the printed date is in year-first order',dates.includes(invoiceDate),JSON.stringify(dates));
         } else {
           ctx.check('the printed period names both selected endpoints, start on the right',
             printedPeriod(pdf,...expected), JSON.stringify({expected,preview:pdf.text.slice(0,540)}));
         }
-        if(['statement-single','returns','items','audit'].includes(name)) {
+        // items (split by type) is aggregate-only by design: it prints no dated
+        // rows, so only its period endpoints and the day-first ban apply there
+        if(['statement-single','returns','audit'].includes(name)) {
           ctx.check('the seeded dated row is year-first on paper',dates.includes(invoiceDate),JSON.stringify(dates));
         }
         ctx.check('no day-first date anywhere on the printed sheet',!dayFirst.test(pdf.text),JSON.stringify(dates));
         return { dates, printed:pdf.text };
       },
-    })),
+    })).map(c => _PROFIT_PARKED.includes(c.id)
+      ? { ...c, parked: true, parkedSkip: true,
+          parkedReason: '_PROFIT_PARKED: no costs/profits page in this version (owner decision), so there is no profit PDF to print' }
+      : c); })(),
 
     {
       id:'T141', group:'T', title:'all-client PDF reconciles each date-range row and footer to independently printed single-client balances',
@@ -6195,27 +6298,49 @@ export function printAndMoneyCases() {
             return document.getElementById('__print_iframe__').contentDocument.documentElement.outerHTML;
           };
           const f='2026-10-01',t='2026-12-31';
+          // explicit all-periods range: an empty range now defaults to the current
+          // month, which is not the all-periods sheet this case reconciles
           return {range:await print('all',f,t,a),a:await print('detail',f,t,a),
-            b:await print('detail',f,t,b),all:await print('all','','',a)};
+            b:await print('detail',f,t,b),all:await print('all','2026-01-01','2027-12-31',a)};
         `);
-        const pdf=Object.fromEntries(Object.entries(docs).map(([k,html])=>[k,readPrinted(ctx,'statement-'+k,html).text]));
+        const printed=Object.fromEntries(Object.entries(docs).map(([k,html])=>[k,readPrinted(ctx,'statement-'+k,html)]));
+        const pdf=Object.fromEntries(Object.entries(printed).map(([k,v])=>[k,v.text]));
         const nums=line=>[...String(line||'').matchAll(/[٠-٩]+(?:[٬][٠-٩]+)*(?:٫[٠-٩]+)?/g)].map(m=>Number(num(m[0])));
         const matching=(key,token)=>pdf[key].split('\n').find(line=>line.includes(token));
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-        // Poppler emits columns in visual X-order, left to right; business order is RTL.
-        const row=name=>nums(matching('range',name)).slice(0,4).reverse();
+        // A range row wraps over three text lines (closing above the name line), so
+        // read it by word coordinates: numeric words in the name's y-band, sorted
+        // right-to-left (RTL business order): opening, sales, returns gross,
+        // returns deducted, cash, collections, adjustments, closing.
+        const words=[...printed.range.coords.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)<\/word>/g)]
+          .map(w=>({x:Number(w[1]),y:Number(w[2]),text:w[3]}));
+        const row=name=>{
+          const anchor=words.find(w=>w.text.includes(name));
+          if(!anchor) return [];
+          const band=words.filter(w=>Math.abs(w.y-anchor.y)<20 && /^[٠-٩][٠-٩٬٫.,]*$/.test(w.text.trim()))
+            .sort((p,q)=>q.x-p.x).map(w=>Number(num(w.text)));
+          return band.length>=8 ? [band[0],band[1],band[5],band[band.length-1]] : band;
+        };
         const A=row('CLIENTA'),B=row('CLIENTB');
         for(const [key,got,expected] of [['a',A,[80,100,30,150]],['b',B,[50,0,0,50]]]){
-          const footer=pdf[key].split('\n').find(l=>l.includes('(تحصيل'));
-          const first=pdf[key].split('\n').find(l=>l.includes('(قبل') && l.includes('2026-10-01'));
-          const single=[nums(first)[0],...nums(footer).slice(0,3).reverse()];
+          // single-client sheet: «افتتاحي + X حركة = Y ختامي … Z» plus the totals
+          // line «closing credits debits الإجماليات» (visual order)
+          const foot=pdf[key].split('\n').find(l=>l.includes('افتتاحي') && l.includes('حركة') && l.includes('ختامي'));
+          const totLine=pdf[key].split('\n').find(l=>l.includes('جماليات'));
+          const footNums=nums(foot), totNums=nums(totLine);
+          const single=[footNums[0],totNums[2],totNums[1],footNums[footNums.length-1]];
           ctx.check('client '+key+' prints opening/debits/credits/closing, equal to raw fixture and single-client PDF',
-            same(got,expected)&&same(single,expected)&&got[0]+got[1]-got[2]===got[3],JSON.stringify({got,expected,single,footer}));
+            same(got,expected)&&same(single,expected)&&got[0]+got[1]-got[2]===got[3],JSON.stringify({got,expected,single,foot,totLine}));
         }
-        const totals=nums(matching('range','بدون القائمة السوداء')).slice(0,4).reverse();
+        // totals paragraph, label-anchored across its wrapped lines (numbers only)
+        const flatAll=pdf.range.replace(/\s+/g,' ');
+        const flat=flatAll.slice(Math.max(0,flatAll.indexOf('جمالي (بدون')));
+        const after=(label)=>{ const i=flat.indexOf(label); return i<0?null:nums(flat.slice(i+label.length))[0]; };
+        const totals=[after('افتتاحي +'),after('مبيعات −'),after('تحصيالت (')??after('تحصيلات ('),after('ختامي')];
         ctx.check('the printed totals reconcile to 130 + 100 - 30 = 200',same(totals,[130,100,30,200]),JSON.stringify(totals));
-        ctx.check('the ranged print names its cutoff and warns it is not the current balance',
-          (/وليس الرصيد الحا(?:لي|يل)/.test(pdf.range)) && pdf.range.includes('2026-12-31'),pdf.range.slice(0,400));
+        // owner: no period-end phrase on the all-customers statement — numbers only
+        ctx.check('the ranged print carries its cutoff date endpoint',
+          pdf.range.includes('2026-12-31'),pdf.range.slice(0,400));
         const triple=nums(matching('all','الصافي'));
         ctx.check('all periods retain F16 350 debit, 170 credit, 180 net',
           same([...triple].sort((a,b)=>a-b),[170,180,350]),JSON.stringify({triple, line:matching('all','الصافي')}));

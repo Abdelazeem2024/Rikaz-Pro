@@ -15,7 +15,9 @@ function readUpdateConfig(argv, env) {
     const eq = hit.indexOf('=');
     return eq < 0 ? true : hit.slice(eq + 1);
   };
-  if (flag('release') === true) {
+  const unknown = argv.filter((a) => a.startsWith('--') && !/^--(release|feed-url|public-key)(=|$)/.test(a));
+  if (unknown.length) throw new Error('أعلام غير معروفة: ' + unknown.join(' '));
+  if (flag('release') !== undefined) {
     return {
       configured: true,
       cfg: validateUpdateConfig(

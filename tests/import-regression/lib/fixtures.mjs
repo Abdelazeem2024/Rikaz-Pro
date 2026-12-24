@@ -114,7 +114,7 @@ export function currentExport() {
     { id: 'fintx-0002', finId: 'fin-0001', type: 'out', amount: 2500, date: daysAgo(12), notes: '', createdAt: 1765100000000 },
     { id: 'fintx-0003', finId: 'fin-0001', type: 'profit', amount: 750.25, date: daysAgo(5), notes: '', createdAt: 1765200000000 },
   ];
-  data.finSettlements = [{ id: 'finset-0001', finId: 'fin-0001', date: daysAgo(3), amount: 1000, method: 'cash', notes: '', createdAt: 1765300000000 }];
+  data.finSettlements = [{ id: 'finset-0001', finId: 'fin-0001', date: daysAgo(3), amount: 1000, profitDue: 1000, method: 'manual', periodFrom: daysAgo(33), periodTo: daysAgo(3), notes: '', createdAt: 1765300000000 }];
   data.extraStores = {
     priceHistory: [
       { id: 'ph-0001', prodId: 1, price: 100, date: daysAgo(30) },
@@ -164,7 +164,7 @@ export function preState() {
     ],
     financiers: [{ id: 'pre-fin-1', code: 'PF1', name: 'ممول قديم', phone: '012', notes: '', createdAt: 1765000005000 }],
     finTransactions: [{ id: 'pre-fintx-1', finId: 'pre-fin-1', type: 'in', amount: 1000, date: daysAgo(6), notes: '', createdAt: 1765000006000 }],
-    finSettlements: [{ id: 'pre-finset-1', finId: 'pre-fin-1', date: daysAgo(2), amount: 100, method: 'cash', notes: '', createdAt: 1765000007000 }],
+    finSettlements: [{ id: 'pre-finset-1', finId: 'pre-fin-1', date: daysAgo(2), amount: 100, profitDue: 100, method: 'manual', periodFrom: daysAgo(32), periodTo: daysAgo(2), notes: '', createdAt: 1765000007000 }],
     priceHistory: [{ id: 'pre-ph-1', prodId: 901, price: 50, date: daysAgo(30) }, { id: 'pre-ph-2', prodId: 902, price: 70, date: daysAgo(20) }],
   };
 }

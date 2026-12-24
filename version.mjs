@@ -21,6 +21,17 @@ if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
   console.error('❌ رقم النسخة ليس Major.Minor.Build: ' + version);
   process.exit(1);
 }
+// R-06: MSI ProductVersion field bounds (Windows Installer): major and minor
+// are 8-bit (<=255), build is 16-bit (<=65535). A version outside them is
+// silently truncated by the installer, so the upgrade comparison breaks.
+// Checked before stamping and in --check alike: never stamp an unshippable number.
+{
+  const [maj, min, bld] = version.split('.').map(Number);
+  if (maj > 255 || min > 255 || bld > 65535) {
+    console.error('❌ رقم النسخة ' + version + ' خارج حدود MSI ProductVersion (major/minor ≤ 255، build ≤ 65535) — البناء يتوقف.');
+    process.exit(1);
+  }
+}
 
 function stampJson(rel, keyPath) {
   const f = path.join(here, rel);

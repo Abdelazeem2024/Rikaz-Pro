@@ -109,6 +109,10 @@ test('CSP: announcement image on feed host + pack hosts exact', () => {
     target: { feedHosts: ['abdelazeem2024.github.io'], announceHosts: ['abdelazeem2024.github.io'] } });
   assert.match(policy, /img-src[^;]*https:\/\/abdelazeem2024\.github\.io/);
   assert.match(policy, /connect-src[^;]*https:\/\/huggingface\.co/);
+  assert.match(policy, /connect-src[^;]*https:\/\/cdn-lfs\.huggingface\.co/);
+  assert.ok(!policy.includes('*.hf.co'), 'M-04: no hf.co wildcard in CSP');
+  assert.ok(!read('tools/update/csp.cjs').includes('*.hf.co'), 'M-04: no wildcard in csp.cjs');
+  assert.ok(!read('src-tauri/tauri.conf.json').includes('*.hf.co'), 'M-04: no wildcard in shipped conf');
   assert.ok(!/https:(;| )/.test(policy), 'no bare https:');
 });
 
@@ -120,6 +124,11 @@ test('assistant pack manifest, plan, sanitize, mechanism', () => {
   assert.match(m.url, /^https:\/\/huggingface\.co\/ibm-granite\/granite-4\.0-350m-GGUF\/resolve\/e9eb7109c8415b16669bb0a2207c151babc4d18a\/granite-4\.0-350m-Q4_K_M\.gguf$/);
   const cfg = JSON.parse(read('tools/update/assistant-pack.json'));
   assert.equal(cfg.sha256, m.sha256); assert.equal(cfg.size, m.size); assert.equal(cfg.url, m.url);
+  // M-05 parity: every identity field must agree between the two manifests,
+  // not only size/hash/url — a renamed file/model in one place breaks install.
+  assert.equal(cfg.fileName, m.fileName, 'fileName parity assistant-pack.json vs ASST_PACK_MANIFEST');
+  assert.equal(cfg.modelName, m.modelName, 'modelName parity assistant-pack.json vs ASST_PACK_MANIFEST');
+  assert.ok(m.url.endsWith('/' + m.fileName), 'url ends with fileName');
   assert.match(cfg._note, /RUNTIME STEP/);
   assert.equal(A.asstPackValidate(m).ok, true);
   assert.equal(A.asstPackValidate({ ...m, size: 10 }).ok, false);

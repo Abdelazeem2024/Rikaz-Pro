@@ -1,0 +1,6 @@
+# R-02: pinned toolchain — CI (dtolnay/rust-toolchain, no toolchain input)
+# and local rustup both read this file, so a new stable cannot change the
+# build under the owner. Bump deliberately, with a green build, never by drift.
+[toolchain]
+channel = "1.89.0"
+profile = "minimal"

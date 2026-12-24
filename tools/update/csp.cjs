@@ -129,7 +129,10 @@ function buildCsp(opts) {
   const imgHosts = [...new Set([...hosts, ...annHosts])];
   // Assistant pack direct download (Granite GGUF on Hugging Face + its CDN
   // redirect). Exact hosts only; the pack is hash-verified in Rust before use.
-  const packHosts = ['https://huggingface.co', 'https://cdn-lfs.huggingface.co', 'https://*.hf.co'];
+  // M-04: explicit hosts only — no hf.co subdomain wildcard (any hf.co
+  // subdomain would be allowed to receive connections). If Hugging Face
+  // redirects the pack to another host, name that host here explicitly.
+  const packHosts = ['https://huggingface.co', 'https://cdn-lfs.huggingface.co'];
   const connect = BASE.connect.concat(hosts, annHosts, packHosts).join(' ');
   return [
     'default-src ' + BASE.defaultSrc,

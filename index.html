@@ -1259,7 +1259,7 @@ input[type="number"]::-webkit-inner-spin-button{opacity:.4}
             <div class="fg"><label>المندوب ✱</label><select class="fc" id="custDl" data-fn-change="custodyDlChanged"><option value="">-- اختر مندوب --</option></select></div>
             <div class="fg"><label>الصنف ✱ (مسجّل فقط)</label>
               <div class="ss-wrap">
-                <input class="fc" id="custProdSearch" placeholder="🔍 ابحث عن صنف..." data-fn-input="custodyProdFilter" data-args-input='["EL"]' data-fn-focus="custodyProdOpen" data-args-focus='["EL"]' data-fn-blur="custodyProdClose" autocomplete="off">
+                <input class="fc" id="custProdSearch" placeholder="🔍 ابحث عن صنف..." data-fn-input="custodyProdFilter" data-args-input='["\u0001EL"]' data-fn-focus="custodyProdOpen" data-args-focus='["\u0001EL"]' data-fn-blur="custodyProdClose" autocomplete="off">
                 <input type="hidden" id="custProdId">
                 <div class="ss-drop" id="custProdDrop"></div>
               </div>
@@ -1920,7 +1920,7 @@ async function _freeDocNum(store, field, start){
 // فيسقط من كل تقرير فترة ويُحسب له عمر null. الآن قراءة واحدة تطبّعه إلى ISO، وما لا يُقرأ يُسمّى في تقرير.
 function isoDate(v){ // H3: same date strings judged millions of times; cache on the fn itself (extractable)
   const raw=(x)=>{
-  const t=String(v==null?'':v).trim();
+  const t=String(x==null?'':x).trim();
   let m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
   if(m){ const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
     return (d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3])?t:null; }
@@ -2366,8 +2366,9 @@ function acctNumStrict(v){
   if(v===null||v===undefined||v==='') return null;
   if(typeof v==='number') return Number.isFinite(v)?v:null;
   if(typeof v!=='string') return null;
-  const t=v.trim(); if(t==='') return null;
+  const t=v.trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&0xF)).replace(/٫/g,'.').replace(/٬/g,','); if(t==='') return null;
   if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g,''));
+  if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g,'').replace(',','.'));
   if(/^-?\d+,\d{1,2}$/.test(t)) return Number(t.replace(',','.'));
   if(/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return Number(t);
   return null;
@@ -2624,7 +2625,10 @@ function acctValidateDoc(kind,rec,ctx){
     else{ if(!ctx.allowFuture&&rd>today) bad('التاريخ','تاريخ المستند العكسي في المستقبل');
       if(ctx.closedThrough&&rd<=ctx.closedThrough) bad('الفترة المقفلة','المستند العكسي بتاريخ اليوم في الفترة المفتوحة، لا داخل المقفلة'); }
     const rm=String(rec.method||rec.payMethod||'');
-    if(rm&&!['cash','bank','noncash'].includes(rm)) bad('طريقة الدفع','طريقة دفع غير معروفة: '+rm);
+    // A finSettlement reversal carries the calculation method, not a pay method.
+    if(kind==='finSettlement'){ if(rm&&!['annual_rate','time_weighted','final_balance','manual'].includes(rm))
+      bad('طريقة الاحتساب','طريقة احتساب تسوية الممول غير معروفة: '+rm); }
+    else if(rm&&!['cash','bank','noncash'].includes(rm)) bad('طريقة الدفع','طريقة دفع غير معروفة: '+rm);
     if(kind==='collection'){ acctAllocationShapeErrors(rec).forEach(m=>bad('توزيع التحصيل',m));
       const _cr=num(rec.commRate); if(_cr!==null&&(_cr<0||_cr>100)) bad('نسبة العمولة','نسبة العمولة بين 0 و100'); decBad('نسبة العمولة','نسبة العمولة',_cr); }
     return errs;
@@ -2779,9 +2783,13 @@ function acctValidateDoc(kind,rec,ctx){
     else if(to>today) bad('الفترة','فترة تسوية الممول في المستقبل ('+to+')');
     if(from&&from<ACCT_DATE_FLOOR) bad('الفترة','بداية فترة التسوية قبل الحد الأدنى المعقول '+ACCT_DATE_FLOOR);
     const due=num(rec.profitDue); if(rec.profitDue!==undefined&&rec.profitDue!==null&&due===null) bad('الربح','ربح التسوية غير مقروء رقميًا'); if(due!==null&&due<0) bad('الربح','ربح التسوية لا يكون سالبًا'); decBad('الربح','ربح التسوية',due); capBad('الربح','ربح التسوية',due);
+    // method here is the profit CALCULATION method (annual_rate/…), never a pay method.
+    const _calc=String(rec.method||'');
+    if(_calc&&!['annual_rate','time_weighted','final_balance','manual'].includes(_calc))
+      bad('طريقة الاحتساب','طريقة احتساب تسوية الممول غير معروفة: '+_calc+' — نسبة سنوية/متوسط زمني/رصيد نهائي/يدوي فقط');
   }
   const _method=String(rec.method||rec.payMethod||'');
-  if(_method&&!['cash','bank','noncash'].includes(_method))
+  if(kind!=='finSettlement'&&rec.kind!=='reversal'&&_method&&!['cash','bank','noncash'].includes(_method))
     bad('طريقة الدفع','طريقة دفع غير معروفة: '+_method+' — نقدي/بنك/غير نقدي فقط');
   if(ctx.requireMethod&&['expense','collection','supplierPayment','commissionPayment','finTx'].includes(kind)&&!_method)
     bad('طريقة الدفع','طريقة الدفع مطلوبة: نقدي/بنك/غير نقدي');
@@ -4095,10 +4103,26 @@ function acctCsvSafe(v){
   if(/^-?\d+(\.\d+)?$/.test(stripped)) return s; // numeric text stays numeric
   return /^[=+\-@|\t\r]/.test(stripped)?"'"+s:s;
 }
+// M-02: money in a CSV cell is always exactly two decimals (n2 -> toFixed(2)),
+// never a raw float/String(number) that prints 60 or 59.999999. Unreadable
+// values stay visible as-is instead of silently becoming 0.00.
+function acctCsvMoney(v){
+  if(v===null||v===undefined||v==='') return '';
+  // self-contained strict parse (mirrors numStrict; this core segment is
+  // extracted without it): unreadable stays visible, never a silent 0.00.
+  let p=null;
+  if(typeof v==='number') p=Number.isFinite(v)?v:null;
+  else { const t=String(v).trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&0xF)).replace(/٫/g,'.').replace(/٬/g,',');
+    if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) p=Number(t.replace(/,/g,''));
+    else if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) p=Number(t.replace(/\./g,'').replace(',','.'));
+    else if(/^-?\d+,\d{1,2}$/.test(t)) p=Number(t.replace(',','.'));
+    else if(/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) p=Number(t); }
+  return p===null?String(v):n2(p).toFixed(2);
+}
 function acctCsvItems(items){
   return (items||[]).map(it=>String(it.prodName||'—')+(it.itemType?' ['+it.itemType+']':'')
     +(it.condition?' ['+({ok:'سليم',damaged:'إتلاف',sample:'عينة'}[it.condition]||it.condition)+']':'')
-    +' | '+it.qty+' × '+it.price+' = '+it.total).join(' ؛ ');
+    +' | '+it.qty+' × '+acctCsvMoney(it.price)+' = '+acctCsvMoney(it.total)).join(' ؛ ');
 }
 function acctSnapshots(rec,client,delegate,prefix){
   const o=Object.assign({},rec);
@@ -4990,8 +5014,17 @@ async function finLoadAll(){
 }
 
 function finNextCode(){
-  // ✅ كود تلقائي فريد — لا يسمح بتكرار نفس الكود لممولين مختلفين
-  const n = C.settings.nextFinId || 1;
+  // ✅ كود تلقائي فريد — لا يسمح بتكرار نفس الكود لممولين مختلفين.
+  // Advance past every existing FIN code AND numeric-string financier id:
+  // the counter alone can lag an import/restore and reissue a live code.
+  let n=Number(C.settings.nextFinId);
+  if(!Number.isSafeInteger(n)||n<1) n=1;
+  for(const f of ((typeof FIN!=='undefined'&&FIN.financiers)||[])){
+    const m=/^FIN-(\d+)$/.exec(String((f&&f.code)||''));
+    if(m&&Number.isSafeInteger(Number(m[1]))) n=Math.max(n,Number(m[1])+1);
+    const id=String((f&&f.id==null)?'':f.id);
+    if(/^\d+$/.test(id)&&Number.isSafeInteger(Number(id))) n=Math.max(n,Number(id)+1);
+  }
   return 'FIN-' + String(n).padStart(4,'0');
 }
 
@@ -6261,22 +6294,32 @@ async function licPersist(){
       && String(back.installId||'')===String(LICREC.installId||'');
     if(!db) error='read-back mismatch';
   }catch(e){ error=String((e&&e.message)||e); console.warn('[LIC] db',e); }
+  // Anchor outside app data (%PROGRAMDATA%\RikazPro, Rust-side fallback to
+  // user data): wiping app data must not reset the trial or lose the code.
+  let anchor=false;
+  try{ if(typeof invoke==='function'){
+    await invoke('lic_anchor_write',{trialStart:LICREC.trialStart||null,maxSeen:LICREC.maxSeen||null,
+      code:String(LICREC.code||''),installId:String(LICREC.installId||'')});
+    anchor=true; } }catch(e){ console.warn('[LIC] anchor write',e); }
   if(db){ try{ localStorage.setItem(LIC_LS_KEY,JSON.stringify(LICREC)); mirror=true; }
     catch(e){ // Chaos6: licence mirror failure is named, never silent
       console.warn('[LIC] mirror failed',e);
       try{ notifyPush({key:'lic-mirror-failed',kind:'license',sev:'warn',
         title:'تعذّر حفظ مرآة الترخيص المحلية',detail:String((e&&e.message)||e)}); }catch(_e){}
     } }
-  return {ok:db,db,mirror,error};
+  return {ok:db,db,mirror,anchor,error};
 }
 
 async function licInit(){
   try{
-    let rec=null, ls=null;
+    let rec=null, ls=null, anchor=null;
     try{ rec=await idbGet('license','main'); }catch(e){}
     try{ ls=JSON.parse(localStorage.getItem(LIC_LS_KEY)||'null'); }catch(e){}
+    try{ if(typeof invoke==='function') anchor=await invoke('lic_anchor_read'); }catch(e){ anchor=null; }
     const num=v=>(Number.isFinite(v)&&v>0)?v:null;
-    const starts=[num(rec&&rec.trialStart),num(ls&&ls.trialStart)].filter(Boolean);
+    // Anchor merge: trialStart earlier wins, maxSeen later wins (below),
+    // code/installId survive an app-data wipe.
+    const starts=[num(rec&&rec.trialStart),num(ls&&ls.trialStart),num(anchor&&anchor.trialStart)].filter(Boolean);
     const now=Date.now();
     // NEW-L3: لا مصدر واحد يمحو الآخر — الكود/التحقق/العتاد من المصدر الأكمل،
     // وكل installId معروف يبقى مرشّح هجرة، وبداية تجربة مستقبلية تُقصّ إلى الآن.
@@ -6284,7 +6327,7 @@ async function licInit(){
     const base=score(ls)>score(rec)?ls:(rec||ls||{});
     const other=base===ls?rec:ls;
     const validId=v=>(v&&/^[0-9A-F]{32}$/.test(v))?v:'';
-    const ids=[validId(rec&&rec.installId),validId(base.installId),validId(other&&other.installId),
+    const ids=[validId(rec&&rec.installId),validId(base.installId),validId(other&&other.installId),validId(anchor&&anchor.installId),
       ...((base.legacyInstallIds||[]).map(validId)),...(((other&&other.legacyInstallIds)||[]).map(validId))].filter(Boolean);
     const id=ids[0]||licHex32();
     LICREC={
@@ -6292,11 +6335,11 @@ async function licInit(){
       legacyInstallIds:[...new Set(ids.filter(v=>v!==id))],
       trialStart:starts.length?Math.min(Math.min(...starts),now):now,
       lastSeen:Math.max(num(rec&&rec.lastSeen)||0,num(ls&&ls.lastSeen)||0),
-      maxSeen:Math.max(num(rec&&rec.maxSeen)||0,num(ls&&ls.maxSeen)||0,
+      maxSeen:Math.max(num(rec&&rec.maxSeen)||0,num(ls&&ls.maxSeen)||0,num(anchor&&anchor.maxSeen)||0,
         num(rec&&rec.lastSeen)||0,num(ls&&ls.lastSeen)||0),
       installSeen:(()=>{ const v=[num(rec&&rec.installSeen),num(ls&&ls.installSeen)].filter(Boolean);
         return v.length?Math.min(...v):(starts.length?Math.min(...starts):now); })(),
-      code:base.code||((other&&other.code)?other.code:''),
+      code:base.code||((other&&other.code)?other.code:((anchor&&anchor.code)?anchor.code:'')),
       activatedAt:base.activatedAt||(other&&other.activatedAt)||0,
       verifiedAt:Number(base.verifiedAt)||Number(other&&other.verifiedAt)||0,
       verifiedExpiresAt:(base.verifiedExpiresAt!==undefined?base.verifiedExpiresAt:(other?other.verifiedExpiresAt:null)),
@@ -6562,9 +6605,12 @@ function licEnforce(){
   if(licLocked()){
     // NEW-L13: ما هو مفتوح يُغلق — مودال حفظ فوق الإعدادات لا يبقى يعمل
     document.querySelectorAll('.modal-overlay.open').forEach(m=>{
-      if(m.id!=='licModal'&&m.id!=='annModal') m.classList.remove('open'); });
+      if(m.id!=='licModal') m.classList.remove('open'); });
     const cur=document.querySelector('.page.active');
     if(!cur||cur.id!=='page-settings') go('settings',document.getElementById('sb-settings'));
+    // scroll to activation, unless the owner is already typing inside that card
+    if(!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#licCardSettings')))
+      setTimeout(()=>{ try{ document.getElementById('licCardSettings')?.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} },120);
   }
 }
 function licGuardWrite(){
@@ -6901,9 +6947,10 @@ const C = {
 function numStrict(v){
   if(v===null||v===undefined) return 0;
   if(typeof v==='number') return Number.isFinite(v)?v:null;
-  const t=String(v).trim();
+  const t=String(v).trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&0xF)).replace(/٫/g,'.').replace(/٬/g,',');
   if(t==='') return 0;
   if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g,''));
+  if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g,'').replace(',','.'));
   if(/^-?\d+,\d{1,2}$/.test(t)) return Number(t.replace(',','.'));
   if(/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return Number(t);
   return null;
@@ -7137,7 +7184,7 @@ async function prSettingsChanged(){
   const logo=document.getElementById('prLogo'); if(logo) all.logo=!!logo.checked;
   const wm=document.getElementById('prWatermark'); if(wm) all.watermark=!!wm.checked;
   all.footer=val('prFooter');
-  try{ await prSaveAll(all); showToast('✅ حُفظت إعدادات الطباعة'); }
+  try{ await prSaveAll(all); loadPrintSettingsUI(); showToast('✅ حُفظت إعدادات الطباعة'); }   // show the sanitized/clamped custom size actually saved
   catch(e){ showToast('❌ تعذّر حفظ إعدادات الطباعة: '+String((e&&e.message)||e)); loadPrintSettingsUI(); }
 }
 function prTestPreview(){
@@ -8217,7 +8264,7 @@ async function updateCheck(reason){
     // مانيفست مرفوض أو توقيع فاشل ليس فحصًا مكتملًا: لو حُسِب فحصًا، لنشر مانيفست بتوقيع
     // خطأ في الصباح وإصلاحه بعد ساعة يعني انتظار كل نسخة مثبَّتة حتى الغد. الفحص الفاشل
     // يُعاد في المؤقّت العادي (UPDATE_TICK = ساعة)، أو عند فتح البرنامج، أو عند عودة الشبكة.
-    const markChecked=async()=>{ try{ await settingsPatch({updateLastCheck:Date.now()}); }catch(e){} };
+    const markChecked=async(extra)=>{ try{ await settingsPatch({updateLastCheck:Date.now(),...(extra||{})}); }catch(e){} };
     notifyClose('update-channel');
     if(m.issuedAt&&Date.parse(m.issuedAt)>Date.now()+2*86400000)
       return failCheck('مانيفست بتاريخ إصدار مستقبلي — رُفض','issued-in-future');
@@ -8246,11 +8293,11 @@ async function updateCheck(reason){
     if(!highest||updateCompare(m.version,highest)>0) C.settings.updateHighestSeen=m.version;
     // NEW184-B9: skip/later suppress the automatic nag only. A manual press of
     // «البحث عن تحديثات» is the owner asking — the version is offered again.
-    if(reason!=='manual'&&updateSkipSuppresses(m.version)){ await markChecked(); return {status:'skipped',version:m.version}; }
+    if(reason!=='manual'&&updateSkipSuppresses(m.version)){ await markChecked({updateHighestSeen:C.settings.updateHighestSeen}); return {status:'skipped',version:m.version}; }
     if(reason!=='manual'&&String(C.settings.updateLaterVersion||'')===String(m.version)
        &&Number(C.settings.updateLaterUntil||0)>Date.now()){
-      await markChecked(); return {status:'later',version:m.version}; }   // R-077: لاحقًا يؤجل فعلًا
-    await markChecked();
+      await markChecked({updateHighestSeen:C.settings.updateHighestSeen}); return {status:'later',version:m.version}; }   // R-077: لاحقًا يؤجل فعلًا
+    await markChecked({updateHighestSeen:C.settings.updateHighestSeen});
     UPD.manifest=m; UPD.consent=false;
     notifyClose('update-unverified');
     notifyPush({key:'update-available',kind:'update',sev:'info',badge:true,
@@ -8300,7 +8347,11 @@ async function updateLater(){
   return {status:'later',version:v||''};
 }
 async function updateAgree(){
-  if(UPD.state==='downloading'||UPD.state==='installing') return {status:'busy'};
+  if(UPD.agreeing||UPD.state==='downloading'||UPD.state==='installing') return {status:'busy'};
+  UPD.agreeing=true;
+  try{ return await updateAgreeInner(); } finally { UPD.agreeing=false; }
+}
+async function updateAgreeInner(){
   if(!UPD.manifest){ showToast('ℹ️ لا يوجد تحديث جاهز للتنزيل'); return {status:'no-manifest'}; }
   // R-079: نسخة كاملة قبل أي تحديث؛ فشلها يوقف التحديث لا يتجاوزه
   if(typeof autoBackupRun==='function'){
@@ -8903,8 +8954,8 @@ async function acctRenderPage(){
       +book.suppliers.map(sup=>{ const l=acctSupplierLedger(sup.id,book,null,null);
         return '<tr><td><b>'+esc(sup.name)+'</b></td><td>'+fmt(n2(l.opening+l.openingStock))+'</td><td>'+fmt(l.purchases)
           +'</td><td>'+fmt(l.returns)+'</td><td>'+fmt(n2(l.paidAtPurchase+l.payments))+'</td><td><b>'+fmt(l.balance)+'</b></td>'
-          +'<td><button class="btn bb bsm" data-act-click="228">✏️</button> '
-          +'<button class="btn br2 bsm" data-act-click="229">🗑️</button></td></tr>'; }).join('')
+          +'<td><button class="btn bb bsm" data-fn-click="acctRenameSupplier" data-args-click=\'['+jsStr(sup.id)+']\'>✏️</button> '
+          +'<button class="btn br2 bsm" data-fn-click="acctDeleteSupplier" data-args-click=\'['+jsStr(sup.id)+']\'>🗑️</button></td></tr>'; }).join('')
       +'</tbody></table>':'<div style="color:var(--td)">لا موردين بعد</div>')
       +(orphanSup.length?'<div style="color:var(--org);font-weight:700;margin-top:6px">⚠️ مورد يتيم: '
         +orphanSup.map(o=>esc(o.supplierId)+' ('+o.count+' مستند، رصيد '+fmt(o.balance)+')').join('، ')+'</div>':'');
@@ -8924,8 +8975,8 @@ async function acctRenderPage(){
   const itemsEl=document.getElementById('expItemsList');
   if(itemsEl) itemsEl.innerHTML=book.expenseItems.length
     ?'<b>أصناف المصروفات:</b> '+book.expenseItems.map(x=>esc(x.name)
-      +' <button class="btn bb bsm" data-act-click="230">✏️</button>'
-      +'<button class="btn br2 bsm" data-act-click="231">🗑️</button>').join(' | '):'';
+      +' <button class="btn bb bsm" data-fn-click="acctRenameExpenseItem" data-args-click=\'['+jsStr(x.id)+']\'>✏️</button>'
+      +'<button class="btn br2 bsm" data-fn-click="acctDeleteExpenseItem" data-args-click=\'['+jsStr(x.id)+']\'>🗑️</button>').join(' | '):'';
   acctRenderDocs(book);
 }
 function acctSupplierOrphans(book){
@@ -9529,6 +9580,12 @@ function exportXLSX(type){ return exportCSV(type,'xlsx'); }
 // ═══════════════════════════════════════════════════════════
 async function exportCSV(type,format) {
   let rows=[], headers=[], filename='';
+  // M-02: indices of money columns, formatted n2().toFixed(2) in the CSV
+  // text only — the XLSX path keeps the same cells as typed numbers.
+  const moneyCols=new Set();
+  const MONEY_KEYS=new Set(['amount','total','net','paid','remain','balance','balanceBefore','balanceAfter',
+    'cashRefunded','price','opening','sales','returns','adjustments','collections','comm','commission',
+    'paidAmount','due','credit','debit','value','sum','subtotal','discount','tax']);
   const _csvStripCost=o=>Array.isArray(o)?o.map(_csvStripCost):(o&&typeof o==='object'?Object.fromEntries(Object.entries(o).filter(([k])=>!['cost','costPrice','unitCost'].includes(k)).map(([k,v])=>[k,_csvStripCost(v)])):o);
   const cell=v=> v===undefined||v===null ? '' : (typeof v==='object' ? JSON.stringify(_csvStripCost(v)) : v);
   // R-022: one record with an unusable createdAt used to throw here, outside any try, so the whole export
@@ -9550,7 +9607,7 @@ async function exportCSV(type,format) {
       const _rem=n2(n2(i.net)-n2(i.paid)); return [(i.prefix||(C.settings.invPrefix||'INV'))+'-'+i.num,i.refNum||'',i.date,i.clientName||(cl?cl.name:('عميل يتيم ('+i.clientId+')')),i.route||'—',i.delegateName||(dl?dl.name:(i.delegateId?'مندوب يتيم ('+i.delegateId+')':'بلا مندوب')),i.net,i.paid,_rem,_rem<0?'دائن (له)':_rem===0?'مسدد':i.paid>0?'جزئي':'آجل',
               isoTime(i.createdAt),cell(i.id),cell(i.clientId),cell(i.delegateId),(i.items||[]).length,fmtItems(i.items),...extra.map(k=>cell(i[k]))];
     });
-    filename='rikaz_invoices_'+td()+'.csv';
+    [6,7,8].forEach(i=>moneyCols.add(i)); filename='rikaz_invoices_'+td()+'.csv';
   } else if (type==='returns') {
     const rets = await idbAll('returns'); rets.sort((a,b)=>a.num-b.num);
     const extra=extraKeys(rets,['id','num','manualInvoiceRef','date','clientId','delegateId','route','total','cashRefunded','reason','items','createdAt']);
@@ -9560,7 +9617,7 @@ async function exportCSV(type,format) {
       return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',dl?dl.name:(r.delegateId?'مندوب يتيم ('+r.delegateId+')':'بلا مندوب'),r.total,retNet(r),n2(r.cashRefunded||0),r.reason||'',
               isoTime(r.createdAt),cell(r.id),cell(r.clientId),cell(r.delegateId),(r.items||[]).length,fmtItems(r.items),...extra.map(k=>cell(r[k]))];
     });
-    filename='rikaz_returns_'+td()+'.csv';
+    [6,7,8].forEach(i=>moneyCols.add(i)); filename='rikaz_returns_'+td()+'.csv';
   } else if (type==='adjustments') {
     // R-022: a balance cannot be reconciled from invoices and returns alone - the adjustments are half the
     // movement and were not exported at all.
@@ -9574,7 +9631,7 @@ async function exportCSV(type,format) {
       return [a.num||'',a.manualInvoiceRef||'',a.date||'',cl?cl.name:(a.clientId?'عميل يتيم ('+a.clientId+')':'دخل آخر مستقل'),dl?dl.name:(a.delegateId?'مندوب يتيم ('+a.delegateId+')':'بلا مندوب'),a.amount,a.kind==='increase'?'زيادة':a.kind==='discount'?'خصم (قديم)':'خصم'+(a.category?' — '+a.category:''),a.reason||'',
               cell(a.balanceBefore),cell(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>cell(a[k]))];
     });
-    filename='rikaz_adjustments_'+td()+'.csv';
+    [5,8,9].forEach(i=>moneyCols.add(i)); filename='rikaz_adjustments_'+td()+'.csv';
   } else if (type==='clients') {
     // R-022: the entities themselves - the file has to say who each id in the other files is.
     const cls=[...C.clients].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'));
@@ -9585,7 +9642,7 @@ async function exportCSV(type,format) {
       return [c.name||'',c.phone||'',c.address||'',c.route||'—',dl?dl.name:(c.delegateId?'مندوب يتيم ('+c.delegateId+')':'بلا مندوب'),clRemain(c.id),c.blacklisted?'نعم':'لا',
               c.blacklistedReason||c.blacklistReason||'',isoTime(c.createdAt),cell(c.id),cell(c.delegateId),...extra.map(k=>cell(c[k]))];
     });
-    filename='rikaz_clients_'+td()+'.csv';
+    moneyCols.add(5); filename='rikaz_clients_'+td()+'.csv';
   } else if (['delegates','products','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','financiers'].includes(type)) {
     // R-022/NEW-A6: every entity needed to reconcile the book exports, raw values.
     const recs = type==='delegates'?[...C.delegates]:type==='products'?[...C.products]:await idbAll(type).catch(()=>[]);
@@ -9594,8 +9651,9 @@ async function exportCSV(type,format) {
     rows=recs.map(r=>extra.map(k=>k==='items'?fmtItems(r.items):cell(r[k])));
     filename='rikaz_'+type+'_'+td()+'.csv';
   }
+  headers.forEach((h,i)=>{ if(MONEY_KEYS.has(h)) moneyCols.add(i); }); // extra/generic money fields too
   const BOM='\uFEFF';
-  const csv=BOM+[headers,...rows].map(r=>r.map(v=>`"${safeCell(v).replace(/"/g,'""')}"`).join(',')).join('\r\n');
+  const csv=BOM+[headers,...rows].map((r,ri)=>r.map((v,ci)=>`"${(ri>0&&moneyCols.has(ci)?acctCsvMoney(v):safeCell(v)).replace(/"/g,'""')}"`).join(',')).join('\r\n');
   try {
     if(format==='xlsx'){
       const savedX=await invoke('save_file_dialog_base64',{filename:filename.replace(/\.csv$/,'.xlsx'),contentBase64:acctXlsxBase64(headers,rows)});
@@ -10334,7 +10392,8 @@ async function asstPackDownload(){
   const v=asstPackValidate(ASST_PACK_MANIFEST);
   if(!v.ok){ showToast('❌ حزمة المساعد غير مضبوطة'); return {status:'invalid',error:v.error}; }
   _asstPackBusy=true;
-  const fail=msg=>{ notifyClose('asst-pack-progress');
+  const fail=msg=>{ try{ showToast('❌ توقف تنزيل المساعد — يُستأنف من حيث وقف'); }catch(e){}
+    notifyClose('asst-pack-progress');
     notifyPush({key:'asst-pack-failed',kind:'assistant',sev:'warn',
       title:'توقف تنزيل المساعد — يُستأنف من حيث وقف',detail:String(msg||''),
       target:{type:'asst-pack-agree',label:'موافق'}});
@@ -10585,10 +10644,13 @@ function updateClock() {
   if(t){ t.textContent=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0'); t.setAttribute('dir','ltr'); }
 }
 async function updateDbInfo() {
-  const ic=await idbCount('invoices');
-  const rc=idb.objectStoreNames.contains('returns') ? await idbCount('returns') : 0;
-  const el=document.getElementById('dbInfo');
-  if(el) el.textContent='بدء التشغيل (ms): '+JSON.stringify(startupDiagnostics().timingsMs)+' | فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;
+  try{
+    const ic=await idbCount('invoices');
+    const rc=idb.objectStoreNames.contains('returns') ? await idbCount('returns') : 0;
+    const el=document.getElementById('dbInfo');
+    if(el) el.textContent='فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;
+  }catch(e){ try{ const el=document.getElementById('dbInfo');
+    if(el) el.textContent='فواتير: — | مرتجعات: — | عملاء: '+C.clients.length+' | أصناف: '+C.products.length; }catch(_e){} }
 }
 let _salawatTimer=null;
 function salawatEnabled(){ return !!(C.settings&&C.settings.salawatEnabled); }
@@ -10628,7 +10690,9 @@ async function checkOverdueAlert() {
 //  NAVIGATION
 // ═══════════════════════════════════════════════════════════
 function go(name,btn) {
-  if(licLocked() && name!=='settings'){ try{ showToast('🔒 '+(LICSTATE&&LICSTATE.expiredKind==='paid'?'انتهى الترخيص':'انتهت الفترة التجريبية')+' — فعّل البرنامج من صفحة الإعدادات'); }catch(e){} name='settings'; btn=document.getElementById('sb-settings'); }
+  try{ licRefreshUI(); }catch(e){}   // re-evaluate: expiry while a page sat open must lock this navigation
+  const _licRedirect=licLocked() && name!=='settings';
+  if(_licRedirect){ try{ showToast('🔒 '+(LICSTATE&&LICSTATE.expiredKind==='paid'?'انتهى الترخيص':'انتهت الفترة التجريبية')+' — فعّل البرنامج من صفحة الإعدادات'); }catch(e){} name='settings'; btn=document.getElementById('sb-settings'); }
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.querySelectorAll('.sidebar-btn').forEach(b=>b.classList.remove('active'));
   const pg=document.getElementById('page-'+name);
@@ -10664,6 +10728,7 @@ function go(name,btn) {
     assistant: ()=>{ asstInit(); }
   };
   if(acts[name]) acts[name]();
+  if(_licRedirect) setTimeout(()=>{ try{ document.getElementById('licCardSettings')?.scrollIntoView({behavior:'smooth',block:'start'}); }catch(e){} },120);
 }
 function showRep(type) {
   document.querySelectorAll('.rep-panel').forEach(p=>p.style.display='none');
@@ -11113,7 +11178,7 @@ function newInvForm() {
   addRow(); calcTotals();
   hideA('invAlert'); hideA('invOk');
   const btn=document.getElementById('btnSaveInv');
-  if(btn){ btn.textContent='💾 حفظ الفاتورة'; btn.onclick=saveInvoice; }
+  if(btn){ btn.textContent='💾 حفظ الفاتورة'; btn.dataset.actClick='40'; btn.onclick=null; }
   document.querySelector('#page-invoice .page-title').textContent='🧾 إنشاء فاتورة';
 }
 
@@ -11357,9 +11422,9 @@ async function saveInvoice() {
   if(!refNum) return openModal('refNumModal');
   await _realSaveInvoice();   // D1: يُنتظر حتى لا يهرب رفض غير معالَج من المعالج
 }
-async function proceedZeroPay()  { closeModal('zpModal');      if(!_pendingInv.refNum) return openModal('refNumModal'); await _realSaveInvoice(); }
-async function proceedNoItems()  { closeModal('noItemsModal'); if(!_pendingInv.refNum) return openModal('refNumModal'); await _realSaveInvoice(); }
-function proceedAfterRefNum() { closeModal('refNumModal'); _realSaveInvoice(); }
+async function proceedZeroPay()  { closeModal('zpModal');      if(!_pendingInv){ _invPressEnd(); return; } if(!_pendingInv.refNum) return openModal('refNumModal'); await _realSaveInvoice(); }
+async function proceedNoItems()  { closeModal('noItemsModal'); if(!_pendingInv){ _invPressEnd(); return; } if(!_pendingInv.refNum) return openModal('refNumModal'); await _realSaveInvoice(); }
+function proceedAfterRefNum() { closeModal('refNumModal'); if(!_pendingInv){ _invPressEnd(); return; } _realSaveInvoice(); }
 
 async function _realSaveInvoice() {
   if(!_lockSave()) return;
@@ -11415,7 +11480,7 @@ async function _realSaveInvoice() {
     // D1: نفس الفصل في مسار الفاتورة الجديدة — الفورم ما يفضلش ماسك حاجة بعد الحفظ
     _editInvId=null; _invEditBase=null; _invEditStamp=null;
     const btn=document.getElementById('btnSaveInv');
-    if(btn){ btn.textContent='🖨️ طباعة (الفاتورة محفوظة)'; btn.onclick=printInvoice; }
+    if(btn){ btn.textContent='🖨️ طباعة (الفاتورة محفوظة)'; btn.dataset.actClick='41'; btn.onclick=null; }
     renderInvoices(); refreshDash();
     scheduleAutoBackup();   // E39: نسخة بعد ترحيل فاتورة
   } catch(err){ showAlert('invAlert','ae','❌ خطأ: '+err.message); console.error(err); }
@@ -11475,7 +11540,7 @@ async function editInvoice(id) {
   { const _legacyProbs=registeredItemProblems(inv.items||[],C.products,{});
     if(_legacyProbs.length) setTimeout(()=>showToast('⚠️ حجر صنف غير مسجّل في هذه الفاتورة: '+_legacyProbs.map(x=>x.prodName||('بند '+(x.index+1))).join('، ')+' — تبقى كما هي إن لم تُمسّ، وتُصحَّح باختيار صنف مسجّل'),60); }
   const btn=document.getElementById('btnSaveInv');
-  if(btn){ btn.textContent='💾 تحديث الفاتورة'; btn.onclick=saveInvoice; }
+  if(btn){ btn.textContent='💾 تحديث الفاتورة'; btn.dataset.actClick='40'; btn.onclick=null; }
   const prefix=C.settings.invPrefix||'INV';
   document.getElementById('invNum').value=prefix+'-'+inv.num;
   document.getElementById('invDate').value=inv.date;
@@ -11769,7 +11834,7 @@ function newRetForm() {
   hideA('retAlert'); hideA('retOk');
   document.getElementById('retTitle').textContent='➕ تسجيل مرتجع جديد';
   const btn=document.getElementById('btnSaveRet');
-  if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.onclick=saveReturn; }
+  if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }
   document.getElementById('retGrandTotal').textContent='0.00';
   document.getElementById('retClBefore').textContent='—';
   document.getElementById('retClAfter').textContent='—';
@@ -12198,10 +12263,12 @@ async function saveReturn() {
     } else if(_prevRet&&(String(_prevRet.clientId)!==String(clId)||String(_prevRet.date)!==String(date))){
       // client/date changed: the old client's snapshot must not print on this document.
       // Recompute this client's balance as of the document date from the ledger.
-      const [bi,br,ba,bc]=await Promise.all([idbAll('invoices'),idbAll('returns'),idbAll('adjustments'),idbAll('collections')]);
+      const [bi,br,ba,bc,bo]=await Promise.all([idbAll('invoices'),idbAll('returns'),idbAll('adjustments'),idbAll('collections'),idbAll('openings')]);
       const upto=list=>list.filter(x=>acctSameId(x.clientId,clId)&&isoDate(x.date)&&isoDate(x.date)<=date
         &&String(x.id)!==String(retObj.id));
-      const before=sumLedger(upto(bi),upto(br),upto(ba),upto(bc)).remain;
+      // Opening balances are part of the balance as of the document date:
+      // opening 500 - return deduction 100 must print 400, never -100.
+      const before=sumLedger(upto(bi),upto(br),upto(ba),upto(bc),upto(bo)).remain;
       retObj.clientBalanceAfter=n2(before-retNet(retObj));
     } else if(_prevRet && _prevRet.clientBalanceAfter!==undefined && _prevRet.clientBalanceAfter!==null){
       const _oldDeduct=retNet(_prevRet), _newDeduct=retNet(retObj);
@@ -12229,7 +12296,7 @@ async function saveReturn() {
     // return stays printable from the returns list.
     document.getElementById('retTitle').textContent='✏️ مرتجع محفوظ — RET-'+retNum+' (اكتب المرتجع التالي أو اضغط «مرتجع جديد»)';
     const btn=document.getElementById('btnSaveRet');
-    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.onclick=saveReturn; }
+    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }
     _retEditId=null;
     renderReturns(); refreshDash();
     updateRetBalance();
@@ -12271,7 +12338,7 @@ async function editReturn(id) {
   calcRetTotals();
   document.getElementById('retTitle').textContent='✏️ تعديل مرتجع RET-'+ret.num;
   const btn=document.getElementById('btnSaveRet');
-  if(btn){ btn.textContent='💾 تحديث المرتجع'; btn.onclick=saveReturn; }
+  if(btn){ btn.textContent='💾 تحديث المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }
   document.getElementById('page-returns').scrollTop=0;
   showToast('📝 يمكنك تعديل المرتجع الآن');
 }
@@ -13307,7 +13374,9 @@ async function auditRun(onlyUnregistered){
   if(from&&to&&_rangeRefusal(from,to,'rAuditOut')) return;
   _auditRows=await auditBuild(from,to,q);
   const rows=onlyUnregistered?_auditRows.filter(r=>!r.registered):_auditRows;
-  document.getElementById('rAuditOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">فحص أسماء الأصناف — بالمفتاح (كود/بلا كود) لا بالاسم، شامل بنود المرتجعات</div>'
+  document.getElementById('rAuditOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">فحص أسماء الأصناف — '
+    +(from&&to?periodTxt(from,to):from?'من '+dTxt(from):to?'إلى '+dTxt(to):'كل الفترات')
+    +' — بالمفتاح (كود/بلا كود) لا بالاسم، شامل بنود المرتجعات</div>'
     +'<table><thead><tr><th>الصنف</th><th>الكود</th><th>الحالة</th><th>بنود بيع</th><th>كمية مباعة</th><th>قيمة مباعة</th><th>بنود مرتجع</th><th>كمية مرتجعة</th><th>مرتجعات إجمالية</th><th></th></tr></thead><tbody>'
     +rows.map((r,ix)=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+esc(r.prodId==null?'بلا كود':r.prodId)+'</td>'
       +'<td>'+esc(r.status)+'</td><td>'+r.lines+'</td><td>'+r.soldQty+'</td><td>'+fmt(r.soldValue)+'</td>'
@@ -13589,7 +13658,7 @@ async function csvExpensesRep(format){
     : [['اسم المصروف','العدد','الإجمالي'],
        ...rep.byName.map(g=>[g.name,g.count,g.total]),
        ['الإجمالي العام',rep.count,rep.total]];
-  const csv='\uFEFF'+lines.map(r=>r.map(v=>'"'+acctCsvSafe(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const csv='\uFEFF'+lines.map((r,ri)=>r.map((v,ci)=>'"'+(ri>0&&ci===2?acctCsvMoney(v):acctCsvSafe(v)).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   try{
     if(format==='xlsx'){
       const savedX=await invoke('save_file_dialog_base64',{filename:'rikaz_expenses_'+(from||'all')+'_'+(to||'all')+'.xlsx',contentBase64:acctXlsxBase64(lines[0],lines.slice(1))});
@@ -13647,7 +13716,9 @@ async function genSplitRep() {
     split[k].sold=n2(split[k].sold+r.soldValue); split[k].ret=n2(split[k].ret+r.retValue);
     split[k].net=n2(split[k].net+r.netValue);
   });
-  const mgAfterDisc=n2(split.mg.net*(1-disc/100));
+  const _mgNeg=split.mg.net<0; const effDisc=_mgNeg?0:disc;   // a discount on a negative net would raise the total
+  const _mgNegWarn=_mgNeg?'⚠️ صافي المغذي سالب ('+fmt(split.mg.net)+') — لم يُطبَّق أي خصم':'';
+  const mgAfterDisc=n2(split.mg.net*(1-effDisc/100));
   const hypothetical=n2(mgAfterDisc+split.hs.net+split.untyped.net+n2(prod.headerDiff));   // 1.1.99 header/no-line included
   const cl=clId!==null?C.clients.find(c=>acctSameId(c.id,clId)):null;
   document.getElementById('rSplitOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">كشف حساب بالأصناف (مغذي/حشري) — '
@@ -13660,7 +13731,8 @@ async function genSplitRep() {
     +'<div>فرق رأس الفواتير عن مجموع بنودها/فواتير بلا بنود: '+fmt(prod.headerDiff)
     +' (فواتير بلا بنود: '+prod.noLineCount+' بمبلغ '+fmt(prod.noLineAmount)+') — به يجمع الكشف مع مبيعات الفترة '+fmt(prod.salesTotal)+'</div>'
     +_ledgerCards(led.total,'جسر الرصيد:')
-    +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+disc+'% على المغذي فقط = <b>'+fmt(hypothetical)
+    +(_mgNeg?'<div style="color:var(--red);font-weight:700">'+_mgNegWarn+'</div>':'')
+    +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+effDisc+'% على المغذي فقط = <b>'+fmt(hypothetical)
     +' جنيه</b> (خصم غير مُرحَّل؛ لا يغيّر الرصيد إلا بتسوية مسجلة)</div>'
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapSet('rSplitOut',{kind:'report',title:'كشف حساب بالأصناف',name:cl?cl.name:'',
@@ -13670,7 +13742,8 @@ async function genSplitRep() {
       {label:'حشري وفطري — مبيعات',value:split.hs.sold},{label:'حشري وفطري — مرتجعات إجمالية',value:split.hs.ret},
       {label:'حشري وفطري — صافي',value:split.hs.net},
       {label:'بلا نوع — صافي',value:split.untyped.net},
-      {label:'صافي بعد خصم افتراضي '+disc+'% على المغذي (غير مُرحَّل)',value:hypothetical},
+      ...(_mgNeg?[{label:_mgNegWarn,value:split.mg.net}]:[]),
+      {label:'صافي بعد خصم افتراضي '+effDisc+'% على المغذي (غير مُرحَّل)',value:hypothetical},
       {label:'الرصيد الختامي',value:led.total.closing,balance:true}],
     closing:led.total.closing,pdfHint:!!cl});
 }
@@ -13686,7 +13759,7 @@ function printSplitRep(){
 // ═══════════════════════════════════════════════════════════
 function loadSettingsUI(){ { const au=document.getElementById('setAutoUpdate'); if(au) au.checked=C.settings.autoUpdate!==false; if(typeof asstPackRefreshUi==='function') asstPackRefreshUi().catch(()=>{}); const a=document.getElementById('setSalawat'); if(a) a.checked=!!C.settings.salawatEnabled; const b=document.getElementById('setSalawatSound'); if(b) b.checked=!!C.settings.salawatSound; }
   document.getElementById('setCompany').value=C.settings.company||'';
-  document.getElementById('setCommRate').value=C.settings.commRate||3;
+  document.getElementById('setCommRate').value=(C.settings.commRate===undefined||C.settings.commRate===null||C.settings.commRate==='')?3:C.settings.commRate;
   document.getElementById('setAddress').value=C.settings.address||'';
   document.getElementById('setPhone').value=C.settings.phone||'';
   document.getElementById('setInvPrefix').value=C.settings.invPrefix||'INV';
@@ -13775,6 +13848,7 @@ async function saveSettings(){
   const u=document.getElementById('setUser').value.trim(); if(u) patch.adminUser=u;
   if(p){ patch.adminPassHash=pwHash(p); patch.adminPass=undefined; }
   await settingsPatch(patch);
+  { const sp=document.getElementById('setPass'); if(sp) sp.value=''; }   // never leave a typed password sitting in the field
   applyCompanyName();
   showToast('✅ تم حفظ الإعدادات');
 }
@@ -13814,8 +13888,9 @@ function b1NumStrict(v){
   if(v===null||v===undefined||v==='') return null;
   if(typeof v==='number') return Number.isFinite(v)?v:null;
   if(typeof v!=='string') return null;
-  const t=v.trim(); if(t==='') return null;
+  const t=v.trim().replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&0xF)).replace(/٫/g,'.').replace(/٬/g,','); if(t==='') return null;
   if(/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return Number(t.replace(/,/g,''));
+  if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return Number(t.replace(/\./g,'').replace(',','.'));
   if(/^-?\d+,\d{1,2}$/.test(t)) return Number(t.replace(',','.'));
   if(/^-?(\d+(\.\d*)?|\.\d+)$/.test(t)) return Number(t);
   return null;
@@ -14089,7 +14164,8 @@ function b1SanitizeSettings(fileSettings,deviceSettings,replace,opts){
 function b1Counters(data){
   const rows=st=>Array.isArray(data&&data[st])?data[st]:[]; // a backup store hidden in extraStores is discarded: its rows never raise counters
   const top=(arr,field)=>{ let m=0; for(const r of arr){ const v=r&&r[field];
-    if(typeof v==='number'&&Number.isSafeInteger(v)&&v>m)m=v; } return m+1; };
+    const n=(typeof v==='number')?v:(typeof v==='string'&&/^\d+$/.test(v.trim())?Number(v.trim()):NaN);
+    if(Number.isSafeInteger(n)&&n>m)m=n; } return m+1; };
   let finCode=0; for(const f of rows('financiers')){ const m=/^FIN-(\d+)$/.exec(String((f&&f.code)||'')); if(m) finCode=Math.max(finCode,Number(m[1])); }
   const s=(data&&data.settings)||{};
   const atLeast=(calc,key)=>Math.max(calc,
@@ -14233,7 +14309,10 @@ function b1DocErrors(kind,rec){
     if(b1IsoOk(rec.periodFrom)&&b1IsoOk(rec.periodTo)&&rec.periodTo<rec.periodFrom)
       errs.push('نهاية فترة تسوية الممول قبل بدايتها');
     const due=num(rec.profitDue);
-    if(rec.profitDue!==undefined&&rec.profitDue!==null&&due===null) errs.push('ربح التسوية غير مقروء رقميًا'); if(due!==null&&(!Number.isFinite(due)||due<0)) errs.push('ربح التسوية لا يكون سالبًا'); dec('ربح التسوية',due); cap('ربح التسوية',due); }
+    if(rec.profitDue!==undefined&&rec.profitDue!==null&&due===null) errs.push('ربح التسوية غير مقروء رقميًا'); if(due!==null&&(!Number.isFinite(due)||due<0)) errs.push('ربح التسوية لا يكون سالبًا'); dec('ربح التسوية',due); cap('ربح التسوية',due);
+    const _calc=String(rec.method||'');
+    if(_calc&&!['annual_rate','time_weighted','final_balance','manual'].includes(_calc))
+      errs.push('طريقة احتساب تسوية الممول غير معروفة: '+_calc); }
   if(kind==='product'){ const price=num(rec.price),stock=num(rec.stock),minS=num(rec.minStock);
     if(price!==null&&Number.isFinite(price)&&b1Over2Dec(price)) errs.push('سعر الصنف بأكثر من خانتين عشريتين');
     if(stock!==null&&Number.isFinite(stock)&&b1Over2Dec(stock)) errs.push('مخزون الصنف بأكثر من خانتين عشريتين');
@@ -14599,7 +14678,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.3';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -14846,7 +14925,7 @@ async function exportImportConflicts(records){
   if(!records.length) return;
   // Imported labels and identifiers are data; keep formula-like text inert when opened in Excel.
   const safeText=v=>{const t=String(v);return /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(t)?"'"+t:t;};
-  const money=v=>v===null?'—':n2(v).toFixed(2);
+  const money=v=>v===null?'—':acctCsvMoney(v);
   const rows=records.map(r=>[safeText(r.id),money(r.net),money(r.sum),safeText(r.client),safeText(r.date)]);
   const headers=['المعرّف','صافي الفاتورة','مجموع البنود','العميل','التاريخ'];
   const content='\uFEFF'+[headers,...rows].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')+'\r\n';
@@ -15277,7 +15356,7 @@ async function importText(fileText, sourceLabel){
     const problems=[];
     for(const [st,arr] of plan){ let got=(await idbAll(st)).slice().sort((a,b)=>String(a.id)<String(b.id)?-1:1);
       let want=arr.slice().sort((a,b)=>String(a.id)<String(b.id)?-1:1);
-      if(st==='license'){ const strip=r=>{ const c=Object.assign({},r); delete c.lastSeen; delete c.verifiedAt;
+      if(st==='license'){ const strip=r=>{ const c=Object.assign({},r); delete c.lastSeen; delete c.verifiedAt; delete c.maxSeen;
         if(c.hw) c.hw=Object.assign({},c.hw,{at:0}); return c; };
         got=got.map(strip); want=want.map(strip); } // NEW184-A1: licence row is sanitized for this device; volatile stamps differ by design
       const diffs=b1Diff(want,got,st);
@@ -15541,7 +15620,7 @@ async function abFillList(){
     const dir=(ab.dir||'').trim() || await abDefaultDir();
     if(!dir){ box.innerHTML='<div>لا يوجد مجلد نسخ معروف بعد.</div>'; return; }
     const names=(await invoke('backup_list',{dir}))||[];
-    if(!names.length){ box.innerHTML='<div>لا توجد نسخ تلقائية في: '+abEsc(dir)+'</div>'; return; }
+    if(!names.length){ box.innerHTML='<div>لا توجد نسخ تلقائية بعد</div>'; return; }
     const rows=names.slice().reverse().map(function(n){
       return '<div><span dir="ltr">'+abEsc(n)+'</span> <button class="btn bb" data-abfile="'+abEsc(n)+'">↩️ استعادة</button></div>';
     });
@@ -15549,7 +15628,10 @@ async function abFillList(){
     Array.prototype.forEach.call(box.querySelectorAll('button[data-abfile]'), function(b){
       b.addEventListener('click', function(){ abRestore(b.getAttribute('data-abfile')); });
     });
-  }catch(e){ box.innerHTML='<div class="ab-bad">⚠️ تعذّر عرض النسخ: '+abEsc(e&&e.message||e)+'</div>'; }
+  }catch(e){ const _m=String((e&&e.message)||e||'');
+    box.innerHTML=/ENOENT|os error [23]\b|cannot find|no such file|not found/i.test(_m)
+      ?'<div>لا توجد نسخ تلقائية بعد</div>'
+      :'<div class="ab-bad">⚠️ تعذّر عرض النسخ التلقائية</div>'; }
   finally{ _abListing=false; }
 }
 async function abRestore(filename){
@@ -16074,24 +16156,32 @@ function(event){this.select()},
 function(event){this.closest('.pur-row').remove()},
 function(event){this.closest('.pret-row').remove()},
 function(event){this.closest('.exp-row').remove()},
-function(event){acctRenameSupplier('+jsStr(sup.id)+')},
-function(event){acctDeleteSupplier('+jsStr(sup.id)+')},
-function(event){acctRenameExpenseItem('+jsStr(x.id)+')},
-function(event){acctDeleteExpenseItem('+jsStr(x.id)+')},
+function(event){},
+function(event){},
+function(event){},
+function(event){},
 function(event){acctLegacyApply()},
 function(event){calcTotals();saveDraft()},
 function(event){delRow(this)},
 function(event){calcRetTotals()},
 function(event){delRetRow(this)},
-function(event){auditDetails('+ix+')},
-function(event){auditOpenInvoice('+jsStr(i.id)+')},
+function(event){},
+function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','xlsxExpensesRep','waOpenNow','waCopyText','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','quickAddInvProd','printInvoiceById','printFilteredInvoices','settleShortcut','stmWhyToggle','printProducts','printDelegates','printAcctSummary','auditDetails','auditOpenInvoice'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','xlsxExpensesRep','waOpenNow','waCopyText','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','quickAddInvProd','printInvoiceById','printFilteredInvoices','settleShortcut','stmWhyToggle','printProducts','printDelegates','printAcctSummary','auditDetails','auditOpenInvoice','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){
+  if(evName==='click'){
+    try{ licRefreshUI(); }catch(e){}
+    if(licLocked()){
+      const t=event.target;
+      const allowed=t&&typeof t.closest==='function'&&t.closest('#licCardSettings,#updateCardSettings,#licModal,#sb-settings,#licChip,#loginScreen');
+      if(!allowed){ try{ event.preventDefault(); event.stopPropagation(); }catch(e){} licEnforce(); return; }
+    }
+  }
   let el=event.target;
   while(el&&el!==document){
     if(el.dataset){
@@ -16142,6 +16232,9 @@ gateWrap('settings',['removeLogo','salawatToggle','saveSettings','abToggle','abP
 gateWrap('update',['updateSkipNow','updateLater','updateAgree']);
 gateWrap('update',['annCheck','updateCheck'],{quiet:true});
 _installDelegation();
+try{ b8Keyboard(); let _b8KbT=null;
+  new MutationObserver(()=>{ clearTimeout(_b8KbT); _b8KbT=setTimeout(()=>{ try{ b8Keyboard(); }catch(e){} },150); })
+    .observe(document.body,{childList:true,subtree:true}); }catch(e){}
 
 //  START
 // ═══════════════════════════════════════════════════════════

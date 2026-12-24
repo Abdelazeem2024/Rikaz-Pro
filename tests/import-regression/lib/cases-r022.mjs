@@ -43,7 +43,7 @@ export function csvExportCases() {
         const cli = cliFile ? fs.readFileSync(cliFile, 'utf8').replace(/\r\n/g,'\n') : '';
         const inv = invFile ? fs.readFileSync(invFile, 'utf8').replace(/\r\n/g,'\n') : '';
         const ret = retFile ? fs.readFileSync(retFile, 'utf8').replace(/\r\n/g,'\n') : '';
-        const hasAdj = /خصم تصدير/.test(adj) && /"-?60"/.test(adj) && /خصم/.test(adj);
+        const hasAdj = /خصم تصدير/.test(adj) && /"-?60\.00"/.test(adj) && /خصم/.test(adj); // M-02: money is two decimals
         const hasClient = /عميل تصدير R-022/.test(cli);
         ctx.check('the adjustments export exists and carries the adjustment with its amount and direction', !!adjFile && hasAdj, JSON.stringify({ file: adjFile, head: adj.slice(0, 160) }));
         ctx.check('the clients export exists and names the client the other files point at', !!cliFile && hasClient, JSON.stringify({ file: cliFile, head: cli.slice(0, 160) }));
@@ -106,12 +106,14 @@ export function csvExportCases() {
         const f = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
         const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
         // every cell that starts with a formula character must have been prefixed with an apostrophe
-        const cells = csv.split('\r\n').slice(1).join('\r\n').split('","').map(c => c.replace(/^"|"$/g, ''));
+        // csv above is already normalised CRLF->LF: split on '\n', not '\r\n',
+        // or the whole file is one cell and neutralised can never be found
+        const cells = csv.split('\n').slice(1).join('\n').split('","').map(c => c.replace(/^"|"$/g, ''));
         const dangerous = cells.filter(c => /^[=+\-@]/.test(c) && !/^-?[0-9]+(\.[0-9]+)?$/.test(c));
         const neutralised = cells.filter(c => /^'[=+\-@]/.test(c));
         ctx.check('the file was written', !!f && csv.length > 0, JSON.stringify({ file: f }));
         ctx.check('no cell still starts with = + - or @', dangerous.length === 0, JSON.stringify({ dangerous, head: csv.slice(0, 200) }));
-        ctx.check('and the dangerous values are still there, as text', neutralised.length >= 2, JSON.stringify({ neutralised }));
+        ctx.check('and the dangerous values are still there, as text (at least the name and one more)', neutralised.length >= 2, JSON.stringify({ neutralised }));
         return { file: f, dangerous, neutralised, head: csv.slice(0, 240) };
       },
     },
@@ -136,7 +138,7 @@ export function csvExportCases() {
         const toasts = [...ctx.app.win.__toasts];
         const f = newestCsv(ctx.be.dialogDir, 'rikaz_invoices_');
         const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
-        const lines = csv.split('\r\n').filter(Boolean);
+        const lines = csv.split('\n').filter(Boolean);
         ctx.check('the export does not throw out at the caller', exportError === '', JSON.stringify({ exportError }));
         ctx.check('the export still wrote a file, and both invoices are in it', !!f && /9943/.test(csv) && /9944/.test(csv), JSON.stringify({ file: f, lines: lines.length, toasts }));
         ctx.check('and it reported the export as done rather than dying silently', toasts.some(t => /تم تصدير/.test(t)), JSON.stringify({ toasts }));

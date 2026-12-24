@@ -85,6 +85,11 @@ function validateFeedUrl(raw) {
     if (!_loop) throw new BuildConfigError('RIKAZ_UPDATE_FEED_URL لازم يكون https — سياسة CSP في التطبيق تمنع غير https، فالفحص سيفشل دائمًا. القيمة: ' + url);
   }
   if (u.hash) throw new BuildConfigError('RIKAZ_UPDATE_FEED_URL فيه #fragment — fetch لا يرسله، فلا تضع قيمًا بعده');
+  if (u.username || u.password) throw new BuildConfigError('رابط القناة فيه بيانات دخول — مرفوض');
+  if (u.search) throw new BuildConfigError('رابط القناة فيه query — مرفوض');
+  const _lh=['127.0.0.1','localhost','::1'].includes(u.hostname.toLowerCase());
+  if (u.port && !_lh) throw new BuildConfigError('رابط القناة بمنفذ غير قياسي — CSP لا يسمح به');
+  if (u.hostname.includes('*')) throw new BuildConfigError('مضيف القناة فيه wildcard — مرفوض');
   return u.href;
 }
 
@@ -119,6 +124,7 @@ function validateUpdateConfig(input, opts) {
   // refuses until everything is filled. Owner rule: announcements in every
   // program — so release requires the announce pair, named when missing.
   const any = !!feedUrl || !!publicKey;
+  if (!any && announceUrl) throw new BuildConfigError('قناة إعلانات وحدها بلا قناة تحديث — مرفوضة');
   if (!any) {
     if (o.required) {
       throw new BuildConfigError(
@@ -152,6 +158,7 @@ function validateUpdateConfig(input, opts) {
       throw new BuildConfigError('بناء الإصدار موقوف: مفتاح الإعلانات المحقون ليس المسجّل في deploy-target.json');
     }
   }
+  if (cleanAnnKey && cleanAnnKey === cleanKey) throw new BuildConfigError('مفتاحا التحديث والإعلانات متطابقان — لازم مفتاحان مختلفان');
   return { feedUrl: cleanUrl, publicKey: cleanKey, announceUrl: cleanAnnUrl, announcePublicKey: cleanAnnKey };
 }
 

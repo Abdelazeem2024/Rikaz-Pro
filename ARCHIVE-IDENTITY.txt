@@ -1,25 +1,27 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.2.0
-Supersedes 1.1.99 — 1.1.99 CANCELLED, do not build or upload it
-Cut: 2026-12-24 — CI fixes: CSP no-delegation probe waits for real boot
-(500 polls, rect visibility, 90s virtual budget; boot rAF fallback
-300ms so headless/virtual-time cannot hang splash); seed-and-read stale
-profit report replaced by expenses report (owner decision: no costs/
-profits in Rikaz), seeded expenses total 12345 verified locally.
-Cumulative package: every file differing from owner-uploaded 1.1.92
-full source, incl. 6 dotfiles, so GitHub state is guaranteed 1.2.0
-regardless of which 1.1.93-1.1.99 changed packages landed.
-Gate: 369/369 LF, 369/369 whole tree CRLF; copy-dist ok CRLF.
-Small/light edition only. PROD-003 + PROD-009; trial 30 days then lock
-except Settings. No costs/profits; expenses independent; custody
-guidance-only; commission to collector in his period.
-Assistant pack mechanism; llama.cpp sidecar NOT bundled yet.
-index.html sha256: 8f0e5f228e143e8a727686f8c69b271ee401fcd72fa83fdeb1f8c7f37f85a412
+version: 1.2.3
+Supersedes 1.2.2 — do not build or upload 1.2.2 or earlier.
+Cut: 2026-12-24 — mutations anchors all repointed/retired with reasons
+(428 defined, 428 anchor-ok, 425 live, 63 retired total), buttons fixed
+(no double-save/print duplicate, supplier/expense edit-delete, custody
+search), license lock redirects to Settings activation, trial reinstall
+anchor outside app data (same code PERM/YEAR, trial continues), negative
+net no discount + warning, T141 no phrase, print all sizes
+thermal58/80 A5 A4 Letter custom, settings fixes, sheet B/F/R adjudicated
+and fixed, isoDate recursion fixed, financier settlement annual_rate not
+quarantined, comma/dot/Arabic numbers.
+Gate: node --test 394/394 LF and CRLF. Cases 424: 361 pass + 18 PDF
+pass with Chrome (15+3) , 0 fail, 45 parked named. Final workday
+simulation 84/84. Mutations blocking in CI, timeout 150, chrome/pdftotext
+resolver, empty channel = prechannel MSI proof only, partial fails,
+installer gate before upload.
+Cumulative: every file differing from owner-uploaded 1.1.92 full source.
+Small/light only. PROD-003 + PROD-009; trial 30 days then lock except
+Settings. No costs/profits; expenses independent; custody guidance-only;
+commission to collector. Assistant pack; llama.cpp NOT bundled yet.
+index.html sha256: 5fc83f8155df5feea7a0da8e83bd6567ca060cafd3d40cf9c6cf3df7747ac8a2
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
-src-tauri/src/main.rs sha256: 0aa46ec8cb71c76cc86dc82286d616d3546c8c187e3baec6a49d166921891045
-src-tauri/tauri.conf.json sha256: 827031abb23afe317ce9d0f7468bdf7088f764e85d067154aeaced23372259e7
-Cargo.lock synced to 1.2.0, gated by version.mjs --check.
-Channel closed until one-time setup (deploy-target + 4 public Variables;
-private keys local only).
-Rust/browser CI, Windows install, printer/WhatsApp/Excel/generator-code
-and real pack download on device still required. Nothing uploaded.
+src-tauri/src/main.rs sha256: c94fa4fd518e6b720c21777d61870ac48e90e89b5439f3007e9376fb868d1dba
+src-tauri/tauri.conf.json sha256: e45cfd224dabe0a6ed6c641427e1257e4c31de2fa2169a3d96e8dc5f76a39cc0
+Cargo.lock synced 1.2.3, version.mjs --check. Channel setup AFTER
+successful build; private keys local only, never GitHub. Nothing uploaded.

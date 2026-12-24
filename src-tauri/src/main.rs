@@ -2435,7 +2435,7 @@ fn update_apply(app: tauri::AppHandle, path: String) -> Result<(), String> {
         "$deadline=(Get-Date).AddSeconds(120);",
         "while((Get-Process -Id ([int]$env:RIKAZ_OLD_PID) -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 300};",
         "Start-Sleep -Milliseconds 500;",
-        "if($env:RIKAZ_INSTALLER -like '*.msi'){$p=Start-Process msiexec.exe -ArgumentList @('/i',$env:RIKAZ_INSTALLER,'/qn','/norestart') -Wait -PassThru}",
+        "if($env:RIKAZ_INSTALLER -like '*.msi'){$p=Start-Process msiexec.exe -ArgumentList @('/i',('"'+$env:RIKAZ_INSTALLER+'"'),'/qn','/norestart') -Wait -PassThru}",
         "else{$p=Start-Process $env:RIKAZ_INSTALLER -ArgumentList @('/S') -Wait -PassThru};",
         "$code=if($p){$p.ExitCode}else{-1};",
         "Add-Content -LiteralPath $env:RIKAZ_UPDATE_LOG -Value ((Get-Date -Format o)+' installer='+$env:RIKAZ_INSTALLER+' exit='+$code);",
@@ -2779,6 +2779,159 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
     }
 }
 
+
+// ═══ Licence anchor outside app data ═══════════════════════════════════════
+// %PROGRAMDATA%\RikazPro\license-anchor.json (fallback: per-user app data).
+// Wiping/uninstalling app data must not reset the 30-day trial or lose the
+// activation code/installId. Only these four fields live here — no business
+// data, no passwords. Merge is monotonic on both sides: trialStart keeps
+// the EARLIER value, maxSeen keeps the LATER value, so no write (and no
+// restored old copy) can move the trial clock in the owner's favour.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct LicAnchor {
+    trial_start: Option<i64>,
+    max_seen: Option<i64>,
+    code: String,
+    install_id: String,
+}
+
+fn lic_anchor_paths(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(pd) = std::env::var("PROGRAMDATA") {
+        if !pd.trim().is_empty() {
+            out.push(std::path::PathBuf::from(pd).join("RikazPro").join("license-anchor.json"));
+        }
+    }
+    // Fallback user data (per-user local app data) when ProgramData is
+    // unavailable/unwritable on this machine.
+    if let Ok(d) = app.path().app_local_data_dir() {
+        let p = d.join("license-anchor.json");
+        if !out.contains(&p) { out.push(p); }
+    }
+    out
+}
+
+fn lic_anchor_sane_ts(v: Option<i64>) -> Option<i64> {
+    // Positive epoch-ms, not beyond year 2100: a planted absurd stamp is dropped.
+    v.filter(|&t| t > 0 && t < 4_102_444_800_000)
+}
+
+fn lic_anchor_merge(base: LicAnchor, next: LicAnchor) -> LicAnchor {
+    let earlier = match (lic_anchor_sane_ts(base.trial_start), lic_anchor_sane_ts(next.trial_start)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    let later = match (lic_anchor_sane_ts(base.max_seen), lic_anchor_sane_ts(next.max_seen)) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    LicAnchor {
+        trial_start: earlier,
+        max_seen: later,
+        code: if next.code.trim().is_empty() { base.code } else { next.code },
+        install_id: if next.install_id.trim().is_empty() { base.install_id } else { next.install_id },
+    }
+}
+
+fn lic_anchor_read_one(path: &std::path::Path) -> Option<LicAnchor> {
+    let md = std::fs::metadata(path).ok()?;
+    if !md.is_file() || md.len() > 65_536 { return None; }
+    let text = std::fs::read_to_string(path).ok()?;
+    let a: LicAnchor = serde_json::from_str(&text).ok()?;
+    Some(LicAnchor {
+        trial_start: lic_anchor_sane_ts(a.trial_start),
+        max_seen: lic_anchor_sane_ts(a.max_seen),
+        code: if a.code.len() <= 8192 { a.code } else { String::new() },
+        install_id: if a.install_id.len() <= 128 { a.install_id } else { String::new() },
+    })
+}
+
+fn lic_anchor_read_merged(app: &tauri::AppHandle) -> Option<LicAnchor> {
+    let mut merged: Option<LicAnchor> = None;
+    for path in lic_anchor_paths(app) {
+        if let Some(a) = lic_anchor_read_one(&path) {
+            merged = Some(match merged {
+                None => a,
+                Some(m) => lic_anchor_merge(m, a),
+            });
+        }
+    }
+    merged.filter(|a| a.trial_start.is_some() || a.max_seen.is_some()
+        || !a.code.trim().is_empty() || !a.install_id.trim().is_empty())
+}
+
+#[tauri::command]
+fn lic_anchor_read(app: tauri::AppHandle) -> Result<Option<LicAnchor>, String> {
+    Ok(lic_anchor_read_merged(&app))
+}
+
+// JS passes camelCase args ({trialStart, maxSeen, code, installId}); Tauri
+// maps them onto these snake_case parameters.
+#[tauri::command]
+fn lic_anchor_write(
+    app: tauri::AppHandle,
+    trial_start: Option<i64>,
+    max_seen: Option<i64>,
+    code: String,
+    install_id: String,
+) -> Result<bool, String> {
+    if code.len() > 8192 || install_id.len() > 128 {
+        return Err("بيانات مرساة الترخيص أكبر من المسموح".to_string());
+    }
+    let incoming = LicAnchor {
+        trial_start: lic_anchor_sane_ts(trial_start),
+        max_seen: lic_anchor_sane_ts(max_seen),
+        code,
+        install_id,
+    };
+    // Monotonic merge with whatever is already anchored on this machine.
+    let merged = match lic_anchor_read_merged(&app) {
+        Some(existing) => lic_anchor_merge(existing, incoming),
+        None => incoming,
+    };
+    let text = serde_json::to_string(&merged)
+        .map_err(|e| format!("تعذّر تجهيز مرساة الترخيص: {}", e))?;
+    let mut last_err = String::from("لا يوجد مسار متاح لمرساة الترخيص");
+    for path in lic_anchor_paths(&app) {
+        let parent = match path.parent() { Some(d) => d.to_path_buf(), None => continue };
+        if let Err(e) = std::fs::create_dir_all(&parent) {
+            last_err = format!("تعذّر إنشاء مجلد مرساة الترخيص: {}", e);
+            continue;
+        }
+        if reject_symlink(&path, "مرساة الترخيص").is_err() {
+            last_err = "مسار مرساة الترخيص رمزي — مرفوض".to_string();
+            continue;
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).unwrap_or(0);
+        let tmp = parent.join(format!(".license-anchor.{}-{}.tmp", std::process::id(), stamp));
+        let written = (|| -> Result<(), String> {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)
+                .map_err(|e| format!("تعذّر كتابة مرساة الترخيص: {}", e))?;
+            f.write_all(text.as_bytes())
+                .map_err(|e| format!("تعذّر كتابة مرساة الترخيص: {}", e))?;
+            f.sync_all().map_err(|e| format!("تعذّر تثبيت مرساة الترخيص: {}", e))?;
+            drop(f);
+            std::fs::rename(&tmp, &path)
+                .map_err(|e| format!("تعذّر حفظ مرساة الترخيص: {}", e))?;
+            sync_dir(&parent);
+            Ok(())
+        })();
+        match written {
+            Ok(()) => {
+                // Read-back: success is what is on disk, not the write call.
+                if lic_anchor_read_one(&path).is_some() { return Ok(true); }
+                last_err = "قراءة عكسية لمرساة الترخيص غير مطابقة".to_string();
+            }
+            Err(e) => { let _ = std::fs::remove_file(&tmp); last_err = e; }
+        }
+    }
+    Err(last_err)
+}
+
 // Async + spawn_blocking: WMI never blocks the UI/startup thread.
 #[tauri::command]
 async fn hw_fingerprint(app: tauri::AppHandle) -> Result<HwFingerprint, String> {
@@ -3085,7 +3238,56 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             handle.manage(UpdateVerified(std::sync::Mutex::new(None)));
 }
 
+// C-03: a panic must leave a named crash log, not a silent disappearance.
+// Release builds use panic="abort", but the hook still runs before the abort.
+// Best-effort only: logging failure never masks the original panic, and the
+// previous (default) hook still prints. Bounded: the log restarts past 1 MiB.
+fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let dir = dirs::data_local_dir()
+            .map(|d| d.join("com.rosetta.erp"))
+            .unwrap_or_else(std::env::temp_dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let log = dir.join("crash.log");
+        if std::fs::metadata(&log).map(|m| m.len() > 1024 * 1024).unwrap_or(false) {
+            let _ = std::fs::remove_file(&log);
+        }
+        let payload: &str = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            s
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.as_str()
+        } else {
+            "unknown panic payload"
+        };
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let thread = std::thread::current();
+        let when = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let entry = format!(
+            "[{}] panic in thread '{}' at {}: {}\n{}\n",
+            when,
+            thread.name().unwrap_or("<unnamed>"),
+            location,
+            payload,
+            std::backtrace::Backtrace::force_capture()
+        );
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+            let _ = f.write_all(entry.as_bytes());
+            let _ = f.sync_all();
+        }
+        previous(info);
+    }));
+}
+
 fn main() {
+    install_panic_hook();
     // E20: عملية واحدة فقط. لو البرنامج مفتوح أصلًا، العملية الجديدة تخرج والنافذة الموجودة
     // تيجي للمقدمة — فمافيش عمليتين بيفتحوا نفس ملف SQLite في نفس الوقت.
     let app = tauri::Builder::default()
@@ -3131,7 +3333,7 @@ fn main() {
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
-            hw_fingerprint, clipboard_write_text, startup_status, revocation_apply, open_whatsapp,
+            hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, revocation_apply, open_whatsapp,
             assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
         ])
         .build(tauri::generate_context!())

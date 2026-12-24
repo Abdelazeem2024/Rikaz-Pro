@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { resolveChrome, resolvePdftotext } from '../../chrome-bin.mjs';
 
 // Use the exact print iframe produced by the app. The base only resolves its bundled fonts.
 export function readPrinted(ctx, name, html) {
@@ -9,14 +10,14 @@ export function readPrinted(ctx, name, html) {
   const input = path.join(ctx.dir, name+'.html'), pdf = path.join(ctx.dir, name+'.pdf');
   const base = pathToFileURL(ctx.appDir + path.sep).href;
   fs.writeFileSync(input, html.replace('<head>', '<head><base href="'+base+'">'));
-  execFileSync(process.env.CHROME_BIN || 'google-chrome', [
+  execFileSync(resolveChrome(), [
     '--headless=new', '--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-pdf-header-footer',
     '--user-data-dir='+path.join(ctx.dir,'chrome'), '--print-to-pdf='+pdf, pathToFileURL(input).href,
   ], {timeout:20000, stdio:'pipe'});
-  const out = execFileSync('pdftotext', ['-layout', pdf, '-'], {encoding:'utf8', timeout:5000});
+  const out = execFileSync(resolvePdftotext(), ['-layout', pdf, '-'], {encoding:'utf8', timeout:5000});
   if(!out.trim()) throw Error('Empty text from printed PDF: '+name);
   const text = out.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
-  const coords=execFileSync('pdftotext',['-bbox-layout',pdf,'-'],{encoding:'utf8',timeout:5000});
+  const coords=execFileSync(resolvePdftotext(),['-bbox-layout',pdf,'-'],{encoding:'utf8',timeout:5000});
   return {text,coords};
 }
 

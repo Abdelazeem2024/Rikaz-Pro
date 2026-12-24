@@ -26,6 +26,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { BRIDGE_STUB } from '../browser-bridge-stub.mjs';
+import { resolveChrome } from '../chrome-bin.mjs';
 
 const args = {};
 {
@@ -44,7 +45,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const DIST = path.resolve(String(args.dist || path.join(ROOT, 'dist')));
 const CONF = path.join(ROOT, 'src-tauri', 'tauri.conf.json');
-const CHROME = String(args.chrome || process.env.CHROME || 'google-chrome');
+// --chrome > CHROME_BIN > CHROME > known paths > PATH; missing = named failure
+// in seconds (tests/chrome-bin.mjs), not a spawn ENOENT minutes in.
+let CHROME;
+try { CHROME = resolveChrome(args.chrome); } catch (e) { console.error('FAIL ' + e.message); process.exit(2); }
 
 function fail(msg) {
   console.error('FAIL ' + msg);
@@ -84,6 +88,9 @@ const PROBE = `
   const out = { errors: [] };
   window.addEventListener('error', (e) => out.errors.push(String(e.message).slice(0, 120)));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const stage = (n) => { try { fetch('/__stage', { method: 'POST', body: n, keepalive: true }).catch(() => {}); } catch (e) {} };
+  stage('probe-started');
+  try { if (typeof C !== 'undefined' && C.settings) C.settings.autoUpdate = false; } catch (e) {}
 
   // 1. eval, the control: if this browser is not applying the policy, every other result is worthless.
   try { new Function('return 1')(); out.evalRan = true; } catch (e) { out.evalRan = false; out.evalError = e.name; }
@@ -102,7 +109,7 @@ const PROBE = `
   // The shell boots behind a splash and a login gate, so the press waits for a button that is actually on
   // screen rather than pressing whatever happens to be in the document first.
   let target = null;
-  for (let i = 0; i < 500 && !target; i++) {
+  for (let i = 0; i < 300 && !target; i++) {
     const splash=document.getElementById('splash'); const booted=!splash || splash.style.display==='none'; target = booted ? [...document.querySelectorAll('[data-act-click],[data-fn-click]')].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden') : null;
     if (!target) await wait(100);
   }
@@ -143,6 +150,7 @@ const PROBE = `
   pre.id = 'csp-out';
   pre.textContent = JSON.stringify(out);
   document.body.appendChild(pre);
+  try { await fetch('/__report', { method: 'POST', body: JSON.stringify(out), keepalive: true }); } catch (e) {}
 })();
 `;
 
@@ -164,7 +172,16 @@ if (!/new Function\s*\(/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'ut
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
+let lastStage = 'no-stage';
+let reportResolve;
+const reportPromise = new Promise((r) => { reportResolve = r; });
 const server = http.createServer((req, res) => {
+  if (req.url === '/__stage' || req.url === '/__report') {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => { res.end('ok'); if (req.url === '/__stage') lastStage = body.slice(0, 60); else { try { reportResolve(JSON.parse(body)); } catch (e) { reportResolve(null); } } });
+    return;
+  }
   const rel = decodeURIComponent(String(req.url || '/').split('?')[0]).replace(/^\/+/, '') || 'index.html';
   // The two injected scripts are served before the file check, or they would 404 and the parser would wait
   // on them for nothing.
@@ -215,36 +232,33 @@ const chrome = spawn(
   [
     '--headless=new',
     '--no-sandbox',
+    '--no-proxy-server', // loopback only: a proxy env must never reroute 127.0.0.1
     '--disable-gpu',
     '--disable-dev-shm-usage',
     '--autoplay-policy=no-user-gesture-required',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
     '--user-data-dir=' + profile,
-    '--virtual-time-budget=90000',
-    '--dump-dom',
     url,
   ],
-  { stdio: ['ignore', 'pipe', 'pipe'] }
+  { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' } }
 );
 let stdout = '';
 let stderr = '';
 chrome.stdout.on('data', (d) => { stdout += d; });
 chrome.stderr.on('data', (d) => { stderr += d; });
-const timer = setTimeout(() => { try { chrome.kill('SIGKILL'); } catch (e) {} }, 60000);
-await new Promise((resolve) => chrome.on('close', resolve));
-clearTimeout(timer);
+const r = await Promise.race([
+  reportPromise,
+  new Promise((resolve) => setTimeout(() => resolve(null), 60000)),
+  new Promise((resolve) => chrome.on('close', () => resolve(null))),
+]);
+try { chrome.kill('SIGKILL'); } catch (e) {}
 server.close();
-
-const dom = String(stdout || '');
-const m = dom.match(/<pre id="csp-out">([\s\S]*?)<\/pre>/);
-if (!m) {
-  console.error('dom length: ' + dom.length + ' | has csp-out: ' + dom.includes('csp-out') + ' | has app.js: ' + dom.includes('app.js') + ' | has __probe.js: ' + dom.includes('__probe.js') + ' | has __stub.js: ' + dom.includes('__stub.js'));
-  console.error('tail: ' + dom.slice(-600));
-  console.error('the probe never reported. Browser stderr follows:');
+if (!r) {
+  console.error('the probe never reported (last stage: ' + lastStage + '). Browser stderr follows:');
   console.error(String(stderr || '').slice(0, 2000));
   process.exit(1);
 }
-const raw = m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
-const r = JSON.parse(raw);
 
 console.log(JSON.stringify(r, null, 2));
 console.log('');

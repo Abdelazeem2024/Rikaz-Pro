@@ -749,6 +749,20 @@ export function returnDateCases() {
           window.confirm=()=>true;
           await deleteInvoice(inv1.id);
           out.goneAfter=(await idbAll('invoices')).filter(i=>i.id===inv1.id).length;
+          // MR53: a NORMAL client's invoice delete must ask first — declining keeps
+          // it, accepting deletes it, and the question names client and amount
+          await idbPut('clients',{id:9915,name:'عميل BK1 عادي',phone:'',address:'',delegateId:null,route:'',notes:'',settlementMonths:[],createdAt:1});
+          await idbPut('invoices',{id:'bk1-inv-normal',num:99215,refNum:'BK1',date:'2026-12-11',clientId:9915,delegateId:null,route:'',
+            net:300,paid:0,remain:300,createdAt:3,
+            items:[{prodId:9961,prodName:'صنف BK1',itemType:'مغذي',qty:3,price:100,total:300}]});
+          C.clients=await idbAll('clients');
+          const asked=[]; window.confirm=m=>{ asked.push(String(m)); return false; };
+          await deleteInvoice('bk1-inv-normal');
+          out.normalKeptAfterDecline=(await idbAll('invoices')).filter(i=>i.id==='bk1-inv-normal').length;
+          window.confirm=m=>{ asked.push(String(m)); return true; };
+          await deleteInvoice('bk1-inv-normal');
+          out.normalGoneAfterAccept=(await idbAll('invoices')).filter(i=>i.id==='bk1-inv-normal').length;
+          out.normalAsked=asked.join(' ').replace(/\s+/g,' ');
           window.confirm=rc;
           return out;`);
         const flat=t=>String(t).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g,'.').replace(/[٬,]/g,'');
@@ -767,6 +781,11 @@ export function returnDateCases() {
           /عميل مجمّد/.test(r.delToast) && /لا تُحذف فاتورته/.test(r.delToast) && r.stillThere === 1,
           JSON.stringify({ toast: r.delToast, still: r.stillThere }));
         ctx.check('and it stays even after confirming', r.goneAfter === 1, String(r.goneAfter));
+        ctx.check('MR53: deleting a normal client invoice asks first, naming the client and the amount',
+          /عميل BK1 عادي/.test(flat(r.normalAsked)) && /300/.test(flat(r.normalAsked)), JSON.stringify({ asked: r.normalAsked }));
+        ctx.check('declining that confirmation keeps the invoice, accepting deletes it',
+          r.normalKeptAfterDecline === 1 && r.normalGoneAfterAccept === 0,
+          JSON.stringify({ kept: r.normalKeptAfterDecline, gone: r.normalGoneAfterAccept }));
         return r;
       },
     },
@@ -1698,11 +1717,15 @@ export function returnDateCases() {
         // the Arabic with shaping/ligatures, so the label is matched by its stable words «الرصيد» and «جنيه»
         // and the figure is read from that line; the digits are normalised and the Arabic decimal mark handled.
         const closingOf = text => {
-          const lines = toLatin(text).replace(/\u066b/g, '.').replace(/\u066c/g, ',').split('\n')
-            .filter(l => l.includes('الرصيد') && l.includes('جنيه'));
+          const all = toLatin(text).replace(/\u066b/g, '.').replace(/\u066c/g, ',').split('\n');
+          // prefer the cumulative/closing line («التراكمي»/«الختامي») over any other
+          // «الرصيد … جنيه» line, and take its LAST figure: the line also carries
+          // period dates/opening figures before the closing balance it names
+          const preferred = all.filter(l => (l.includes('التراكمي') || l.includes('الختامي')) && l.includes('جنيه'));
+          const lines = preferred.length ? preferred : all.filter(l => l.includes('الرصيد') && l.includes('جنيه'));
           for (const line of lines) {
-            const m = line.match(/([0-9][0-9.,]*)/);
-            if (m) return Number(String(m[1]).replace(/,/g, ''));
+            const figs = [...line.matchAll(/-?[0-9][0-9.,]*/g)].map(m => Number(String(m[0]).replace(/,/g, '')));
+            if (figs.length) return figs[figs.length - 1];
           }
           return null;
         };
@@ -1806,6 +1829,10 @@ export function returnDateCases() {
           out.badNamed=mine.length===1;
           out.badCount=mine.length;
           out.badShowsRecord=mine.length===1 && mine[0].date==='31/01/2026' && mine[0].store==='invoices';
+          out.byDate=(await idbInvByDate('2026-01-01','2026-01-31'))
+            .map(x=>String(x.id)).filter(id=>id.startsWith('st19-')).sort();
+          out.byDateFeb=(await idbInvByDate('2026-02-01','2026-02-28'))
+            .map(x=>String(x.id)).filter(id=>id.startsWith('st19-'));
           return out;`);
         ctx.check('a legacy DD-MM-YYYY date reads as the ISO date it means, and an unreadable one reads as nothing',
           r.isoLegacy === '2026-01-31' && r.isoBad === null, JSON.stringify({ legacy: r.isoLegacy, bad: r.isoBad }));
@@ -1816,6 +1843,9 @@ export function returnDateCases() {
         ctx.check('the unreadable-date reader names the one bad record instead of letting it enter silently',
           r.badNamed === true && r.badCount === 1 && r.badShowsRecord === true,
           JSON.stringify({ named: r.badNamed, count: r.badCount, shown: r.badShowsRecord }));
+        ctx.check('idbInvByDate reads the legacy invoice inside January and excludes the unreadable one',
+          JSON.stringify(r.byDate) === JSON.stringify(['st19-1', 'st19-2']) && (r.byDateFeb || []).length === 0,
+          JSON.stringify({ byDate: r.byDate, byDateFeb: r.byDateFeb }));
         return r;
       },
     },

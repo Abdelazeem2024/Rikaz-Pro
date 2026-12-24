@@ -3,6 +3,7 @@
 //   node tests/updater/e2e-runtime.mjs <dist-dir> <manifest.json> <installer>
 // يطبع JSON بسطر واحد ويخرج بالكود 1 لو النتيجة غير المتوقّعة.
 import fs from 'node:fs';
+import path from 'node:path';
 
 const [distDir, manifestPath, installerPath] = process.argv.slice(2);
 if (!distDir || !manifestPath || !installerPath) {
@@ -44,13 +45,28 @@ const fetchImpl = async (url) => {
   return { ok: false, status: 404, text: async () => '', body: null };
 };
 
-const u = createUpdater({ fetchImpl });
+// The running version is the dist's own APP_VERSION, never the tree's: the
+// Windows job bumps the tree to the newer version before this step, so the
+// harness default (tree index.html) equalled the manifest and tick said
+// 'current' (CI 1.2.0). Read it from the artifact under test.
+let distVersion = null;
+for (const f of ['app.js', 'index.html']) {
+  const fp = path.join(distDir, f);
+  if (!fs.existsSync(fp)) continue;
+  const m = fs.readFileSync(fp, 'utf8').replace(/\r\n/g, '\n').match(/^const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';$/m);
+  if (m) { distVersion = m[1]; break; }
+}
+if (!distVersion) { console.error('e2e-runtime: APP_VERSION not found in dist'); process.exit(2); }
+if (!(distVersion.split('.').map(Number).join('.') !== manifest.version)) { console.error('e2e-runtime: dist version equals manifest'); process.exit(2); }
+const u = createUpdater({ fetchImpl, appVersion: distVersion });
 feedUrl = u.api.UPDATE_CONFIG.feedUrl;
 
 const tick = await u.api.updateTick('e2e');
 const agree = tick.status === 'available' ? await u.api.updateAgree() : { status: 'not-offered' };
 const out = {
   feedUrl,
+  appVersion: distVersion,
+  manifestVersion: manifest.version,
   publicKeyBytes: Buffer.from(u.api.UPDATE_CONFIG.publicKey, 'base64').length,
   tick: tick.status,
   agree: agree.status,

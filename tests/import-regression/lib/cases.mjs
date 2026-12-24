@@ -929,20 +929,36 @@ function staticRustCases() {
           file.integrity=backupIntegrity(file);
           const rc=window.confirm; window.confirm=()=>true;
           const before=(await idbAll('clients')).length;
-          let armed=false;
+          let armed=false, finThrows=0, countThrows=0;
           const _realAtomic=window.idbAtomic;
           window.idbAtomic=(...a)=>{ const p=_realAtomic(...a); p.then(()=>{armed=true;}); return p; };
+          if(typeof window.idbAtomicSingle==='function'){
+            const _realSingle=window.idbAtomicSingle;
+            window.idbAtomicSingle=(...a)=>{ const p=_realSingle(...a); p.then(()=>{armed=true;}); return p; };
+            window.__r061RestoreSingle=()=>{ window.idbAtomicSingle=_realSingle; };
+          }
           const _realCount=window.idbCount;
-          window.idbCount=st=>{ if(armed) throw new Error('R061I simulated read failure after the commit'); return _realCount(st); };
+          window.idbCount=st=>{ if(armed){ countThrows++; throw new Error('R061I simulated read failure after the commit'); } return _realCount(st); };
+          // the post-commit tail really calls finLoadAll: arm it to throw once the
+          // commit has landed, so the failure is inside the import, not beside it
+          const _realFinLoad=window.finLoadAll;
+          window.finLoadAll=async(...a)=>{ if(armed){ finThrows++; throw new Error('R061I finLoadAll failure after the commit'); } return _realFinLoad(...a); };
           const notices=[]; const _realNotify=window.notifyPush;
           window.notifyPush=o=>{ notices.push(String(o&&o.title||'')); return _realNotify? _realNotify(o):undefined; };
           let err='';
           try{ await importText(JSON.stringify(file)); }catch(e){ err=String(e&&e.message||e); }
-          window.idbAtomic=_realAtomic; window.idbCount=_realCount; window.notifyPush=_realNotify; window.confirm=rc;
+          window.idbAtomic=_realAtomic; window.idbCount=_realCount; window.finLoadAll=_realFinLoad;
+          if(window.__r061RestoreSingle) window.__r061RestoreSingle();
+          window.notifyPush=_realNotify; window.confirm=rc;
           const after=(await idbAll('clients')).length;
-          return { before, after, landed:after>before, err, notices:notices.join(' | ').slice(0,240),
+          return { before, after, landed:after>before, err, finThrows, countThrows, notices:notices.join(' | ').slice(0,240),
                    toasts:(window.__toasts||[]).join(' | ').slice(0,300) };`);
         ctx.check('the rows did land before the failure', r.landed === true, JSON.stringify(r));
+        ctx.check('the armed finLoadAll really threw after the commit (the failure was reached)',
+          Number(r.finThrows) >= 1, JSON.stringify(r));
+        ctx.check('and the shop was told the data landed but the tail did not finish',
+          /تم استيراد البيانات لكن لم يكتمل|تم استيراد البيانات \(السجلات في القاعدة\)/.test(String(r.notices) + ' | ' + String(r.toasts)),
+          JSON.stringify(r));
         ctx.check('and the shop was not told that nothing changed',
           !/لم يتغيّر شيء/.test(String(r.notices) + ' | ' + String(r.toasts)), JSON.stringify(r));
         return r;
@@ -987,11 +1003,22 @@ function staticRustCases() {
       run: async ctx => {
         const http = await import('node:http');
         let sent = 0;
+        const conn = { requests: 0, closes: 0, closedAt: 0, sentAtClose: null, finished: 0 };
         const srv = http.createServer((req, res) => {
+          conn.requests++;
+          let stopped = false;
+          const onClose = () => {
+            if (stopped) return; stopped = true;   // record the disconnect and stop pumping
+            conn.closes++; conn.closedAt = Date.now(); conn.sentAtClose = sent;
+          };
+          req.on('close', onClose);
+          res.on('close', onClose);
+          req.socket.on('close', onClose);
+          res.on('finish', () => { conn.finished++; });
           res.writeHead(200, { 'content-type': 'application/octet-stream' });
           const chunk = Buffer.alloc(64 * 1024, 7);
           const pump = () => {
-            if (res.writableEnded) return;
+            if (stopped || res.writableEnded || res.destroyed) return;
             if (sent >= 5 * 1024 * 1024) { res.end(); return; }
             res.write(chunk); sent += chunk.length;
             setTimeout(pump, 5);
@@ -1013,7 +1040,8 @@ function staticRustCases() {
             const cancelled=(typeof updateCancel==='function')?await updateCancel():null;
             const res=await p;
             return { target, cancelled, status:res&&res.status, bytes:UPD.bytes };`);
-          await new Promise(r => setTimeout(r, 250));
+          // wait for the server to record the disconnect, then prove it stopped
+          for (let i = 0; i < 80 && conn.closes === 0; i++) await new Promise(r => setTimeout(r, 25));
           const sentAtCancel = sent;
           await new Promise(r => setTimeout(r, 250));
           const sentLater = sent;
@@ -1022,6 +1050,12 @@ function staticRustCases() {
           ctx.check('and pressing it stops the download and says so',
             a.cancelled && a.cancelled.status === 'cancelled' && sentLater - sentAtCancel < 2 * 1024 * 1024,
             JSON.stringify({ a, sentAtCancel, sentLater }));
+          ctx.check('the server recorded the client disconnect (close), not a finished response',
+            conn.closes >= 1 && conn.closedAt > 0 && conn.finished === 0,
+            JSON.stringify({ conn, sentAtCancel, sentLater }));
+          ctx.check('and the server stopped sending after the recorded close',
+            conn.sentAtClose !== null && sentLater - conn.sentAtClose < 2 * 1024 * 1024 && sentLater === sentAtCancel,
+            JSON.stringify({ conn, sentAtCancel, sentLater }));
           // leg 3: no cancel - the stream is capped at the size the manifest declares
           const b = await ctx.app.run(`
             NOTIFY_LIST.length=0;
@@ -1033,8 +1067,8 @@ function staticRustCases() {
           // NOT an assertion: in this harness the download body is never consumed, so the size cap cannot be
           // reached from here - the run records bytes 0 whatever the cap does. Recorded, not claimed.
           ctx.note && ctx.note('size-cap leg (not measurable in this harness): ' + JSON.stringify(b));
-          return { a, b, sentAtCancel, sentLater };
-        } finally { try { srv.close(); } catch (e) {} }
+          return { a, b, sentAtCancel, sentLater, conn };
+        } finally { try { srv.closeAllConnections && srv.closeAllConnections(); } catch (e) {} try { srv.close(); } catch (e) {} }
       },
     },
     {
@@ -1668,9 +1702,21 @@ function staticRustCases() {
           const row=await idbGet('counters','nextInvNum');
           go('invoice');
           const form=String((document.getElementById('invNum')||{}).value||'');
-          return { thrown, rowValue:row&&row.value, mem:C.settings.nextInvNum, form };`);
+          // delete the counter row itself: the next boot load must still land on
+          // 1001 from the settings copy, never guess a lower/reused number
+          await idbDel('counters','nextInvNum');
+          const rowGone=!(await idbGet('counters','nextInvNum'));
+          C.settings=await idbGetSettings();
+          await counterLoad();
+          go('invoice'); newInvForm();
+          const formAfterDelete=String((document.getElementById('invNum')||{}).value||'');
+          const rowAfterDelete=await idbGet('counters','nextInvNum');
+          return { thrown, rowValue:row&&row.value, mem:C.settings.nextInvNum, form,
+                   rowGone, formAfterDelete, rowAfterDelete:rowAfterDelete&&rowAfterDelete.value };`);
         ctx.check('after clear-all the next invoice takes 1001', r.form.includes('1001'), JSON.stringify(r));
         ctx.check('and the counter row exists again rather than leaving the boot load to guess', Number(r.rowValue) === 1001, JSON.stringify(r));
+        ctx.check('deleting the counter row does not move the next number off 1001',
+          r.rowGone === true && r.formAfterDelete.includes('1001') && Number(r.mem) === 1001, JSON.stringify(r));
         return r;
       },
     },
@@ -1890,8 +1936,7 @@ function staticRustCases() {
       },
     },
     {
-      id: 'R030', group: 'R', parked: true,
-      parkedReason: 'known defect, measured 2026-12-20: clearing both copies of the licence record hands the device a fresh 30-day trial and a new install fingerprint, so the anti-reset path does not hold. Not fixed in this cut.',
+      id: 'R030', group: 'R',   // unparked: the licence anchor outside app data (lic_anchor_read/write) now holds trialStart+installId
       title: 'R-030: clearing the licence record does not hand the device a fresh trial',
       run: async ctx => {
         const r = await ctx.app.run(`
@@ -1900,15 +1945,25 @@ function staticRustCases() {
           localStorage.setItem(LIC_LS_KEY,JSON.stringify({installId:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',trialStart:old,lastSeen:Date.now(),code:''}));
           await licInit();
           const before={ mode:licEvaluate().mode, locked:licEvaluate().locked, installId:LICREC.installId, trialLeft:licEvaluate().trialLeft };
+          // the anchor outside app data is what must survive the wipe below
+          const anchorBefore=await invoke('lic_anchor_read');
           // the two places the record lives, cleared the way a profile reset or a "start over" tool would
           await idbDel('license','main');
           localStorage.removeItem(LIC_LS_KEY);
           await licInit();
           const after={ mode:licEvaluate().mode, locked:licEvaluate().locked, installId:LICREC.installId, trialLeft:licEvaluate().trialLeft };
-          return { before, after, sameId: before.installId===after.installId };`);
+          const anchorAfter=await invoke('lic_anchor_read');
+          return { before, after, sameId: before.installId===after.installId, anchorBefore, anchorAfter, old };`);
         ctx.check('the expired record is read as expired before the wipe', r.before.mode === 'expired' && r.before.locked === true, JSON.stringify(r.before));
         ctx.check('clearing the record does not start a new trial', r.after.mode !== 'trial' && r.after.locked === true, JSON.stringify(r.after));
         ctx.check('the fingerprint is not silently replaced by a fresh random one', r.sameId === true, JSON.stringify({ before: r.before.installId, after: r.after.installId }));
+        ctx.check('the anchor held the old trialStart and installId before the wipe',
+          !!r.anchorBefore && r.anchorBefore.installId === 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' && Number(r.anchorBefore.trialStart) <= Number(r.old),
+          JSON.stringify(r.anchorBefore));
+        ctx.check('and the same anchor is still there after it (monotonic, never reset)',
+          !!r.anchorAfter && r.anchorAfter.installId === r.anchorBefore.installId &&
+            Number(r.anchorAfter.trialStart) === Number(r.anchorBefore.trialStart),
+          JSON.stringify({ before: r.anchorBefore, after: r.anchorAfter }));
         return r;
       },
     },
@@ -2359,16 +2414,31 @@ function staticRustCases() {
           const afterRestart=await ask('correct-horse');
           const stillLocked=!_pwUnlocked;
           const stored={ fails:C.settings.pwFails, until:C.settings.pwLockUntil };
-          // the stored expiry passes
-          C.settings.pwLockUntil=Date.now()-1000; await idbPutSettings(C.settings);
-          C.settings=await idbGetSettings(); pwLock(); pwGateOpen('ask');
-          const afterExpiry=await ask('correct-horse');
-          return { atFive, atTen, correctRefused, lockedOut, afterRestart, stillLocked, stored, afterExpiry, unlockedAtEnd:_pwUnlocked };`);
+          // time passes: advance the clock 16 minutes past the lock instead of
+          // rewriting pwLockUntil — rewriting the stored expiry would also pass
+          // against a gate that never compares it with now
+          const RealDate=window.Date;
+          const ahead=Number(stored.until||Date.now())+16*60000;
+          class FakeDate extends RealDate {
+            constructor(...a){ if(!a.length) super(ahead); else super(...a); }
+            static now(){ return ahead; }
+          }
+          window.Date=FakeDate;
+          let afterExpiry, untilBeforeAsk;
+          try {
+            C.settings=await idbGetSettings(); pwLock(); pwGateOpen('ask');
+            untilBeforeAsk=(await idbGetSettings()).pwLockUntil;
+            afterExpiry=await ask('correct-horse');
+          } finally { window.Date=RealDate; }
+          const untilUntouched=untilBeforeAsk;
+          return { atFive, atTen, correctRefused, lockedOut, afterRestart, stillLocked, stored, afterExpiry, unlockedAtEnd:_pwUnlocked, untilUntouched };`);
         ctx.check('five wrong attempts say attempts are being counted', /محاول/.test(String(r.atFive)), JSON.stringify({ atFive: r.atFive, atTen: r.atTen }));
         ctx.check('ten wrong attempts lock the gate', r.lockedOut === true, JSON.stringify(r));
         ctx.check('the refusal says how long is left, not just "wrong password"', /دقيق|ساعة|متبق|انتظر/.test(String(r.correctRefused)), JSON.stringify({ correctRefused: r.correctRefused }));
         ctx.check('the lock survives a restart, so the counter is stored', r.stillLocked === true && Number(r.stored.fails) >= 10, JSON.stringify({ stored: r.stored, afterRestart: r.afterRestart }));
-        ctx.check('the correct password works once the stored expiry has passed', r.unlockedAtEnd === true, JSON.stringify({ afterExpiry: r.afterExpiry }));
+        ctx.check('the correct password works once the clock is 16 minutes past the stored expiry', r.unlockedAtEnd === true, JSON.stringify({ afterExpiry: r.afterExpiry }));
+        ctx.check('and the stored expiry itself was never rewritten to make it pass',
+          Number(r.untilUntouched) === Number(r.stored.until), JSON.stringify({ stored: r.stored, untilUntouched: r.untilUntouched }));
         return r;
       },
     },
@@ -3187,7 +3257,7 @@ function moneyPathCases() {
             commShown: col('عمولة الفترة'),
             frozenExcludedShown: col('عمولة مجمّد مستبعدة'),
             accruedShown: col('مستحق متراكم'),
-            payableShown: col('متبقٍ مستحق')
+            payableShown: col('متبقٍ مستحق متراكم')
           };`);
         const html = String((res && res.html) || '');
         ctx.check('the commission shown is zero when every debt is frozen',
@@ -3793,7 +3863,11 @@ function counterCases() {
         ctx.check('next adjustment number = highest adjustment + 1', st.settings.nextAdjId === adjMax + 1, `${st.settings.nextAdjId} vs ${adjMax + 1}`);
         const finMax = Math.max(...(low.financiers || []).map(f => f.id), 0);
         ctx.check('next financier id = highest financier + 1', st.settings.nextFinId === finMax + 1, `${st.settings.nextFinId} vs ${finMax + 1}`);
-        return { settings: st.settings, maxima: { invMax, clMax, prMax, dlMax, retMax, adjMax, finMax }, imp };
+        const finCode = await ctx.app.run(`await finLoadAll(); return { code: finNextCode(), nextFinId: C.settings.nextFinId };`);
+        ctx.check('finNextCode hands out the recomputed counter as a fresh FIN code, never a live id',
+          finCode.code === 'FIN-' + String(finMax + 1).padStart(4, '0') && Number(finCode.nextFinId) === finMax + 1,
+          JSON.stringify(finCode));
+        return { settings: st.settings, maxima: { invMax, clMax, prMax, dlMax, retMax, adjMax, finMax }, imp, finCode };
       },
     },
     {

@@ -123,6 +123,10 @@ export class KvBackend {
     // R-030: the hardware fingerprint command. Unset by default, so every case written before
     // it sees the command missing - which is also what a build without the Rust half does.
     this.hw = null;
+    // Licence anchor outside app data (mirror of lic_anchor_* in main.rs): a real
+    // JSON file beside the database, NOT a kv row, so clearing the licence store
+    // and the localStorage mirror cannot reset the trial or the installId.
+    this.licAnchorPaths = opts.licAnchorPaths || [path.join(this.baseDir, 'license-anchor.json')];
     this.calls = [];
   }
 
@@ -339,6 +343,80 @@ export class KvBackend {
     fs.rmSync(p);
     return null;
   }
+
+
+  // ── licence anchor (mirror of lic_anchor_read/write in main.rs) ──────────
+  // LicAnchor {trialStart, maxSeen, code, installId}; merge is monotonic:
+  // trialStart keeps the EARLIER sane stamp, maxSeen the LATER, and a blank
+  // code/installId never erases the anchored one. Read drops absurd stamps
+  // (<=0 or beyond year 2100), over-long code/installId, and files >64KiB.
+  _licAnchorSane(v) {
+    const n = (typeof v === 'number' && Number.isInteger(v)) ? v : null;
+    return (n !== null && n > 0 && n < 4102444800000) ? n : null;
+  }
+  _licAnchorMerge(base, next) {
+    const bt = this._licAnchorSane(base && base.trialStart), nt = this._licAnchorSane(next && next.trialStart);
+    const bm = this._licAnchorSane(base && base.maxSeen), nm = this._licAnchorSane(next && next.maxSeen);
+    return {
+      trialStart: (bt !== null && nt !== null) ? Math.min(bt, nt) : (bt !== null ? bt : nt),
+      maxSeen: (bm !== null && nm !== null) ? Math.max(bm, nm) : (bm !== null ? bm : nm),
+      code: String((next && next.code) || '').trim() ? String(next.code) : String((base && base.code) || ''),
+      installId: String((next && next.installId) || '').trim() ? String(next.installId) : String((base && base.installId) || ''),
+    };
+  }
+  _licAnchorReadOne(file) {
+    try {
+      const md = fs.statSync(file);
+      if (!md.isFile() || md.size > 65536) return null;
+      const a = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!a || typeof a !== 'object') return null;
+      return {
+        trialStart: this._licAnchorSane(a.trialStart),
+        maxSeen: this._licAnchorSane(a.maxSeen),
+        code: (typeof a.code === 'string' && Buffer.byteLength(a.code) <= 8192) ? a.code : '',
+        installId: (typeof a.installId === 'string' && Buffer.byteLength(a.installId) <= 128) ? a.installId : '',
+      };
+    } catch (_) { return null; }
+  }
+  _licAnchorReadMerged() {
+    let merged = null;
+    for (const file of this.licAnchorPaths) {
+      const a = this._licAnchorReadOne(file);
+      if (a) merged = merged ? this._licAnchorMerge(merged, a) : a;
+    }
+    if (!merged) return null;
+    return (merged.trialStart !== null || merged.maxSeen !== null ||
+      merged.code.trim() || merged.installId.trim()) ? merged : null;
+  }
+  cmd_lic_anchor_read() { return this._licAnchorReadMerged(); }
+  cmd_lic_anchor_write({ trialStart = null, maxSeen = null, code = '', installId = '' } = {}) {
+    code = String(code == null ? '' : code); installId = String(installId == null ? '' : installId);
+    if (Buffer.byteLength(code) > 8192 || Buffer.byteLength(installId) > 128) {
+      throw new Error('بيانات مرساة الترخيص أكبر من المسموح');
+    }
+    const incoming = { trialStart: this._licAnchorSane(trialStart), maxSeen: this._licAnchorSane(maxSeen), code, installId };
+    const existing = this._licAnchorReadMerged();
+    const merged = existing ? this._licAnchorMerge(existing, incoming) : incoming;
+    const text = JSON.stringify(merged);
+    let lastErr = 'لا يوجد مسار متاح لمرساة الترخيص';
+    for (const file of this.licAnchorPaths) {
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        try { if (fs.lstatSync(file).isSymbolicLink()) { lastErr = 'مسار مرساة الترخيص رمزي — مرفوض'; continue; } } catch (_) {}
+        const tmp = path.join(path.dirname(file), '.license-anchor.' + process.pid + '-' + Date.now() + '.tmp');
+        const fd = fs.openSync(tmp, 'wx');
+        try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        fs.renameSync(tmp, file);
+        if (this._licAnchorReadOne(file)) return true;   // read-back, like Rust
+        lastErr = 'قراءة عكسية لمرساة الترخيص غير مطابقة';
+      } catch (e) { lastErr = 'تعذّر حفظ مرساة الترخيص: ' + (e && e.message || e); }
+    }
+    throw new Error(lastErr);
+  }
+  // test helpers (not app surface): a fresh-machine case clears the anchor the
+  // way only deleting %PROGRAMDATA%\RikazPro would; the app itself never can.
+  licAnchor() { return this._licAnchorReadMerged(); }
+  clearLicAnchor() { for (const f of this.licAnchorPaths) fs.rmSync(f, { force: true }); }
 
   // ── ⬆️ update commands (mirror of main.rs update_*) ───────────────────
   // Same rules as the Rust: the file lives in <baseDir>/updates, only a
