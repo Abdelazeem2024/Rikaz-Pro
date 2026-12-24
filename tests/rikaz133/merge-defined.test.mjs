@@ -1,26 +1,26 @@
-// Rikaz 1.3.3 — يجب أن يستبعد الدمج الطفرات المتقاعدة من "المعرف".
+// Rikaz 1.3.3 — merge must exclude retired mutations from "defined".
 // CI 1.3.2: shards/cases/installer green, merge said defined 482, rows 425,
-// مفقودة 57 مدخلات RETIRED_123 التي تم حذفها من MUTATIONS في وقت التشغيل.
-استورد الاختبار من 'node:test'؛
+// missing the 57 RETIRED_123 entries spliced out of MUTATIONS at runtime.
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
-استورد المسار من 'node:path'؛
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 
-اختبار('الدمج المحدد يستثني RETIRED_123 و parked: 425 live, complete', () => {
+test('merge defined excludes RETIRED_123 and parked: 425 live, complete', () => {
   const src = read('tests/import-regression/mutate.mjs');
   const a = src.indexOf('const MUTATIONS = [');
   const e = src.indexOf('\n];', a);
-  const order = [...src.slice(a, e).matchAll(/id: '([AZ]+[0-9]+)'/g)].map(m => m[1]);
+  const order = [...src.slice(a, e).matchAll(/id: '([A-Z]+[0-9]+)'/g)].map(m => m[1]);
   const retired = new Set();
   for (const name of ['RETIRED_123', 'RETIRED_MUTATIONS']) {
     const st = src.indexOf(name + ' = ['); if (st < 0) continue;
-    const en = src.indexOf('\n];', st); إذا (en < 0) تابع؛
-    for (const m of src.slice(st, en).matchAll(/id: ['"]([AZ]+[0-9]+)['"]/g)) retired.add(m[1]);
+    const en = src.indexOf('\n];', st); if (en < 0) continue;
+    for (const m of src.slice(st, en).matchAll(/id: ['"]([A-Z]+[0-9]+)['"]/g)) retired.add(m[1]);
   }
   const parked = ['M246', 'M292', 'M327'];
   const live = order.filter(id => !retired.has(id) && !parked.includes(id));
@@ -29,9 +29,9 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '
   const merge = read('tests/import-regression/merge-mutations.mjs');
   assert.match(merge, /retiredIds/);
   assert.match(merge, /definedOrder/);
-  // التكامل: دمج 8 أجزاء اصطناعية تحمل نفس الصفوف الحية تمامًا، مع تنظيف الدمج
+  // integration: synthetic 8 shards carrying exactly the live rows merge clean
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-merge-'));
-  حاول {
+  try {
     for (let i = 0; i < 8; i++) {
       const rows = live.filter((_, ix) => ix % 8 === i).map(id => ({
         id, name: 'n', target: 'T1', guard: 'g', verdict: 'FAIL', ok: true,
@@ -51,5 +51,5 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '
     assert.equal(verdict.killed, 425);
     assert.equal(verdict.complete, true);
     assert.deepEqual(verdict.missing, []);
-  } أخيرًا { fs.rmSync(out, { recursive: true, force: true }); }
+  } finally { fs.rmSync(out, { recursive: true, force: true }); }
 });
