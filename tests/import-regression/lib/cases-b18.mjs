@@ -3181,10 +3181,11 @@ export function printAndMoneyCases() {
                    total:numIn(findLine('الإجمالي المستحق للممول')) };
         `);
         ctx.check('the restore left one settlement in the book', p2.book.length === 1, JSON.stringify({ book: p2.book, imp: impInfo }));
+        const sortedPeriods=[...p1.twoStored].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
         ctx.check('the two pre-restore settlements carried explicit non-overlapping periods',
-          p1.twoStored.length === 2 && p1.twoStored[0].from === '2024-01-01' && p1.twoStored[0].to === '2024-12-31' &&
-            p1.twoStored[1].from === '2025-01-01' && p1.twoStored[1].to === '2025-12-31',
-          JSON.stringify(p1.twoStored));
+          sortedPeriods.length === 2 && sortedPeriods[0].from === '2024-01-01' && sortedPeriods[0].to === '2024-12-31' &&
+            sortedPeriods[1].from === '2025-01-01' && sortedPeriods[1].to === '2025-12-31',
+          JSON.stringify(sortedPeriods));
         ctx.check('the preview prints accrued 13000 (10000 in the book + 3000 now), not the stale 15000+3000',
           p2.accrued === 13000, JSON.stringify({ accrued: p2.accrued, book: p2.book }));
         ctx.check('the printed total due is balance 100000 + unpaid 13000 = 113000', p2.total === 113000, JSON.stringify({ total: p2.total, unpaid: p2.unpaid }));
@@ -4252,7 +4253,7 @@ export function printAndMoneyCases() {
           const head=document.getElementById('rClOut').textContent.slice(0,80);
           const cl=Object.assign({}, C.clients[0], {id:9973, name:'عميل فاتورة مستقبلية', delegateId:null, route:'', blacklisted:false});
           await idbPut('clients', cl); C.clients.push(cl);
-          await idbPut('invoices',{id:'inv-fut',num:9973,refNum:'',date:'2027-03-01',clientId:9973,delegateId:null,route:'',
+          await idbPut('invoices',{id:'inv-fut',num:9973,refNum:'',date:new Date(Date.now()+400*864e5).toISOString().slice(0,10),clientId:9973,delegateId:null,route:'',
             net:500,paid:0,remain:500,createdAt:1,items:[{prodId:0,prodName:'صنف',itemType:'',qty:1,price:500,total:500}]});
           await rebuildClientBAL(9973);
           const after=await bandsNow();
@@ -6338,7 +6339,7 @@ export function printAndMoneyCases() {
         const flatAll=pdf.range.replace(/\s+/g,' ');
         const flat=flatAll.slice(Math.max(0,flatAll.indexOf('جمالي (بدون')));
         const after=(label)=>{ const i=flat.indexOf(label); return i<0?null:nums(flat.slice(i+label.length))[0]; };
-        const totals=[after('افتتاحي +'),after('مبيعات −'),after('تحصيالت (')??after('تحصيلات ('),after('ختامي')];
+        const totals=[after('افتتاحي +'),after('مبيعات −'),after('تحصيالت')??after('تحصيلات'),after('ختامي')];
         ctx.check('the printed totals reconcile to 130 + 100 - 30 = 200',same(totals,[130,100,30,200]),JSON.stringify(totals));
         // owner: no period-end phrase on the all-customers statement — numbers only
         ctx.check('the ranged print carries its cutoff date endpoint',

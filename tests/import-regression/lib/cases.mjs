@@ -621,7 +621,14 @@ function interruptionCases() {
         const before = ctx.be.snapshot();
         ctx.be.close(); // release the file so the child can use it
         const r = spawnSync(process.execPath, ['--no-warnings', path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'crash-child.mjs'), path.join(ctx.dir, 'rosetta.db')], { encoding: 'utf8' });
-        ctx.check('child was killed by SIGKILL mid-transaction', r.signal === 'SIGKILL', `signal=${r.signal} status=${r.status} stderr=${(r.stderr || '').slice(0, 200)}`);
+        // Windows has no SIGKILL: process.kill(pid,'SIGKILL') terminates the
+        // child with status 1 and signal null. Proof of mid-transaction death
+        // there is the child's own marker printed inside the open transaction
+        // plus never reaching the finished line.
+        const out = r.stdout || '';
+        const killed = r.signal === 'SIGKILL' ||
+          (process.platform === 'win32' && r.status !== 0 && out.includes('killing itself inside the open transaction') && !out.includes('finished without being killed'));
+        ctx.check('child was killed by SIGKILL mid-transaction', killed, `signal=${r.signal} status=${r.status} stdout=${out.slice(-200)} stderr=${(r.stderr || '').slice(0, 200)}`);
         const reopened = new KvBackend(path.join(ctx.dir, 'rosetta.db'));
         const after = reopened.snapshot();
         ctx.check('recovered database is identical to the pre-crash state', stable(before) === stable(after), diffSummary(before, after));

@@ -249,7 +249,7 @@ export function settlementCases() {
           await saveFinancier();
           out.window=toast();
           out.windowSaved=FIN.financiers.some(f=>f.name==='ممول نافذة');
-          out.future=await tx('deposit','2027-06-01',1000,'');
+          out.future=await tx('deposit',new Date(Date.now()+400*864e5).toISOString().slice(0,10),1000,'');
           return out;`);
         ctx.check('a withdrawal above the balance is refused and the message names the balance',
           /أكبر من رصيد الممول/.test(r.w1.said) && r.w1.n === 1, JSON.stringify(r.w1));
