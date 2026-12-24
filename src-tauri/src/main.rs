@@ -2435,7 +2435,7 @@ fn update_apply(app: tauri::AppHandle, path: String) -> Result<(), String> {
         "$deadline=(Get-Date).AddSeconds(120);",
         "while((Get-Process -Id ([int]$env:RIKAZ_OLD_PID) -ErrorAction SilentlyContinue) -and (Get-Date) -lt $deadline){Start-Sleep -Milliseconds 300};",
         "Start-Sleep -Milliseconds 500;",
-        "if($env:RIKAZ_INSTALLER -like '*.msi'){$p=Start-Process msiexec.exe -ArgumentList @('/i',('"'+$env:RIKAZ_INSTALLER+'"'),'/qn','/norestart') -Wait -PassThru}",
+        "if($env:RIKAZ_INSTALLER -like '*.msi'){$p=Start-Process msiexec.exe -ArgumentList @('/i',('\"'+$env:RIKAZ_INSTALLER+'\"'),'/qn','/norestart') -Wait -PassThru}",
         "else{$p=Start-Process $env:RIKAZ_INSTALLER -ArgumentList @('/S') -Wait -PassThru};",
         "$code=if($p){$p.ExitCode}else{-1};",
         "Add-Content -LiteralPath $env:RIKAZ_UPDATE_LOG -Value ((Get-Date -Format o)+' installer='+$env:RIKAZ_INSTALLER+' exit='+$code);",

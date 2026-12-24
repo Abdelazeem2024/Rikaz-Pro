@@ -160,7 +160,16 @@ export function resolveBinary(tool, argValue) {
   // 5. PATH by usual names.
   for (const name of spec.pathNames) {
     const hit = onPath(name);
-    if (hit) return hit;
+    if (!hit) continue;
+    // 1.2.7: Git for Windows ships an xpdf pdftotext (C:\\Program Files\\Git\\
+    // ucrt64\\bin) that lacks poppler's -bbox-layout and exits 99 on -v.
+    // Accepting it killed the Windows lane in seconds; skip it so the
+    // workflow installs real poppler via Chocolatey instead.
+    if (tool === 'pdftotext' && /[\\/]Git[\\/]/i.test(hit)) {
+      tried.push('PATH hit ' + hit + ' (Git xpdf pdftotext, not poppler - skipped)');
+      continue;
+    }
+    return hit;
   }
   tried.push('PATH names [' + spec.pathNames.join(', ') + ']');
 
