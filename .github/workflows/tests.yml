@@ -29,11 +29,19 @@ env:
   # the page rather than the environment. The runner is UTC, so the offset is set here: a case that depends
   # on it must see the same offset it was measured on, or it would pass on nothing.
   TZ: Africa/Cairo
+  # Loopback test servers (CSP, download-cap) must never be proxied.
+  NO_PROXY: 127.0.0.1,localhost
+  no_proxy: 127.0.0.1,localhost
+
+concurrency:
+  group: rikaz-tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   money-tree-linux:
     name: Cases and Rust on Linux
     runs-on: ubuntu-24.04
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -41,6 +49,24 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+
+      # Chrome + pdftotext resolved and pinned BEFORE any long step: a missing
+      # binary fails here in seconds, named, instead of surfacing as a spawn
+      # ENOENT inside a case an hour in. CHROME_BIN is what print-pdf.mjs and
+      # (via tests/chrome-bin.mjs) the CSP/download-cap lanes read.
+      - name: Resolve Chrome and pdftotext (fail in seconds, named)
+        run: |
+          CHROME_PATH="$(node tests/chrome-bin.mjs chrome)" || { echo "::error::CHROME_BIN missing - no Chrome/Chromium on this runner; the CSP, download-cap and print lanes cannot run"; exit 1; }
+          echo "CHROME_BIN=$CHROME_PATH" >> "$GITHUB_ENV"
+          echo "CHROME=$CHROME_PATH" >> "$GITHUB_ENV"
+          "$CHROME_PATH" --version
+          if ! command -v pdftotext >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+          PDF_PATH="$(node tests/chrome-bin.mjs pdftotext)" || { echo "::error::pdftotext (poppler) missing after install attempt"; exit 1; }
+          echo "PDFTOTEXT_BIN=$PDF_PATH" >> "$GITHUB_ENV"
+          pdftotext -v 2>&1 | head -1
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -52,7 +78,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config build-essential \
             libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev poppler-utils
 
       # 1.1.90 build preflight: dist must exist before cargo (tauri build.rs
       # reads frontendDist); copy-dist first, in BOTH jobs, or cargo stops.
@@ -83,7 +109,13 @@ jobs:
       # measured rather than reasoned about. The control after it proves the press leg can fail.
       - name: Build dist with a loopback channel
         run: |
-          PUB=$(node tools/update/keygen.mjs --out "$RUNNER_TEMP/csp-key.pem" | grep -E '^[A-Za-z0-9+/]{43}=$')
+          KEYGEN_OUT="$(node tools/update/keygen.mjs --out "$RUNNER_TEMP/csp-key.pem")" || { echo "::error::keygen failed - no signing key for the loopback channel"; exit 1; }
+          PUB="$(printf '%s\n' "$KEYGEN_OUT" | grep -E '^[A-Za-z0-9+/]{43}=$' | head -1 || true)"
+          if [ -z "$PUB" ]; then
+            echo "::error::keygen printed no public key (empty public key) - refusing to build a loopback channel with nothing to verify against. keygen output was:"
+            printf '%s\n' "$KEYGEN_OUT"
+            exit 1
+          fi
           node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key="$PUB"
 
       - name: The page under its shipped policy
@@ -114,11 +146,14 @@ jobs:
         run: node --no-warnings run.mjs
 
       # One mutation per guard: if a guard can be removed and its case stays green, the case is the problem.
-      - name: Mutations
+      # BLOCKING, never softened: a survived mutation is a red job, not a
+      # warning somebody scrolls past.
+      - name: Mutations (blocking)
         working-directory: tests/import-regression
         run: node --no-warnings mutate.mjs
 
       - name: Stamp the run with the tree identity
+        if: always()
         working-directory: tests/import-regression
         run: |
           node --no-warnings rebuild-results.mjs
@@ -132,25 +167,76 @@ jobs:
             if (s.fail||s.error) process.exit(1);
           "
 
+      # The mutation record itself, kept even when the sweep is red or cut:
+      # rows are written per mutation, so a partial record still says which
+      # guards were proven and which were never reached.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: mutation-record-linux
+          overwrite: true
+          path: |
+            tests/import-regression/results/mutations.csv
+            tests/import-regression/results/mutations.json
+            tests/import-regression/results/mutations.meta.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: money-tree-results-linux
+          overwrite: true
           path: |
             tests/import-regression/results/summary.json
             tests/import-regression/results/checks.csv
             tests/import-regression/results/evidence/
+          retention-days: 14
 
   money-tree-windows:
     name: Cases and updater on Windows
-    runs-on: windows-2022
+    runs-on: windows-2025
+    timeout-minutes: 90
     steps:
+      - name: Enable long paths (R-11)
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+
+      # Same contract as Linux: resolve + pin CHROME_BIN/PDFTOTEXT_BIN in
+      # seconds, install poppler if absent, fail named if either is missing.
+      # The print lanes shell out to both; a missing one must not be
+      # discovered inside a case.
+      - name: Resolve Chrome and pdftotext (fail in seconds, named)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $chrome = node tests/chrome-bin.mjs chrome
+          if ($LASTEXITCODE -ne 0 -or -not $chrome) { throw 'CHROME_BIN missing: no Chrome/Chromium on this runner - the print lanes cannot run (resolver output above names what was tried)' }
+          "CHROME_BIN=$chrome" >> $env:GITHUB_ENV
+          "CHROME=$chrome" >> $env:GITHUB_ENV
+          & $chrome --version | Out-Host
+          $pdf = node tests/chrome-bin.mjs pdftotext 2>$null
+          if ($LASTEXITCODE -ne 0 -or -not $pdf) {
+            Write-Host 'pdftotext (poppler) not present - installing via Chocolatey'
+            choco install poppler -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'pdftotext (poppler) missing: choco install poppler failed' }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $pdf = node tests/chrome-bin.mjs pdftotext
+            if ($LASTEXITCODE -ne 0 -or -not $pdf) { throw 'pdftotext (poppler) missing after choco install - the resolver still cannot find it' }
+          }
+          "PDFTOTEXT_BIN=$pdf" >> $env:GITHUB_ENV
+          (Split-Path $pdf) >> $env:GITHUB_PATH
+          & $pdf -v
+          if ($LASTEXITCODE -ne 0) { throw "pdftotext at $pdf does not run (exit $LASTEXITCODE)" }
+          Write-Host "pinned CHROME_BIN=$chrome PDFTOTEXT_BIN=$pdf"
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -177,9 +263,11 @@ jobs:
         run: node --no-warnings run.mjs
 
       - name: Stamp the run with the tree identity
+        if: always()
         working-directory: tests/import-regression
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node --no-warnings rebuild-results.mjs
           node -e "const s=require('./results/summary.json'); const c=require('crypto'), fs=require('fs'); const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex'); console.log('tree rosetta_desktop_176#'+h.slice(0,8)); console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)'); if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); } if (s.fail||s.error) process.exit(1);"
 
@@ -187,10 +275,12 @@ jobs:
         if: always()
         with:
           name: money-tree-results-windows
+          overwrite: true
           path: |
             tests/import-regression/results/summary.json
             tests/import-regression/results/checks.csv
             tests/import-regression/results/evidence/
+          retention-days: 14
 
   # ── Installer and updater acceptance ───────────────────────────────────────────────────────────────
   # The only job that turns R-034's installer half, R-036, R-079 and R-080's Windows half from read to
@@ -204,9 +294,15 @@ jobs:
   # itself is still only ever exercised by hand on Abdelazeem's machine.
   installer-acceptance:
     name: Installer and updater on Windows
-    runs-on: windows-2022
+    runs-on: windows-2025
+    timeout-minutes: 90
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     steps:
+      - name: Enable long paths (R-11)
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -223,6 +319,7 @@ jobs:
         id: appver
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $v = node .github/ci/app-version.mjs
           if ($LASTEXITCODE -ne 0) { throw 'APP_VERSION is not in index.html' }
           "version=$v" >> $env:GITHUB_OUTPUT
@@ -235,10 +332,11 @@ jobs:
         id: key
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $key = Join-Path $env:RUNNER_TEMP 'rikaz-update-key.pem'
           $out = node tools/update/keygen.mjs --out $key
           $pub = ($out | Select-String -Pattern '^[A-Za-z0-9+/]{43}=$' | Select-Object -First 1).Line
-          if (-not $pub) { $out | Out-Host; throw 'keygen did not print a public key' }
+          if (-not $pub) { $out | Out-Host; throw 'keygen printed no public key (empty public key) - refusing to build a channel with nothing to verify against' }
           "public=$pub" >> $env:GITHUB_OUTPUT
           "private=$key" >> $env:GITHUB_OUTPUT
           Write-Host "public key length: $($pub.Length)"
@@ -259,6 +357,7 @@ jobs:
       - name: Build the frontend with a loopback update channel
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key=${{ steps.key.outputs.public }}
           if ($LASTEXITCODE -ne 0) { throw 'copy-dist refused the loopback channel' }
 
@@ -271,6 +370,7 @@ jobs:
         id: msi
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $msi = Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi
           $pv = Get-MsiProperty -MsiPath $msi -Name ProductVersion
@@ -286,6 +386,7 @@ jobs:
       - name: Install the MSI silently and read what landed
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\install.log"
           if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { Get-Content $r.Log -Tail 40 | Out-Host; throw "msiexec failed with $($r.ExitCode)" }
@@ -304,6 +405,7 @@ jobs:
       - name: Seed a shop-sized database before the first launch
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $dir = Join-Path $env:LOCALAPPDATA 'com.rosetta.erp'
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           $db = Join-Path $dir 'rosetta.db'
@@ -321,6 +423,7 @@ jobs:
       - name: Launch the installed binary and keep it up
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $p = Start-Process $env:RIKAZ_INSTALLED_EXE -PassThru
           Start-Sleep -Seconds 15
           if ($p.HasExited) { throw "the installed app exited after $([math]::Round((New-TimeSpan -Start $p.StartTime).TotalSeconds))s with code $($p.ExitCode)" }
@@ -333,6 +436,7 @@ jobs:
       - name: The seeded figures, read before the update
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node tests/real-bytes/seed-and-read.mjs --db "$env:RIKAZ_SEED_DB" --read --expect "$env:RIKAZ_SEED_EXPECT" --label before --dump-out "$env:RUNNER_TEMP\read-before.json"
           if ($LASTEXITCODE -ne 0) { throw 'the installed build did not read the seeded data correctly before the update' }
 
@@ -343,6 +447,7 @@ jobs:
         id: newer
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $v = '${{ steps.appver.outputs.version }}'.Split('.')
           $v[2] = [int]$v[2] + 1
           $next = $v -join '.'
@@ -370,17 +475,20 @@ jobs:
         id: manifest
         shell: pwsh
         run: |
-          node tools/update/make-manifest.mjs --installer '${{ steps.newer.outputs.msi }}' --version '${{ steps.newer.outputs.version }}' --feed-url https://127.0.0.1:8123/manifest.json --out-dir '${{ steps.newer.outputs.stage }}' --key-file '${{ steps.key.outputs.private }}'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Content -Path '${{ steps.newer.outputs.stage }}\deploy-target-empty.json' -Value '{"feedHosts":[],"publicKey":"","announceHosts":[],"announcePublicKey":""}'
+          node tools/update/make-manifest.mjs --installer '${{ steps.newer.outputs.msi }}' --version '${{ steps.newer.outputs.version }}' --feed-url https://127.0.0.1:8123/manifest.json --out-dir '${{ steps.newer.outputs.stage }}' --key-file '${{ steps.key.outputs.private }}' --deploy-target '${{ steps.newer.outputs.stage }}\deploy-target-empty.json'
           if ($LASTEXITCODE -ne 0) { throw 'make-manifest failed' }
           "path=${{ steps.newer.outputs.stage }}\manifest.json" >> $env:GITHUB_OUTPUT
 
       # The product's own update code, from the dist that went into the first MSI, against the signed
-      # manifest: it verifies the signature, offers the version and applies it. The harness simulates the
-      # running app's version as 1.1.70 (tests/updater/harness.mjs), so this is the code path and the
+      # manifest: it verifies the signature, offers the version and applies it. e2e-runtime reads the running
+      # version from the dist artifact itself (the tree is already bumped to the newer version here), so this is the code path and the
       # artifact - not a claim that an installed older build noticed the newer one on its own.
       - name: "Update tick - verify and apply from the signed manifest"
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $out = node tests/updater/e2e-runtime.mjs '${{ steps.msi.outputs.dist }}' '${{ steps.manifest.outputs.path }}' '${{ steps.newer.outputs.msi }}' 2>&1
           $code = $LASTEXITCODE
           $out | Out-Host
@@ -391,6 +499,7 @@ jobs:
       - name: Apply the update over the installed version
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $r = Install-Msi -MsiPath '${{ steps.newer.outputs.msi }}' -LogPath "$env:RUNNER_TEMP\update.log"
           if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { Get-Content $r.Log -Tail 40 | Out-Host; throw "the update install failed with $($r.ExitCode)" }
@@ -408,6 +517,7 @@ jobs:
       - name: Launch the updated build and read the same figures back
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $p = Start-Process $env:RIKAZ_INSTALLED_EXE -PassThru
           Start-Sleep -Seconds 15
           if ($p.HasExited) { throw "the updated app exited within 15s (exit $($p.ExitCode)) - the update did not produce a working install" }
@@ -419,6 +529,7 @@ jobs:
       - name: The same figures before and after
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $b = Get-Content "$env:RUNNER_TEMP\read-before.json" -Raw | ConvertFrom-Json
           $a = Get-Content "$env:RUNNER_TEMP\read-after.json" -Raw | ConvertFrom-Json
           $rows = @(
@@ -439,6 +550,7 @@ jobs:
       - name: An older installer over the newer install is refused
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $before = (@(Get-InstalledEntry))[0].DisplayVersion
           $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\downgrade.log"
@@ -451,6 +563,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           foreach ($e in @(Get-InstalledEntry)) {
             $r = Uninstall-Msi -MsiPath $e.ProductCode
@@ -461,6 +574,8 @@ jobs:
         if: always()
         with:
           name: installer-acceptance-logs
+          overwrite: true
           path: |
             ${{ runner.temp }}/*.log
             ${{ runner.temp }}/stage-newer/manifest.json
+          retention-days: 14

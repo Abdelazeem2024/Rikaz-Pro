@@ -6,16 +6,32 @@ name: Build Rikaz Pro Desktop
 # (tools/update/make-manifest.mjs --key-file ...), then uploads
 # manifest + installer to the public updates repo and prunes to the last two.
 # The private signing key never enters GitHub in any form.
+#
+# Channel states, decided in seconds by the preflight step:
+#   * fully configured + matching deploy-target.json -> release MSI, strict
+#     (copy-dist --release, signing-channel proof before upload);
+#   * completely empty (no Variables, empty deploy-target.json) -> a
+#     *-prechannel.msi with NO channel baked in and a loud warning: usable
+#     to prove the build/installer, never shippable to a customer;
+#   * partial or mismatched -> the build fails in seconds, naming what is
+#     missing or disagreeing. Half a channel is the dangerous state.
+# Tick require_release to make even the empty state fail (strict release).
 on:
   workflow_dispatch:
+    inputs:
+      require_release:
+        description: 'Strict release: fail if the update channel is not fully configured (no prechannel build)'
+        type: boolean
+        default: false
 
 concurrency:
   group: rikaz-build
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 # Public channel configuration only (Variables, not Secrets): feed/announce
-# URLs and PUBLIC keys. A release build fails loudly if they are missing.
+# URLs and PUBLIC keys. Empty = prechannel build; partial/mismatched fails.
 env:
+  TZ: Africa/Cairo
   RIKAZ_UPDATE_FEED_URL: ${{ vars.RIKAZ_UPDATE_FEED_URL }}
   RIKAZ_UPDATE_PUBLIC_KEY: ${{ vars.RIKAZ_UPDATE_PUBLIC_KEY }}
   RIKAZ_ANNOUNCE_URL: ${{ vars.RIKAZ_ANNOUNCE_URL }}
@@ -29,22 +45,77 @@ jobs:
         edition: [light] # owner 2026-12-22: small edition only; large offline edition only when final version settles
     permissions:
       contents: read
-    runs-on: windows-2022
+    runs-on: windows-2025
+    timeout-minutes: 90
     steps:
+      - name: Enable long paths (R-11)
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Channel preflight (fail in seconds, not after tests)
+        id: channel
         shell: pwsh
+        env:
+          REQUIRE_RELEASE: ${{ inputs.require_release }}
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $target = Get-Content tools/update/deploy-target.json -Raw | ConvertFrom-Json
+          $varsSet = @()
+          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
+            if ([Environment]::GetEnvironmentVariable($v)) { $varsSet += $v }
+          }
+          $targetSet = @()
+          if ($target.feedHosts -and @($target.feedHosts).Count -gt 0) { $targetSet += 'feedHosts' }
+          if ($target.publicKey) { $targetSet += 'publicKey' }
+          if ($target.announceHosts -and @($target.announceHosts).Count -gt 0) { $targetSet += 'announceHosts' }
+          if ($target.announcePublicKey) { $targetSet += 'announcePublicKey' }
+          if ($varsSet.Count -eq 0 -and $targetSet.Count -eq 0) {
+            if ($env:REQUIRE_RELEASE -eq 'true') {
+              Write-Error 'قناة التحديث فارغة تمامًا وطُلب إصدار صارم (require_release) — أكمل إعداد القناة أولًا'
+              exit 1
+            }
+            Write-Host '::warning title=Prechannel build::قناة التحديث غير مهيأة بعد — سيُبنى *-prechannel.msi بلا أي قناة تحديث/إعلانات محقونة. هذا المثبّت لإثبات البناء والتثبيت فقط، وليس للتوزيع على العملاء.'
+            "mode=prechannel" >> $env:GITHUB_OUTPUT
+            exit 0
+          }
           $missing = @()
           foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
             if (-not [Environment]::GetEnvironmentVariable($v)) { $missing += $v }
           }
-          $target = Get-Content tools/update/deploy-target.json -Raw | ConvertFrom-Json
           if (-not $target.feedHosts -or -not $target.publicKey -or -not $target.announceHosts -or -not $target.announcePublicKey) { $missing += 'deploy-target.json (fill hosts + public keys)' }
-          if ($missing) { Write-Error ("قناة التحديث غير مهيأة — أكمل الإعداد مرة واحدة أولًا: " + ($missing -join ', ')); exit 1 }
+          # B-06: existence is not registration. Same standard as
+          # tests/channel-state.mjs, enforced here in seconds: exact host
+          # format, canonical 32-byte Ed25519 public keys, keys distinct,
+          # and the GitHub Variables must match the registered channel.
+          $hostRe = '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+          # hashtables, not nested arrays: PowerShell flattens @('x', @('a','b'))
+          foreach ($pair in @(@{Name='feedHosts';Hosts=$target.feedHosts},@{Name='announceHosts';Hosts=$target.announceHosts})) {
+            foreach ($h in @($pair.Hosts)) { if ([string]$h -notmatch $hostRe) { $missing += "$($pair.Name) host format: $h" } }
+          }
+          $keyOk = { param($k) $k = [string]$k
+            if ($k -notmatch '^[A-Za-z0-9+/]{43}=$') { return $false }
+            try { $b = [Convert]::FromBase64String($k) } catch { return $false }
+            return ($b.Length -eq 32 -and [Convert]::ToBase64String($b) -eq $k) }
+          if ($target.publicKey -and -not (& $keyOk $target.publicKey)) { $missing += 'deploy-target.json publicKey (not a canonical 32-byte Ed25519 key)' }
+          if ($target.announcePublicKey -and -not (& $keyOk $target.announcePublicKey)) { $missing += 'deploy-target.json announcePublicKey (not a canonical 32-byte Ed25519 key)' }
+          if ($target.publicKey -and $target.publicKey -eq $target.announcePublicKey) { $missing += 'deploy-target.json: update and announce keys must be distinct' }
+          if ($env:RIKAZ_UPDATE_PUBLIC_KEY -and $target.publicKey -and $env:RIKAZ_UPDATE_PUBLIC_KEY -ne $target.publicKey) { $missing += 'RIKAZ_UPDATE_PUBLIC_KEY does not match deploy-target.json publicKey' }
+          if ($env:RIKAZ_ANNOUNCE_PUBLIC_KEY -and $target.announcePublicKey -and $env:RIKAZ_ANNOUNCE_PUBLIC_KEY -ne $target.announcePublicKey) { $missing += 'RIKAZ_ANNOUNCE_PUBLIC_KEY does not match deploy-target.json announcePublicKey' }
+          foreach ($pair in @(@{Var='RIKAZ_UPDATE_FEED_URL';Hosts=$target.feedHosts},@{Var='RIKAZ_ANNOUNCE_URL';Hosts=$target.announceHosts})) {
+            $u = [Environment]::GetEnvironmentVariable($pair.Var)
+            if ($u -and @($pair.Hosts).Count) {
+              try { $uh = ([Uri]$u).Host.ToLowerInvariant() } catch { $uh = '' }
+              if (@($pair.Hosts) -notcontains $uh) { $missing += "$($pair.Var) host '$uh' is not registered in deploy-target.json" }
+            }
+          }
+          if ($missing) { Write-Error ("قناة التحديث ناقصة أو غير متطابقة — إما إعداد كامل متطابق أو فارغ تمامًا (prechannel): " + ($missing -join ', ')); exit 1 }
+          "mode=release" >> $env:GITHUB_OUTPUT
+          Write-Host 'قناة التحديث مهيأة ومتطابقة — بناء إصدار صارم (release)'
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -53,21 +124,35 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
-      - name: Updater and licence tests
-        run: npm run test:updater
+      # B-05: the build gate is the FULL suite (npm test); test:updater is
+      # scoped to tests/updater/ only and must not silently shrink this gate.
+      - name: Full test suite
+        run: npm test
       - name: Read app version
         id: appver
         shell: pwsh
         run: |
-          $m = Select-String -Path index.html -Pattern "const APP_VERSION = '([0-9]+\.[0-9]+\.[0-9]+)';"
-          if (-not $m) { Write-Error "APP_VERSION غير موجود في index.html"; exit 1 }
-          "version=$($m.Matches[0].Groups[1].Value)" >> $env:GITHUB_OUTPUT
+          $PSNativeCommandUseErrorActionPreference = $true
+          $v = node .github/ci/app-version.mjs
+          if ($LASTEXITCODE -ne 0) { Write-Error "APP_VERSION غير موجود في index.html"; exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
       - name: Stamp version into the installer manifest
         run: node version.mjs
       - name: Version gate (manifest vs code)
         run: node version.mjs --check
-      - name: Prepare web assets (update + announcement channels required)
-        run: node copy-dist.js --release
+      - name: Prepare web assets (release channel, or none for prechannel)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ('${{ steps.channel.outputs.mode }}' -eq 'release') {
+            node copy-dist.js --release
+          } else {
+            Write-Host '::warning title=Prechannel build::copy-dist بلا قناة — UPDATE_CONFIG فارغ، لا فحص تحديث ولا إعلانات في هذه النسخة'
+            node copy-dist.js
+            $stamp = Get-Content dist/.rikaz-build.json -Raw | ConvertFrom-Json
+            if ($stamp.mode -eq 'release' -or $stamp.feedHost) { Write-Error "نسخة prechannel تحمل قناة محقونة (mode=$($stamp.mode) feedHost=$($stamp.feedHost)) — توقف"; exit 1 }
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # NEW184-B3: Cargo.lock ships consistent with Cargo.toml (version.mjs
       # stamps both; --check above gates it). --locked is deliberately NOT
       # used: a stale lock must never stop the owner's build — cargo refreshes
@@ -80,32 +165,83 @@ jobs:
         shell: pwsh
         env:
           RIKAZ_UPDATE_PUBLIC_KEY: ${{ vars.RIKAZ_UPDATE_PUBLIC_KEY }}
-          RIKAZ_REQUIRE_RELEASE: "1"
-        run: npm run tauri build -- --bundles msi --config src-tauri/tauri.${{ matrix.edition }}.conf.json --
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ('${{ steps.channel.outputs.mode }}' -eq 'release') { $env:RIKAZ_REQUIRE_RELEASE = '1' }
+          else { Remove-Item Env:RIKAZ_REQUIRE_RELEASE -ErrorAction SilentlyContinue }
+          npm run tauri build -- --bundles msi --config src-tauri/tauri.${{ matrix.edition }}.conf.json --
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Locate built MSI
         id: msi
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $msi = Get-ChildItem -Path "src-tauri\target\release\bundle\msi" -Filter *.msi -Recurse | Select-Object -First 1
           if (-not $msi) { Write-Error "لم يُنتَج أي ملف .msi"; exit 1 }
-          $safe = "RikazPro-${{ steps.appver.outputs.version }}-x64-${{ matrix.edition }}.msi"
+          $suffix = if ('${{ steps.channel.outputs.mode }}' -eq 'release') { '' } else { '-prechannel' }
+          $safe = "RikazPro-${{ steps.appver.outputs.version }}-x64-${{ matrix.edition }}$suffix.msi"
           Copy-Item $msi.FullName (Join-Path $env:RUNNER_TEMP $safe) -Force
           "path=$(Join-Path $env:RUNNER_TEMP $safe)" >> $env:GITHUB_OUTPUT
           "name=$safe" >> $env:GITHUB_OUTPUT
       # NEW184-B4: signing proof — fail before upload unless the built MSI
       # carries the registered public signing channel + sealed release dist.
-      - name: Verify signing channel in artifact (proof before upload)
+      - name: Verify signing channel in artifact (proof before upload, release only)
+        if: steps.channel.outputs.mode == 'release'
         shell: pwsh
         run: node tools/update/verify-ci-artifact.mjs --msi "${{ steps.msi.outputs.path }}" --version "${{ steps.appver.outputs.version }}"
+      - name: Prechannel warning (no channel baked - not for customers)
+        if: steps.channel.outputs.mode != 'release'
+        shell: pwsh
+        run: |
+          Write-Host '::warning title=Prechannel MSI::هذا المثبّت بلا قناة تحديث/إعلانات (prechannel) — لإثبات البناء والتثبيت فقط. أكمل إعداد القناة مرة واحدة ثم أعد البناء للحصول على نسخة إصدار قابلة للتوزيع.'
+          $stamp = Get-Content dist/.rikaz-build.json -Raw | ConvertFrom-Json
+          if ($stamp.mode -eq 'release' -or $stamp.feedHost) { Write-Error 'قناة محقونة في بناء prechannel — توقف قبل الرفع'; exit 1 }
+      # Installer gate, before anything is uploaded: the exact MSI that would
+      # leave this workflow is silently installed on this runner, must land
+      # as exactly one entry at the stamped version, and must launch and stay
+      # up 15s. A build that installs wrong never becomes an artifact.
+      - name: Installer gate (silent install, one entry, version, launch 15s)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          . .github/ci/msi-lib.ps1
+          $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\install-gate.log"
+          if ($r.ExitCode -ne 0 -and $r.ExitCode -ne 3010) { Get-Content $r.Log -Tail 40 | Out-Host; throw "installer gate: msiexec failed with $($r.ExitCode)" }
+          $entries = @(Get-InstalledEntry)
+          if ($entries.Count -ne 1) { throw "installer gate: $($entries.Count) installed entries named Rikaz Pro, expected exactly one" }
+          if ($entries[0].DisplayVersion -ne '${{ steps.appver.outputs.version }}') { throw "installer gate: DisplayVersion is $($entries[0].DisplayVersion), expected ${{ steps.appver.outputs.version }}" }
+          $exe = Get-InstalledExe
+          if (-not $exe) { throw 'installer gate: the installed executable was not found' }
+          $proc = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($proc.HasExited) { throw "installer gate: the installed app exited within 15s (exit $($proc.ExitCode))" }
+          Write-Host "installer gate PASS: one entry, DisplayVersion $($entries[0].DisplayVersion), running after 15s (pid $($proc.Id))"
+          Stop-Process -Id $proc.Id -Force
+      - name: Installer gate uninstall (always)
+        if: always()
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if (-not (Test-Path .github/ci/msi-lib.ps1)) { Write-Host 'no checkout - nothing to uninstall'; exit 0 }
+          . .github/ci/msi-lib.ps1
+          foreach ($e in @(Get-InstalledEntry)) {
+            $r = Uninstall-Msi -MsiPath $e.ProductCode
+            Write-Host "uninstall $($e.ProductCode): exit $($r.ExitCode)"
+          }
       - name: Upload MSI artifact (owner signs and publishes locally)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ steps.msi.outputs.name }}
+          overwrite: true
           path: ${{ steps.msi.outputs.path }}
           if-no-files-found: error
+          retention-days: 14
       - name: Upload regenerated Cargo.lock (owner commits it once after first successful build)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Cargo.lock-regenerated
+          overwrite: true
           path: src-tauri/Cargo.lock
-          if-no-files-found: error
+          # M-03: a missing regenerated lock must warn, never fail a good MSI build
+          if-no-files-found: warn
+          retention-days: 14

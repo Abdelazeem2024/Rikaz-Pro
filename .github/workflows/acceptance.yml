@@ -26,8 +26,14 @@ env:
 jobs:
   webview-absent:
     name: Install with WebView2 absent and no internet (windows) — R-033
-    runs-on: windows-2022
+    runs-on: windows-2025
+    timeout-minutes: 90
     steps:
+      - name: Enable long paths (R-11)
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -50,6 +56,7 @@ jobs:
         id: msi
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           "path=$(Get-NewestMsi -BundleDir src-tauri/target/release/bundle/msi)" >> $env:GITHUB_OUTPUT
 
@@ -59,6 +66,7 @@ jobs:
         id: webview
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           $before = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
           Write-Host "runtime before: $before"
@@ -81,6 +89,7 @@ jobs:
       - name: Cut the runner off from the internet
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           netsh winhttp set proxy proxy-server="127.0.0.1:9" bypass-list=""
           Write-Host 'WinHTTP now points at a dead port: the WebView2 bootstrapper cannot download anything'
 
@@ -88,6 +97,7 @@ jobs:
         id: install
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $r = Install-Msi -MsiPath '${{ steps.msi.outputs.path }}' -LogPath "$env:RUNNER_TEMP\install-no-webview.log"
           Write-Host "msiexec exit $($r.ExitCode)"
@@ -99,6 +109,7 @@ jobs:
       - name: Verdict
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
           $runtime = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
           $code = [int]'${{ steps.install.outputs.code }}'
@@ -124,13 +135,20 @@ jobs:
         if: always()
         with:
           name: webview-absent
+          overwrite: true
           path: ${{ runner.temp }}/*.log
           retention-days: 14
 
   kill-during-migration:
     name: R-025 kill inside the Roaming→Local copy (windows, .migrating-* temp + rename)
-    runs-on: windows-2022
+    runs-on: windows-2025
+    timeout-minutes: 90
     steps:
+      - name: Enable long paths (R-11)
+        shell: pwsh
+        run: |
+          git config --system core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -146,6 +164,7 @@ jobs:
       - name: Build and install the app
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node version.mjs
           node copy-dist.js
           npx tauri build --bundles msi --
@@ -159,17 +178,19 @@ jobs:
       - name: Seed a large database where the old build left it
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $roaming = Join-Path $env:APPDATA 'com.rosetta.erp'
           New-Item -ItemType Directory -Force -Path $roaming | Out-Null
           $db = Join-Path $roaming 'rosetta.db'
-          Remove-Item $db -Force -ErrorAction SilentlyContinue
-          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table kv_store(store text, id text, data text, primary key(store,id))'); c.execute('insert into kv_store values(?,?,?)',('invoices','big','x'*300000000)); c.commit(); c.close()" $db
-          if ($LASTEXITCODE -ne 0) { throw 'seeding the old database failed' }
-          Write-Host ("seeded: {0:N0} bytes" -f (Get-Item $db).Length)
+          # Extracted to .github/ci/seed-large-db.py: checks free space for
+          # the seed + the migration copy before writing, fails named.
+          python .github/ci/seed-large-db.py $db
+          if ($LASTEXITCODE -ne 0) { throw 'seeding the old database failed (see seed-large-db output above)' }
 
       - name: Kill the app inside the copy
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $exe = Get-InstalledExe
           if (-not $exe) { throw 'INCONCLUSIVE: the installed executable was not found' }
@@ -188,6 +209,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           $exe = Get-InstalledExe
           $local = Join-Path $env:LOCALAPPDATA 'com.rosetta.erp\rosetta.db'
@@ -203,6 +225,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           . .github/ci/msi-lib.ps1
           foreach ($e in @(Get-InstalledEntry)) {
             $r = Uninstall-Msi -MsiPath $e.ProductCode
@@ -213,6 +236,7 @@ jobs:
         if: always()
         with:
           name: kill-during-migration
+          overwrite: true
           path: |
             ${{ runner.temp }}/r025.json
             ${{ runner.temp }}/*.log
