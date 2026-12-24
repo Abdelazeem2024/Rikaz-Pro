@@ -21,6 +21,20 @@ const arrStart = src.indexOf('const MUTATIONS = [');
 const arrEnd = arrStart >= 0 ? src.indexOf('\n];', arrStart) : -1;
 if (arrStart < 0 || arrEnd < 0) { console.error('could not find the MUTATIONS array in mutate.mjs'); process.exit(1); }
 const order = [...src.slice(arrStart, arrEnd).matchAll(/id: '([A-Z]+[0-9]+)'/g)].map(m => m[1]);
+// 1.3.3: the MUTATIONS literal still carries the 57 entries RETIRED_123 splices
+// out at runtime, so reading the literal alone counted 482 defined against 425
+// live rows and the merge demanded rows that must never run. Exclude every
+// retired id by name (RETIRED_123 double-quoted entries; RETIRED_MUTATIONS
+// single-quoted, already outside the array) before demanding completeness.
+const retiredIds = new Set();
+for (const name of ['RETIRED_123', 'RETIRED_MUTATIONS']) {
+  const st = src.indexOf(name + ' = [');
+  if (st < 0) continue;
+  const en = src.indexOf('\n];', st);
+  if (en < 0) continue;
+  for (const m of src.slice(st, en).matchAll(/id: ['\"]([A-Z]+[0-9]+)['\"]/g)) retiredIds.add(m[1]);
+}
+const definedOrder = order.filter(id => !retiredIds.has(id));
 
 const rows = [];
 const metas = [];
@@ -69,7 +83,7 @@ for (const p of parts) {
 // Parked-target mutations are excluded from the live sweep by name in
 // mutate.mjs meta; the merge must not demand rows that were never meant to run.
 const excludedParked = new Set(metas.flatMap(m => m.excluded_parked || []));
-const liveOrder = order.filter(id => !excludedParked.has(id));
+const liveOrder = definedOrder.filter(id => !excludedParked.has(id));
 const by = new Map();
 const dupes = [];
 for (const r of rows) { if (by.has(r.id)) dupes.push(r.id); by.set(r.id, r); }
@@ -90,7 +104,7 @@ for (const r of merged) counts[r.verdict] = (counts[r.verdict] || 0) + 1;
 const meta = {
   merged_from: parts, merged_at: new Date().toISOString(),
   version: versions.length === 1 ? versions[0] : versions.join('+'),
-  mutations_defined: liveOrder.length + npIds.length, rows_mine: liveOrder.length, excluded_parked: [...excludedParked], rows_features: npIds.length, rows_written: merged.length,
+  mutations_defined: liveOrder.length + npIds.length, rows_mine: liveOrder.length, excluded_parked: [...excludedParked], excluded_retired: order.filter(id => retiredIds.has(id)), rows_features: npIds.length, rows_written: merged.length,
   killed: merged.filter(r => r.ok).length, verdicts: counts,
   complete: metas.every(m => m.np_complete !== false) && missing.length === 0 && extra.length === 0 && dupes.length === 0
     && merged.filter(r => r.suite !== 'features').length === liveOrder.length
