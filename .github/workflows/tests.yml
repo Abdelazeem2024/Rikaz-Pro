@@ -229,10 +229,23 @@ jobs:
             $pdf = node tests/chrome-bin.mjs pdftotext
             if ($LASTEXITCODE -ne 0 -or -not $pdf) { throw 'pdftotext (poppler) missing after choco install - the resolver still cannot find it' }
           }
+          # 1.2.7: Git's xpdf pdftotext prints a version but exits 99 and
+          # has no -bbox-layout; only poppler is acceptable. Probe by
+          # output text, not exit code alone.
+          $ver = (& $pdf -v 2>&1 | Out-String)
+          if ($ver -notmatch 'poppler') {
+            Write-Host "pdftotext at $pdf is not poppler ($($ver.Trim())) - installing poppler via Chocolatey"
+            choco install poppler -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'pdftotext (poppler) missing: choco install poppler failed' }
+            $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+            $pdf = node tests/chrome-bin.mjs pdftotext
+            if ($LASTEXITCODE -ne 0 -or -not $pdf) { throw 'pdftotext (poppler) missing after choco install - the resolver still cannot find it' }
+            $ver = (& $pdf -v 2>&1 | Out-String)
+            if ($ver -notmatch 'poppler') { throw "pdftotext at $pdf is still not poppler: $($ver.Trim())" }
+          }
           "PDFTOTEXT_BIN=$pdf" >> $env:GITHUB_ENV
           (Split-Path $pdf) >> $env:GITHUB_PATH
-          & $pdf -v
-          if ($LASTEXITCODE -ne 0) { throw "pdftotext at $pdf does not run (exit $LASTEXITCODE)" }
+          Write-Host $ver.Trim()
           Write-Host "pinned CHROME_BIN=$chrome PDFTOTEXT_BIN=$pdf"
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (stable-branch SHAs are rebased and garbage-collected)
