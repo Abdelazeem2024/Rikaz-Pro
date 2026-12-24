@@ -447,9 +447,11 @@ export function notificationPasswordUpdateCases() {
           NOTIFY_LIST.length=0; notifyRender();
           const before=window.__fetchCalls.length;
           const res=await updateTick('boot');
-          return {status:res.status,feed:UPDATE_CONFIG.feedUrl,key:UPDATE_CONFIG.publicKey,fetches:window.__fetchCalls.length-before,items:NOTIFY_LIST.length};`);
+          const direct=await updateCheck('manual');
+          return {status:res.status,directStatus:direct.status,feed:UPDATE_CONFIG.feedUrl,key:UPDATE_CONFIG.publicKey,fetches:window.__fetchCalls.length-before,items:NOTIFY_LIST.length};`);
         ctx.check('the source is one configuration value, empty in this build', r.feed === '' && r.key === '', JSON.stringify({ feed: r.feed, key: r.key }));
         ctx.check('an empty source means no check at all', r.status === 'unconfigured', r.status);
+        ctx.check('a direct check with an empty source is also unconfigured, fetching nothing', r.directStatus === 'unconfigured', String(r.directStatus));
         ctx.check('no network request is made', r.fetches === 0, String(r.fetches));
         ctx.check('nothing is raised to the user', r.items === 0, String(r.items));
         return r;

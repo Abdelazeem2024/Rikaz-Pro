@@ -36,7 +36,7 @@ export function csvExportCases() {
           await ctx.app.run(`await exportCSV('${t}'); return null;`);
         }
         const adjFile = newestCsv(ctx.be.dialogDir, 'تقرير التسويات ');
-        const cliFile = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
+        const cliFile = newestCsv(ctx.be.dialogDir, 'تقرير العملاء ');
         const invFile = newestCsv(ctx.be.dialogDir, 'تقرير الفواتير ');
         const retFile = newestCsv(ctx.be.dialogDir, 'تقرير المرتجعات ');
         const adj = adjFile ? fs.readFileSync(adjFile, 'utf8').replace(/\r\n/g,'\n') : '';
@@ -103,7 +103,7 @@ export function csvExportCases() {
         ctx.be.dialog = { mode: 'accept', dir: ctx.be.dialogDir };
         ctx.app.win.__toasts.length = 0;
         await ctx.app.run(`await exportCSV('clients'); return null;`);
-        const f = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
+        const f = newestCsv(ctx.be.dialogDir, 'تقرير العملاء ');
         const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
         // every cell that starts with a formula character must have been prefixed with an apostrophe
         // csv above is already normalised CRLF->LF: split on '\n', not '\r\n',

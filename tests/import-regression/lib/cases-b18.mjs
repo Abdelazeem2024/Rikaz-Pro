@@ -1054,6 +1054,8 @@ export function printAndMoneyCases() {
           document.getElementById('stmType').value='detail';
           await showStatement();
           await read('statement:detail', () => (document.getElementById('stmClose')||{}).textContent||'');
+          const stmFoot=[...document.querySelectorAll('#stmContent tfoot td')].map(td=>td.textContent);
+          const stmDetailFoot={dr:stmFoot[1]||'',cr:stmFoot[2]||'',bal:stmFoot[3]||''};
           await read('statement:printed', () => {
             printStm();
             const d=document.getElementById('__print_iframe__').contentDocument;
@@ -1135,7 +1137,11 @@ export function printAndMoneyCases() {
           const creditNote = '';
           let posSum=0, negSum=0;
           C.clients.forEach(c=>{ const rr=clRemain(c.id); if(c.blacklisted) return; if(rr>0) posSum=n2(posSum+rr); else negSum=n2(negSum-rr); });
-          const tiles = { s6, creditNote, posSum, negSum, fmtPos: fmt(posSum), fmtNeg: fmt(negSum) };
+          const balExp=(()=>{ let d=0,c=0; BAL.forEach((b,cid)=>{ if(cid===null||cid===undefined||cid==='') return;
+            const cl=C.clients.find(x=>acctSameId(x.id,cid)); if(cl&&cl.blacklisted) return;
+            const rr=clRemain(cid); if(rr>0) d=n2(d+rr); else c=n2(c-rr); }); return {d,c}; })();
+          const tiles = { s6, creditNote, posSum, negSum, fmtPos: fmt(posSum), fmtNeg: fmt(negSum),
+                          debtFn: totalDebt(), creditFn: totalCredit(), balExp };
 
           // kind B: their own formulas, listed with an owner, never compared to the balance
           pwUnlock();   // the gate is exercised by its own cases; this one reads a shopkeeper's open session
@@ -1179,8 +1185,12 @@ export function printAndMoneyCases() {
                   [...tb.querySelectorAll('tbody tr')].forEach(tr=>{ if(tr.children.length===8) sum=n2(sum+_n2(tr.children[5])); }); }
                 else { const m=txt.match(/= ختامي\s*([^ج]+)جنيه/); foot=_n2({textContent:m?m[1]:''}); header='ختامي';
                   const ct=tables[tables.length-1];
+                  let salesSum=0;
                   [...ct.querySelectorAll('tbody tr')].forEach(tr=>{ const c=[...tr.children];
-                    if(c.length===11 && (id==='rRtOut' || !/\u{1F6AB}/u.test(c[0].textContent))) sum=n2(sum+_n2(c[10])); }); }
+                    if(c.length===11 && (id==='rRtOut' || !/\u{1F6AB}/u.test(c[0].textContent))){ sum=n2(sum+_n2(c[10])); salesSum=n2(salesSum+_n2(c[4])); } });
+                  const sm=txt.match(/\\+ مبيعات\\s*([^−]+)−/);
+                  footChecks.push({id, head:[], dataRows:0, cols:[{col:4,header:'مبيعات',foot:_n2({textContent:sm?sm[1]:''}),sum:salesSum},{col:0,header,foot,sum}]});
+                  continue; }
                 footChecks.push({id, head:[], dataRows:0, cols:[{col:0,header,foot,sum}]});
                 continue;
               }
@@ -1222,7 +1232,7 @@ export function printAndMoneyCases() {
           const adjAfter = (await idbGet('adjustments', adjSaved.id)).balanceAfter;
 
           const invRow = await idbGet('invoices','inv-mb11');
-          return { truth, afterRet, blacklistedBal, noInvoiceBal, retId, retNum: (_lastSavedRet||{}).num, adjId: adjSaved.id, retAlert, csvToast,
+          return { truth, afterRet, blacklistedBal, noInvoiceBal, retId, retNum: (_lastSavedRet||{}).num, adjId: adjSaved.id, retAlert, csvToast, stmDetailFoot,
                    invNet: invRow.net, invPaid: invRow.paid, invRemain: invRow.remain,
                    csvRetToast,
                    retSnap: (await idbGet('returns', retId)).clientBalanceAfter,
@@ -1287,6 +1297,13 @@ export function printAndMoneyCases() {
         ctx.check('and the balance after it (2 x 100 with 50 handed back deducts 150)', parseNum(retPrev.after) === parseNum(r.truth) - 150, `${retPrev.after} vs ${parseNum(r.truth) - 150}`);
         ctx.check('the adjustment form projects an increase upward', parseNum(adjPrev.increase) === parseNum(r.truth) + 100, `${adjPrev.increase} vs ${parseNum(r.truth) + 100}`);
         ctx.check('and a deduct downward (the direction is not ignored)', parseNum(adjPrev.deduct) === parseNum(r.truth) - 100, `${adjPrev.deduct} vs ${parseNum(r.truth) - 100}`);
+        ctx.check('the detailed statement footer debits 1,100 and credits 450, closing 650 (row debits read, not only stmClose)',
+          parseNum(r.stmDetailFoot.dr)===1100 && parseNum(r.stmDetailFoot.cr)===450 && parseNum(r.stmDetailFoot.bal)===650,
+          JSON.stringify(r.stmDetailFoot));
+        ctx.check('totalDebt() equals the independently summed positive balances (orphans in, frozen out)',
+          r.tiles.debtFn === r.tiles.balExp.d && r.tiles.balExp.d > 0, JSON.stringify(r.tiles));
+        ctx.check('totalCredit() equals the independently summed negative balances, positive-signed',
+          r.tiles.creditFn === r.tiles.balExp.c && r.tiles.balExp.c > 0, JSON.stringify(r.tiles));
         ctx.check('the dashboard does not show the debt total (privacy)', !r.tiles.s6.includes(r.tiles.fmtPos), `${r.tiles.fmtPos} in dashboard`);
         ctx.check('the dashboard does not show the credit total (privacy)', !/دائن منفصل|إجمالي الديون|المديونيات/.test(r.tiles.s6), r.tiles.s6.slice(0,200));
         ctx.check('the frozen invoice remain is NOT the live balance (E87)', parseNum(value('frozen:invoice-remain')) !== parseNum(r.truth), `${value('frozen:invoice-remain')} vs ${r.truth}`);
@@ -1305,9 +1322,9 @@ export function printAndMoneyCases() {
         // every footer column of every report, not just the total column. Each table states which of
         // its columns it totals, and the lists are pinned: a column cannot quietly leave a table.
         const EXPECT_COLS = {
-          rClOut:  ['ختامي'],
-          rBalOut: ['ختامي'],
-          rRtOut:  ['ختامي'],
+          rClOut:  ['مبيعات','ختامي'],
+          rBalOut: ['مبيعات','ختامي'],
+          rRtOut:  ['مبيعات','ختامي'],
           rDlOut:  ['افتتاحي منسوب','مبيعات','مرتجعات إجمالية','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تحصيلات','تسويات صافية','ختامي منسوب','عمولة الفترة','متبقٍ مستحق'],
           rRetOut: ['مرتجعات إجمالية'],
         };
@@ -5531,7 +5548,7 @@ export function printAndMoneyCases() {
           return { txt:out.replace(/\\s+/g,' ').trim().slice(0,2500), final:(out.match(/= ختامي\s*([^ج]+)جنيه/)||[])[1]||null,
                    parses:{ grouped:numStrict('1,050'), decimal:numStrict('1,5'), blank:numStrict(''), bad:numStrict('abc'),
                             twoCommas:numStrict('1,050.5,2'), negative:numStrict('-1,050'),
-                            fmtBad:fmt('abc'), fmtBlank:fmt(''), fmtGrouped:fmt('1,050'), fmtDecimal:fmt('1,5') } };
+                            fmtBad:fmt('abc'), fmtBlank:fmt(''), fmtGrouped:fmt('1,050'), fmtDecimal:fmt('1,5'), acctGrouped:acctNumStrict('1,050'), acctNegative:acctNumStrict('-1,050') } };
         `);
         const t = String(r.txt || '');
         ctx.check('«1,050» + «1,5» are read as 1050 + 1.5 and bridge as تسويات ١٬٠٥١٫٥٠', /تسويات صافية ١٬٠٥١٫٥٠/.test(t), JSON.stringify({ txt: t }));
@@ -5541,7 +5558,7 @@ export function printAndMoneyCases() {
         // 100 sold minus the readable credits (1050 + 1.5 + 0): the garbage row is named and adds nothing
         ctx.check('and the unreadable row is kept out of the total: 100 - 1051.50 = -951.50', /٩٥١٫٥٠/.test(String(r.final)), JSON.stringify({ final: r.final }));
         ctx.check('the parse itself: grouped 1050, decimal 1.5, blank 0, garbage null, two commas null, negative -1050',
-          r.parses.grouped === 1050 && r.parses.decimal === 1.5 && r.parses.blank === 0 && r.parses.bad === null && r.parses.twoCommas === null && r.parses.negative === -1050,
+          r.parses.grouped === 1050 && r.parses.decimal === 1.5 && r.parses.blank === 0 && r.parses.bad === null && r.parses.twoCommas === null && r.parses.negative === -1050 && r.parses.acctGrouped === 1050 && r.parses.acctNegative === -1050,
           JSON.stringify(r.parses));
         ctx.check('fmt of garbage is «—», never ٠٫٠٠, and fmt reads comma figures the shop way',
           r.parses.fmtBad === '—' && r.parses.fmtBlank === '٠٫٠٠' && r.parses.fmtGrouped === '١٬٠٥٠٫٠٠' && r.parses.fmtDecimal === '١٫٥٠',

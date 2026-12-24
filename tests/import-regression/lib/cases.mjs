@@ -681,7 +681,8 @@ function staticRustCases() {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
         const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         const readme = fs.readFileSync(process.env.RUST_README || path.join(dir, 'README.md'), 'utf8').replace(/\r\n/g,'\n');
-        ctx.check('the database path comes from the local app folder', /app_local_data_dir[(][)]/.test(main), '');
+        ctx.check('the database path comes from the local app folder', /let app_dir = match handle[.]path[(][)][.]app_local_data_dir[(][)]/.test(main), '');
+        ctx.check('and the database folder is not the roaming folder', !/let app_dir = match handle[.]path[(][)][.]app_data_dir[(][)]/.test(main), '');
         ctx.check('the move only runs when the local database is absent', /if !db_path[.]exists[(][)] \{/.test(main), '');
         ctx.check('the copy is verified against the original', /src_sha != dst_sha/.test(main), '');
         ctx.check('the original is left in place as a fallback', /remove_file[(]src[)]/.test(main) === false && /move_db_to_local/.test(main), '');
