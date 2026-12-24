@@ -30,8 +30,9 @@ env:
   # on it must see the same offset it was measured on, or it would pass on nothing.
   TZ: Africa/Cairo
   # Loopback test servers (CSP, download-cap) must never be proxied.
+  # NOTE: only one spelling — GitHub env keys are case-insensitive, and
+  # NO_PROXY + no_proxy together is a startup failure (workflow never runs).
   NO_PROXY: 127.0.0.1,localhost
-  no_proxy: 127.0.0.1,localhost
 
 concurrency:
   group: rikaz-tests-${{ github.event_name }}-${{ github.ref }}
