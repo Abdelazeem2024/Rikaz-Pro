@@ -13299,17 +13299,21 @@ async function genLastInvRep(){
     const inv=lastInv.get(r.key), age=ageByClient.get(r.key);
     return {r,inv,age,since:inv?acctAgeDays(inv.date,td()):null};
   }).filter(x=>x.inv||x.r.closing);
+  // إجمالي عمود الرصيد فقط: جمع صفوف الجدول المعروضة كما هي، بلا أي أثر محاسبي
+  const balTotal=rows.reduce((sum,x)=>sum+n2(x.r.closing),0);
+  const balLabel=rows.some(x=>x.r.frozen&&n2(x.r.closing)!==0)?'الإجمالي (شامل المجمّد)':'الإجمالي';
   document.getElementById('rLiOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">آخر فاتورة بالخط — «منذ آخر فاتورة» ليس تعريف تأخر؛ التأخر من عمر أقدم حركة مفتوحة FIFO</div>'
     +'<table><thead><tr><th>العميل</th><th>خط السير</th><th>آخر فاتورة</th><th>منذ آخر فاتورة (أيام)</th><th>الرصيد</th><th>حالة التأخر</th></tr></thead><tbody>'
     +rows.map(({r,inv,age,since})=>'<tr><td>'+(r.frozen?'🚫 ':'')+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td>'
       +'<td>'+esc(r.route||'—')+'</td><td>'+(inv?esc(inv.prefix||C.settings.invPrefix||'INV')+'-'+esc(inv.num)+' — '+dTxt(inv.date):'—')+'</td>'
       +'<td>'+(since===null?'—':since)+'</td><td>'+fmt(r.closing)+' ('+remLabel(r.closing)+')</td>'
       +'<td>'+(r.frozen?'مجمّد':(age&&age.overdue?'متأخر — أقدم مفتوح منذ '+age.oldestAge+' يوم':'غير متأخر'))+'</td></tr>').join('')
-    +'</tbody></table>'+_frozenNamed(led,'رصيده المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
+    +'</tbody><tfoot><tr><td colspan="4"><b>'+balLabel+'</b></td><td><b>'+fmt(balTotal)+' ('+remLabel(balTotal)+')</b></td><td></td></tr></tfoot></table>'+_frozenNamed(led,'رصيده المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',periodLabel:'',
     lines:[{label:'عدد العملاء',value:rows.length,unit:'عميل'},
       {label:'مدين',value:led.total.debit},{label:'دائن',value:led.total.credit},
-      {label:'الرصيد الختامي',value:led.total.closing,balance:true}],closing:led.total.closing});
+      {label:'الرصيد الختامي',value:led.total.closing,balance:true},
+      ...(balTotal!==led.total.closing?[{label:'إجمالي عمود الرصيد (شامل المجمّد)',value:balTotal}]:[])],closing:led.total.closing});
 }
 function printLastInvRep(){ if(!_printGuard('rLiOut')) return; openPrintWin(document.getElementById('rLiOut').innerHTML); }
 
@@ -14678,7 +14682,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.2.3';
+const APP_VERSION = '1.2.4';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

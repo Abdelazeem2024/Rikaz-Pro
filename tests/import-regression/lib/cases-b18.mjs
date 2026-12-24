@@ -209,6 +209,8 @@ export function printAndMoneyCases() {
         ctx.check('the old label is gone from the source too', !src.includes('رقم الفاتورة (يدوي)'), 'index.html');
         ctx.check('the seeded client row prints with its 500 balance',
           r.html.includes('عميل آخر فاتورة T9') && /٥٠٠|500/.test(r.html), r.html.slice(0, 400));
+        ctx.check('the balance column carries a foot total (الإجمالي) in print',
+          r.html.includes('<tfoot>') && r.html.includes('الإجمالي'), r.html.slice(-400));
         ctx.check('the customer reference value is not smuggled back as a column value',
           !r.html.includes('REF-T9-ONLY'), 'refNum in last-invoice print');
         return { headers: ths };

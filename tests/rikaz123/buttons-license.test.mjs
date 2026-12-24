@@ -1,4 +1,4 @@
-// Rikaz 1.2.3 — buttons, licence lock/anchor, settings surface, version.
+// Rikaz 1.2.4 — buttons, licence lock/anchor, settings surface, version.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,13 +12,13 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '
 const html = read('index.html');
 const rust = read('src-tauri/src/main.rs');
 
-test('version 1.2.3 is the one constant everywhere', () => {
-  assert.match(html, /const APP_VERSION = '1\.2\.3';/);
+test('version 1.2.4 is the one constant everywhere', () => {
+  assert.match(html, /const APP_VERSION = '1\.2\.4';/);
   assert.equal((html.match(/APP_VERSION = '/g) || []).length, 1);
-  assert.equal(JSON.parse(read('package.json')).version, '1.2.3');
-  assert.equal(JSON.parse(read('package-lock.json')).version, '1.2.3');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.3');
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "1\.2\.3"$/m);
+  assert.equal(JSON.parse(read('package.json')).version, '1.2.4');
+  assert.equal(JSON.parse(read('package-lock.json')).version, '1.2.4');
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.4');
+  assert.match(read('src-tauri/Cargo.toml'), /^version = "1\.2\.4"$/m);
 });
 
 test('every delegated button resolves: data-act indices and data-fn names', () => {
