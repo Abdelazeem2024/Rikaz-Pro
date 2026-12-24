@@ -1,4 +1,4 @@
-// Rikaz 1.2.4 — «آخر فاتورة بالخط»: total at the foot of the الرصيد column.
+// Rikaz 1.2.5 — «آخر فاتورة بالخط»: total at the foot of the الرصيد column.
 // Display only: sum of the displayed rows' closing balances, nothing else moves.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,10 +17,10 @@ const seg = (() => {
   return html.slice(i, j);
 })();
 
-test('version 1.2.4 everywhere', () => {
-  assert.match(html, /const APP_VERSION = '1\.2\.4';/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.2.4');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.4');
+test('version 1.2.5 everywhere', () => {
+  assert.match(html, /const APP_VERSION = '1\.2\.5';/);
+  assert.equal(JSON.parse(read('package.json')).version, '1.2.5');
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.5');
 });
 
 test('balance column total is the sum of the displayed rows only', () => {

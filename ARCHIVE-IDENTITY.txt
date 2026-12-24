@@ -1,26 +1,21 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.2.4
-Supersedes 1.2.3 — do not build or upload 1.2.3 or earlier.
-Cut: 2026-12-24 — report «آخر فاتورة بالخط»: «الإجمالي» at the foot of the
-الرصيد column = sum of the displayed rows' closing balances, display only,
-no accounting effect; labelled «الإجمالي (شامل المجمّد)» when a frozen row
-is in the column, and WhatsApp then carries the same figure beside the
-frozen-excluding closing. CI startup failure fixed: tests.yml env had both
-NO_PROXY and no_proxy (GitHub env keys are case-insensitive = duplicate =
-workflow never starts); one spelling kept, guard test added, actionlint
-clean on all three workflows.
-Gate: node --test 398/398 LF and CRLF. Cases: 360 PASS evidence + T9 and
-R082L PASS rerun with TZ=Africa/Cairo (R082L fails only under local UTC);
-18 PDF cases ERROR locally (no Chrome here, CI resolves CHROME_BIN);
-45 parked named from 1.2.3 unchanged. Mutation anchors verified exactly
-once by dedicated verifier.
+version: 1.2.5
+Supersedes 1.2.4 — do not build or upload 1.2.4 or earlier.
+Cut: 2026-12-24 — CI all 3 jobs failed in 4 seconds at setup: dtolnay/
+rust-toolchain was pinned to a stable-branch SHA (e3de266...); toolchain
+branches are rebased on master, so that commit is garbage-collected and
+the action download fails before any step. Fixed radically: master SHA
+d915a31... + explicit toolchain '1.89.0' in all 6 uses across tests/
+build/acceptance workflows, guard test tests/rikaz125 (also re-checks
+duplicate env keys case-insensitively). YAML valid all workflows.
+Gate: node --test 400/400 LF and CRLF.
 Cumulative: every file differing from owner-uploaded 1.1.92 full source.
 Small/light only. PROD-003 + PROD-009; trial 30 days then lock except
 Settings. No costs/profits; expenses independent; custody guidance-only;
 commission to collector. Assistant pack; llama.cpp NOT bundled yet.
-index.html sha256: aa8ac86a446d1c958e31bf6ae775b36840fe722d59a559510b8d23146f633d08
+index.html sha256: 5e9932995d293c2cf638736cbd25aa8e84d2dc96a14ff04761215189d6f88e73
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
 src-tauri/src/main.rs sha256: c94fa4fd518e6b720c21777d61870ac48e90e89b5439f3007e9376fb868d1dba
-src-tauri/tauri.conf.json sha256: 43897df97b262842b7f4da001ff4d2cb04d4c54a9869a729ea0e36acf8bd2875
-Cargo.lock synced 1.2.4, version.mjs --check. Channel setup AFTER
+src-tauri/tauri.conf.json sha256: e6253f0e31134934df6b13ac7a82cd2e7d55f172c8d119f68bbcec11560b22e7
+Cargo.lock synced 1.2.5, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
