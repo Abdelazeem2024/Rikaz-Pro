@@ -118,3 +118,7 @@ fs.writeFileSync(SUMMARY_OUT + '.part', JSON.stringify(summary, null, 2));
 fs.renameSync(SUMMARY_OUT + '.part', SUMMARY_OUT);
 console.log('\n' + JSON.stringify(summary));
 process.exitCode = fail + err === 0 ? 0 : 1;
+// 1.3.1: exit explicitly. On Windows CI every case finished and the summary
+// was written, yet the step held the job until the 90-minute timeout —
+// lingering app timers/servers from jsdom windows keep the event loop alive.
+process.exit(process.exitCode);

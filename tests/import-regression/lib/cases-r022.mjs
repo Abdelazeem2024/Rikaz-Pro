@@ -35,10 +35,10 @@ export function csvExportCases() {
           ctx.app.win.__toasts.length = 0;
           await ctx.app.run(`await exportCSV('${t}'); return null;`);
         }
-        const adjFile = newestCsv(ctx.be.dialogDir, 'rikaz_adjustments_');
+        const adjFile = newestCsv(ctx.be.dialogDir, 'تقرير التسويات ');
         const cliFile = newestCsv(ctx.be.dialogDir, 'rikaz_clients_');
-        const invFile = newestCsv(ctx.be.dialogDir, 'rikaz_invoices_');
-        const retFile = newestCsv(ctx.be.dialogDir, 'rikaz_returns_');
+        const invFile = newestCsv(ctx.be.dialogDir, 'تقرير الفواتير ');
+        const retFile = newestCsv(ctx.be.dialogDir, 'تقرير المرتجعات ');
         const adj = adjFile ? fs.readFileSync(adjFile, 'utf8').replace(/\r\n/g,'\n') : '';
         const cli = cliFile ? fs.readFileSync(cliFile, 'utf8').replace(/\r\n/g,'\n') : '';
         const inv = invFile ? fs.readFileSync(invFile, 'utf8').replace(/\r\n/g,'\n') : '';
@@ -136,7 +136,7 @@ export function csvExportCases() {
         try { await ctx.app.run(`await exportCSV('invoices'); return null;`); }
         catch (e) { exportError = String(e && e.message || e); }
         const toasts = [...ctx.app.win.__toasts];
-        const f = newestCsv(ctx.be.dialogDir, 'rikaz_invoices_');
+        const f = newestCsv(ctx.be.dialogDir, 'تقرير الفواتير ');
         const csv = f ? fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n') : '';
         const lines = csv.split('\n').filter(Boolean);
         ctx.check('the export does not throw out at the caller', exportError === '', JSON.stringify({ exportError }));

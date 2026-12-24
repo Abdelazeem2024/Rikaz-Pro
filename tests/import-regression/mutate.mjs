@@ -4104,14 +4104,29 @@ import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 
 const ONLY = args.only ? String(args.only).split(',').map(x => x.trim().toUpperCase()) : null;
+// 1.3.1 CI timeout fix: the full sweep in one job exceeded the 150-minute
+// job timeout (cases green, sweep cut). --shard=i/n runs a deterministic
+// interleaved slice (index % n === i) so CI runs n shards in parallel and
+// merge-mutations.mjs proves the union is every live mutation exactly once.
+const SHARD = (() => {
+  if (!args.shard) return null;
+  const mm = String(args.shard).match(/^(\d+)\/(\d+)$/);
+  if (!mm) { console.error('bad --shard, want i/n: ' + args.shard); process.exit(2); }
+  const i = Number(mm[1]), n = Number(mm[2]);
+  if (!(n >= 1 && i >= 0 && i < n)) { console.error('bad --shard range: ' + args.shard); process.exit(2); }
+  return { i, n };
+})();
 // A run of one or two mutations is a probe, not a sweep: it gets its own file name so it can
 // never overwrite the canonical record (on a copy it did, taking 119 rows down to 1).
 const TAG = args.tag ? String(args.tag).replace(/[^a-z0-9_-]/gi, '')
-          : (args.only ? 'only-' + String(args.only).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) : null);
+          : (SHARD ? 'shard-' + SHARD.i
+          : (args.only ? 'only-' + String(args.only).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) : null));
 const _parkedTargets = new Set(CASES.filter(c => c.parkedSkip).map(c => c.id));
 const _liveMutations = MUTATIONS.filter(m => !_parkedTargets.has(m.target));
 if (_liveMutations.length !== MUTATIONS.length) console.log('parked-target mutations excluded by name: ' + MUTATIONS.filter(m => _parkedTargets.has(m.target)).map(m => m.id + '->' + m.target).join(', '));
 let list = ONLY ? _liveMutations.filter(m => ONLY.includes(String(m.id).toUpperCase())) : _liveMutations;
+if (SHARD) list = list.filter((m, ix) => ix % SHARD.n === SHARD.i);
+const EXPECTED_ROWS = list.length;
 // Resumable chunks: a chunk cut by the shell limit costs that chunk, not the run. The part file is written
 // after every row (rule 3), so re-running the same command skips the rows already recorded there.
 if (TAG) {
@@ -4166,8 +4181,9 @@ const JSON_PATH = path.join(OUT, 'mutations' + sfx + '.json');
 const META_PATH = path.join(OUT, 'mutations' + sfx + '.meta.json');
 const meta = {
   started_at: new Date().toISOString(), finished_at: null, tree: TREE, version: treeVersion,
-  mutations_defined: MUTATIONS.length, mutations_in_run: list.length, only: ONLY, tag: TAG,
-  partial: !!ONLY, rows_written: 0, complete: false, killed: 0, verdicts: {},
+  mutations_defined: MUTATIONS.length, mutations_in_run: EXPECTED_ROWS, only: ONLY, tag: TAG,
+  shard: SHARD, excluded_parked: MUTATIONS.filter(m => _parkedTargets.has(m.target)).map(m => m.id),
+  partial: !!ONLY || !!SHARD, rows_written: 0, complete: false, killed: 0, verdicts: {},
   note: 'written row by row; complete:false means this file is a partial record, not a finished sweep',
 };
 const rows = [];
@@ -4267,7 +4283,7 @@ for (const m of list) {
 }
 
 meta.finished_at = new Date().toISOString();
-meta.complete = rows.length === list.length && (!ONLY || ONLY.length === MUTATIONS.length);
+meta.complete = rows.length === EXPECTED_ROWS && (!ONLY || ONLY.length === MUTATIONS.length);
 writeRecord();
 
 // CSV rows, counted as records and not as lines: a mutation name can contain a newline,
@@ -4283,8 +4299,8 @@ function csvRecordCount(txt) {
   return n - 1;   // minus the header
 }
 const csvLines = csvRecordCount(fs.readFileSync(CSV_PATH, 'utf8').replace(/\r\n/g,'\n'));
-if (rows.length !== list.length) {
-  console.error(`❌ the sweep wrote ${rows.length} rows for ${list.length} mutations — the record is PARTIAL`);
+if (rows.length !== EXPECTED_ROWS) {
+  console.error(`❌ the sweep wrote ${rows.length} rows for ${EXPECTED_ROWS} mutations — the record is PARTIAL`);
   process.exitCode = 1;
 } else if (csvLines !== rows.length) {
   console.error(`❌ the CSV holds ${csvLines} rows for ${rows.length} mutations`);
@@ -4293,5 +4309,10 @@ if (rows.length !== list.length) {
 if (missing.length) process.exitCode = 1;
 if (!rows.every(r => r.ok)) process.exitCode = 1;
 const notKills = rows.filter(r => !r.ok);
-console.log(`\n${rows.filter(r => r.ok).length}/${rows.length} killed (defined ${MUTATIONS.length}, this run ${list.length}, in the part ${rows.length}), record ${meta.complete ? 'COMPLETE' : 'PARTIAL'} v${treeVersion}: ${CSV_PATH}`);
+console.log(`\n${rows.filter(r => r.ok).length}/${rows.length} killed (defined ${MUTATIONS.length}, this run ${EXPECTED_ROWS}, in the part ${rows.length}), record ${meta.complete ? 'COMPLETE' : 'PARTIAL'} v${treeVersion}: ${CSV_PATH}`);
 if (notKills.length) console.log('not kills: ' + notKills.map(r => r.id + '=' + r.verdict).join(', '));
+
+// 1.3.1: exit explicitly — hundreds of jsdom windows leave app timers
+// (announcement/backup intervals) that can hold the process (and the CI
+// job) open long after the record is written. The record is already on disk.
+process.exit(process.exitCode || 0);

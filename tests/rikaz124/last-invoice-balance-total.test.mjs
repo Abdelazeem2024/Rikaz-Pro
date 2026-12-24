@@ -44,7 +44,7 @@ test('total renders in tfoot under الرصيد and prints with the report', () 
   // header order unchanged: الرصيد is the 5th column, footer total sits in it
   assert.ok(seg.includes('<th>العميل</th><th>خط السير</th><th>آخر فاتورة</th><th>منذ آخر فاتورة (أيام)</th><th>الرصيد</th><th>حالة التأخر</th>'));
   // print reuses the same innerHTML, so the footer prints too
-  assert.match(html, /function printLastInvRep\(\)\{ if\(!_printGuard\('rLiOut'\)\) return; openPrintWin\(document\.getElementById\('rLiOut'\)\.innerHTML\); \}/);
+  assert.match(html, /function printLastInvRep\(\)\{ if\(!_printGuard\('rLiOut'\)\) return; openPrintWin\(document\.getElementById\('rLiOut'\)\.innerHTML,'report','تقرير آخر فاتورة بالخط'\); \}/);
   // frozen rows are in the column, so the footer includes them and says so;
   // WhatsApp then carries the same figure beside the frozen-excluding closing
   assert.ok(seg.includes("rows.some(x=>x.r.frozen&&n2(x.r.closing)!==0)?'الإجمالي (شامل المجمّد)':'الإجمالي'"));

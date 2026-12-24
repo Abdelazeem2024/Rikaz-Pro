@@ -66,16 +66,20 @@ for (const p of parts) {
   for (const r of JSON.parse(fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n'))) rows.push({ ...r, suite: 'money' });
   if (fs.existsSync(mf)) metas.push(JSON.parse(fs.readFileSync(mf, 'utf8').replace(/\r\n/g,'\n')));
 }
+// Parked-target mutations are excluded from the live sweep by name in
+// mutate.mjs meta; the merge must not demand rows that were never meant to run.
+const excludedParked = new Set(metas.flatMap(m => m.excluded_parked || []));
+const liveOrder = order.filter(id => !excludedParked.has(id));
 const by = new Map();
 const dupes = [];
 for (const r of rows) { if (by.has(r.id)) dupes.push(r.id); by.set(r.id, r); }
 const mine = rows.filter(r => r.suite !== 'features');
 const theirs = rows.filter(r => r.suite === 'features');
 const byMine = new Map(mine.map(r => [r.id, r]));
-const missing = order.filter(id => !byMine.has(id));
-const extra = [...byMine.keys()].filter(id => !order.includes(id));
+const missing = liveOrder.filter(id => !byMine.has(id));
+const extra = [...byMine.keys()].filter(id => !liveOrder.includes(id));
 // my sweep in definition order, then their sweep in theirs: one record, two suites
-const merged = order.filter(id => byMine.has(id)).map(id => byMine.get(id)).concat(theirs);
+const merged = liveOrder.filter(id => byMine.has(id)).map(id => byMine.get(id)).concat(theirs);
 
 const versions = [...new Set(metas.map(m => m.version))];
 // the identity the independent team asked for: every row must name the tree it was measured on
@@ -86,10 +90,10 @@ for (const r of merged) counts[r.verdict] = (counts[r.verdict] || 0) + 1;
 const meta = {
   merged_from: parts, merged_at: new Date().toISOString(),
   version: versions.length === 1 ? versions[0] : versions.join('+'),
-  mutations_defined: order.length + npIds.length, rows_mine: order.length, rows_features: npIds.length, rows_written: merged.length,
+  mutations_defined: liveOrder.length + npIds.length, rows_mine: liveOrder.length, excluded_parked: [...excludedParked], rows_features: npIds.length, rows_written: merged.length,
   killed: merged.filter(r => r.ok).length, verdicts: counts,
   complete: metas.every(m => m.np_complete !== false) && missing.length === 0 && extra.length === 0 && dupes.length === 0
-    && merged.filter(r => r.suite !== 'features').length === order.length
+    && merged.filter(r => r.suite !== 'features').length === liveOrder.length
     && merged.filter(r => r.suite === 'features').length === npIds.length,
   trees, blank_tree: blankTree,
   missing, extra, duplicate_ids: dupes,
@@ -128,7 +132,7 @@ const csvBack = csvRecordCount(fs.readFileSync(path.join(OUT, 'mutations.csv'), 
 if (csvBack !== merged.length) { console.error(`the CSV holds ${csvBack} records for ${merged.length} rows`); process.exitCode = 1; }
 fs.writeFileSync(path.join(OUT, 'mutations.json'), JSON.stringify(merged, null, 2));
 fs.writeFileSync(path.join(OUT, 'mutations.meta.json'), JSON.stringify(meta, null, 2));
-console.log(JSON.stringify({ defined: order.length, rows: merged.length, killed: meta.killed, complete: meta.complete, missing, extra, dupes, verdicts: counts }, null, 2));
+console.log(JSON.stringify({ defined: liveOrder.length, rows: merged.length, killed: meta.killed, complete: meta.complete, missing, extra, dupes, verdicts: counts }, null, 2));
 // The guard compares against the whole merged record, not just my half. It used to say
 // `killed !== order.length`, and order.length is the money-only 127: a clean complete merge of
 // 140 therefore exited 1 every time. A guard that is always red stops being read. An incomplete

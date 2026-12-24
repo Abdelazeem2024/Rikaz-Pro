@@ -1340,8 +1340,8 @@ export function printAndMoneyCases() {
         let csv = { ok: false, why: 'the export wrote no file to the dialog folder' };
         try {
           const dir = path.join(ctx.dir, 'dialog');
-          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_invoices_.*\.csv$/.test(f)) : [];
-          if (!files.length) throw new Error('no rikaz_invoices_*.csv under ' + dir);
+          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^تقرير الفواتير .*\.csv$/.test(f)) : [];
+          if (!files.length) throw new Error('no تقرير الفواتير *.csv under ' + dir);
           files.sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
           const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());
@@ -1363,8 +1363,8 @@ export function printAndMoneyCases() {
         let csvRet = { ok: false, why: 'the returns export wrote no file' };
         try {
           const dir = path.join(ctx.dir, 'dialog');
-          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_returns_.*\.csv$/.test(f)) : [];
-          if (!files.length) throw new Error('no rikaz_returns_*.csv under ' + dir);
+          const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^تقرير المرتجعات .*\.csv$/.test(f)) : [];
+          if (!files.length) throw new Error('no تقرير المرتجعات *.csv under ' + dir);
           files.sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
           const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());

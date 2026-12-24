@@ -42,7 +42,7 @@ export function docCases() {
         ctx.be.dialog = { mode: 'accept', dir: ctx.be.dialogDir };
         await ctx.app.run(`await exportCSV('adjustments'); return null;`);
         const dir = ctx.be.dialogDir;
-        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith('rikaz_adjustments_') && f.endsWith('.csv'))
+        const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => f.startsWith('تقرير التسويات ') && f.endsWith('.csv'))
           .map(f => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t) : [];
         const text = files.length ? fs.readFileSync(path.join(dir, files[0].f), 'utf8').replace(/\r\n/g,'\n') : '';
         const line = text.split('\r\n').find(l => l.includes('خصم قديم')) || '';
