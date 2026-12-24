@@ -7400,7 +7400,7 @@ function printSection(id){
   const el=document.getElementById(id);
   if(el) prOpen({kind:id==='stmContent'?'statement':'report',
     header:id==='stmContent'?'none':undefined,
-    title:id==='stmContent'?'كشف حساب':'طباعة',bodyHtml:el.innerHTML});
+    title:id==='stmContent'?'كشف حساب':'سجل العميل',bodyHtml:el.innerHTML});
 }
 
 // R-053 (Muse C-22): زر الطباعة كان يطبع ورقة فارغة قبل «عرض»، أو أرقام تشغيل سابق بعد تغيير الفلاتر.
@@ -9607,7 +9607,7 @@ async function exportCSV(type,format) {
       const _rem=n2(n2(i.net)-n2(i.paid)); return [(i.prefix||(C.settings.invPrefix||'INV'))+'-'+i.num,i.refNum||'',i.date,i.clientName||(cl?cl.name:('عميل يتيم ('+i.clientId+')')),i.route||'—',i.delegateName||(dl?dl.name:(i.delegateId?'مندوب يتيم ('+i.delegateId+')':'بلا مندوب')),i.net,i.paid,_rem,_rem<0?'دائن (له)':_rem===0?'مسدد':i.paid>0?'جزئي':'آجل',
               isoTime(i.createdAt),cell(i.id),cell(i.clientId),cell(i.delegateId),(i.items||[]).length,fmtItems(i.items),...extra.map(k=>cell(i[k]))];
     });
-    [6,7,8].forEach(i=>moneyCols.add(i)); filename='rikaz_invoices_'+td()+'.csv';
+    [6,7,8].forEach(i=>moneyCols.add(i)); filename='تقرير الفواتير '+td()+'.csv';
   } else if (type==='returns') {
     const rets = await idbAll('returns'); rets.sort((a,b)=>a.num-b.num);
     const extra=extraKeys(rets,['id','num','manualInvoiceRef','date','clientId','delegateId','route','total','cashRefunded','reason','items','createdAt']);
@@ -9617,7 +9617,7 @@ async function exportCSV(type,format) {
       return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',dl?dl.name:(r.delegateId?'مندوب يتيم ('+r.delegateId+')':'بلا مندوب'),r.total,retNet(r),n2(r.cashRefunded||0),r.reason||'',
               isoTime(r.createdAt),cell(r.id),cell(r.clientId),cell(r.delegateId),(r.items||[]).length,fmtItems(r.items),...extra.map(k=>cell(r[k]))];
     });
-    [6,7,8].forEach(i=>moneyCols.add(i)); filename='rikaz_returns_'+td()+'.csv';
+    [6,7,8].forEach(i=>moneyCols.add(i)); filename='تقرير المرتجعات '+td()+'.csv';
   } else if (type==='adjustments') {
     // R-022: a balance cannot be reconciled from invoices and returns alone - the adjustments are half the
     // movement and were not exported at all.
@@ -9631,7 +9631,7 @@ async function exportCSV(type,format) {
       return [a.num||'',a.manualInvoiceRef||'',a.date||'',cl?cl.name:(a.clientId?'عميل يتيم ('+a.clientId+')':'دخل آخر مستقل'),dl?dl.name:(a.delegateId?'مندوب يتيم ('+a.delegateId+')':'بلا مندوب'),a.amount,a.kind==='increase'?'زيادة':a.kind==='discount'?'خصم (قديم)':'خصم'+(a.category?' — '+a.category:''),a.reason||'',
               cell(a.balanceBefore),cell(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>cell(a[k]))];
     });
-    [5,8,9].forEach(i=>moneyCols.add(i)); filename='rikaz_adjustments_'+td()+'.csv';
+    [5,8,9].forEach(i=>moneyCols.add(i)); filename='تقرير التسويات '+td()+'.csv';
   } else if (type==='clients') {
     // R-022: the entities themselves - the file has to say who each id in the other files is.
     const cls=[...C.clients].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'ar'));
@@ -9642,14 +9642,14 @@ async function exportCSV(type,format) {
       return [c.name||'',c.phone||'',c.address||'',c.route||'—',dl?dl.name:(c.delegateId?'مندوب يتيم ('+c.delegateId+')':'بلا مندوب'),clRemain(c.id),c.blacklisted?'نعم':'لا',
               c.blacklistedReason||c.blacklistReason||'',isoTime(c.createdAt),cell(c.id),cell(c.delegateId),...extra.map(k=>cell(c[k]))];
     });
-    moneyCols.add(5); filename='rikaz_clients_'+td()+'.csv';
+    moneyCols.add(5); filename='تقرير العملاء '+td()+'.csv';
   } else if (['delegates','products','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','financiers'].includes(type)) {
     // R-022/NEW-A6: every entity needed to reconcile the book exports, raw values.
     const recs = type==='delegates'?[...C.delegates]:type==='products'?[...C.products]:await idbAll(type).catch(()=>[]);
     const extra=extraKeys(recs,[]);
     headers=extra;
     rows=recs.map(r=>extra.map(k=>k==='items'?fmtItems(r.items):cell(r[k])));
-    filename='rikaz_'+type+'_'+td()+'.csv';
+    filename=({'delegates':'تقرير المندوبين','products':'تقرير الأصناف','suppliers':'تقرير الموردين','purchases':'تقرير المشتريات','purchaseReturns':'تقرير مرتجعات المشتريات','expenses':'تقرير المصروفات','expenseItems':'تقرير بنود المصروفات','collections':'تقرير التحصيلات','supplierPayments':'تقرير مدفوعات الموردين','commissionPayments':'تقرير مدفوعات العمولات','openings':'تقرير الأرصدة الافتتاحية','custodyMoves':'تقرير حركات العهدة','financiers':'تقرير الممولين'}[type]||'تقرير')+' '+td()+'.csv';
   }
   headers.forEach((h,i)=>{ if(MONEY_KEYS.has(h)) moneyCols.add(i); }); // extra/generic money fields too
   const BOM='\uFEFF';
@@ -13162,7 +13162,7 @@ async function genDaily(){
     +_clientRowsTable(rows,true)+_frozenNamed(led,'حركة اليوم')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rDailyOut','التقرير اليومي',date,date,led.total);
 }
-function printDailyRep(){ if(!_printGuard('rDailyOut')) return; openPrintWin(document.getElementById('rDailyOut').innerHTML); }
+function printDailyRep(){ if(!_printGuard('rDailyOut')) return; openPrintWin(document.getElementById('rDailyOut').innerHTML,'report','التقرير اليومي'); }
 
 // ── تقرير شهري ──────────────────────────────────────────
 // المعادلة: صافي المبيعات = إجمالي المبيعات - المرتجعات
@@ -13202,7 +13202,7 @@ async function genMonthly(){
     +_clientRowsTable(rows,true)+_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rMonthOut','التقرير الشهري',from,to,led.total);
 }
-function printMonthlyRep(){ if(!_printGuard('rMonthOut')) return; openPrintWin(document.getElementById('rMonthOut').innerHTML); }
+function printMonthlyRep(){ if(!_printGuard('rMonthOut')) return; openPrintWin(document.getElementById('rMonthOut').innerHTML,'report','التقرير الشهري'); }
 
 // ── تقرير العملاء ────────────────────────────────────────
 async function genClRep(){
@@ -13218,7 +13218,7 @@ async function genClRep(){
     +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rClOut','تقرير العملاء',from,to,led.total);
 }
-function printClRep(){ if(!_printGuard('rClOut')) return; openPrintWin(document.getElementById('rClOut').innerHTML); }
+function printClRep(){ if(!_printGuard('rClOut')) return; openPrintWin(document.getElementById('rClOut').innerHTML,'report','تقرير العملاء'); }
 
 // ── تقرير المندوبين ─────────────────────────────────────
 // ✅ العمولة = التحصيلات الفعلية × نسبة العمولة (قاعدة ثابتة - ممنوع تغييرها)
@@ -13249,7 +13249,7 @@ async function genDlRep(){
     lines:waLedgerLines(shown).concat([{label:'عمولة الفترة',value:shown.comm},
       {label:'متبقٍ مستحق',value:shown.payable}]),closing:shown.closing});
 }
-function printDlRep(){ if(!_printGuard('rDlOut')) return; openPrintWin(document.getElementById('rDlOut').innerHTML); }
+function printDlRep(){ if(!_printGuard('rDlOut')) return; openPrintWin(document.getElementById('rDlOut').innerHTML,'report','تقرير المندوبين'); }
 
 // ── تقرير خطوط السير ────────────────────────────────────
 async function genRouteRep(){
@@ -13278,7 +13278,7 @@ async function genRouteRep(){
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rRtOut','تقرير خطوط السير',from,to,led.total);
 }
-function printRouteRep(){ if(!_printGuard('rRtOut')) return; openPrintWin(document.getElementById('rRtOut').innerHTML); }
+function printRouteRep(){ if(!_printGuard('rRtOut')) return; openPrintWin(document.getElementById('rRtOut').innerHTML,'report','تقرير خطوط السير'); }
 
 // ── آخر فاتورة بالخط ─────────────────────────────────────
 // ✅ يعرض رقم الفاتورة اليدوي (refNum) كما أدخله المستخدم — لا رقم تسلسلي تلقائي
@@ -13315,7 +13315,7 @@ async function genLastInvRep(){
       {label:'الرصيد الختامي',value:led.total.closing,balance:true},
       ...(balTotal!==led.total.closing?[{label:'إجمالي عمود الرصيد (شامل المجمّد)',value:balTotal}]:[])],closing:led.total.closing});
 }
-function printLastInvRep(){ if(!_printGuard('rLiOut')) return; openPrintWin(document.getElementById('rLiOut').innerHTML); }
+function printLastInvRep(){ if(!_printGuard('rLiOut')) return; openPrintWin(document.getElementById('rLiOut').innerHTML,'report','تقرير آخر فاتورة بالخط'); }
 
 // ── الأكثر مبيعاً ────────────────────────────────────────
 // ═══════════════════════════════════════════════════════════
@@ -13327,11 +13327,11 @@ const normName = s => String(s==null?'':s).replace(/\s+/g,' ').trim();
 let _auditGroups=[], _auditCtx={from:'',to:''}, _bsNames=[];
 
 // تنظيف نسخة الطباعة: حذف الأزرار والأعمدة التفاعلية (class="np")
-function printClean(id){
+function printClean(id,title){
   const src=document.getElementById(id); if(!src) return;
   const d=document.createElement('div'); d.innerHTML=src.innerHTML;
   d.querySelectorAll('.np,button').forEach(el=>el.remove());
-  openPrintWin(d.innerHTML);
+  openPrintWin(d.innerHTML,'report',title||'تقرير');
 }
 
 async function genBs(){
@@ -13441,12 +13441,12 @@ async function genPerfRep(){
     lines:waLedgerLines(shown).concat([{label:'عمولة الفترة',value:shown.comm},
       {label:'عمولة مجمّد مستبعدة',value:shown.commFrozenExcluded}]),closing:shown.closing}); }
 }
-function printBsRep(){ if(!_printGuard('rBsOut')) return; printClean('rBsOut'); }
-function printPerfRep(){ if(!_printGuard('rPerfOut')) return; printClean('rPerfOut'); }
+function printBsRep(){ if(!_printGuard('rBsOut')) return; printClean('rBsOut','تقرير الأكثر مبيعاً'); }
+function printPerfRep(){ if(!_printGuard('rPerfOut')) return; printClean('rPerfOut','تقرير تقييم الأداء'); }
 function printAudit(){
   if(!_printGuard('rAuditOut')) return;
   const d=document.createElement('div'); d.innerHTML=document.getElementById('rAuditOut').innerHTML+document.getElementById('rAuditDetail').innerHTML;
-  d.querySelectorAll('.np,button').forEach(e=>e.remove()); openPrintWin(d.innerHTML);
+  d.querySelectorAll('.np,button').forEach(e=>e.remove()); openPrintWin(d.innerHTML,'report','تقرير فحص أسماء الأصناف');
 }
 
 // ═══ R-083: one definition of "late", used by the boot alert, the overdue report and the aging buckets ═══
@@ -13504,7 +13504,7 @@ async function genOverdue(){
       {label:'مدين',value:shownDebit},{label:'دائن',value:shownCredit},
       {label:'مجمّد — مدين',value:shownFrozenDebit},{label:'مجمّد — دائن',value:shownFrozenCredit}]});
 }
-function printOverdueRep(){ if(!_printGuard('rOverdueOut')) return; openPrintWin(document.getElementById('rOverdueOut').innerHTML); }
+function printOverdueRep(){ if(!_printGuard('rOverdueOut')) return; openPrintWin(document.getElementById('rOverdueOut').innerHTML,'report','تقرير الفواتير المتأخرة'); }
 
 // ── تصفية العملاء (تقرير استبياني فقط — لا يكتب ولا يعدّل أي بيانات) ────
 // 1.1.83 Band B item 9: the period is selectable — day/month/year shortcuts
@@ -13550,7 +13550,7 @@ async function genClientSettleRep(){
       {label:'الرصيد الختامي',value:led.total.closing,balance:true}],
     closing:led.total.closing});
 }
-function printClientSettleRep(){ if(!_printGuard('rSettleOut')) return; openPrintWin(document.getElementById('rSettleOut').innerHTML); }
+function printClientSettleRep(){ if(!_printGuard('rSettleOut')) return; openPrintWin(document.getElementById('rSettleOut').innerHTML,'report','تقرير تصفية العملاء'); }
 
 // ── تقرير الأرصدة التفصيلي (محدث بالمرتجعات) ────────────
 async function genBalance(){
@@ -13566,7 +13566,7 @@ async function genBalance(){
     +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rBalOut','تقرير الأرصدة',from,to,led.total);
 }
-function printBalanceRep(){ if(!_printGuard('rBalOut')) return; openPrintWin(document.getElementById('rBalOut').innerHTML); }
+function printBalanceRep(){ if(!_printGuard('rBalOut')) return; openPrintWin(document.getElementById('rBalOut').innerHTML,'report','تقرير الأرصدة'); }
 
 // S2/E59: ربح الأصناف = مجموع (السعر − التكلفة المثبَّتة على البند) × الكمية. والبند بلا تكلفة لا يُحسب ولا يُخفى.
 // Keep both user actions behind the same session gate; a stale result cannot be printed after lock.
@@ -13593,7 +13593,7 @@ async function genReturnsRep(){
       {label:'مسترد نقدًا',value:led.total.cashRefund},
       {label:'عدد المرتجعات',value:rets.length,unit:'مرتجع'}]});
 }
-function printReturnsRep(){ if(!_printGuard('rRetOut')) return; openPrintWin(document.getElementById('rRetOut').innerHTML); }
+function printReturnsRep(){ if(!_printGuard('rRetOut')) return; openPrintWin(document.getElementById('rRetOut').innerHTML,'report','تقرير المرتجعات'); }
 
 // ── تقرير المصروفات بالاسم والمدة (طلب المالك ٢٢ ديسمبر) ──────────────────
 async function fillExpensesRepFilter(){
@@ -13650,7 +13650,7 @@ async function genExpensesRep(){
     lines:[{label:'إجمالي المصروفات',value:rep.total},{label:'عدد المصروفات',value:rep.count,unit:'مصروف'}]
       .concat(_waCats)});
 }
-function printExpensesRep(){ if(!_printGuard('rExpOut')) return; openPrintWin(document.getElementById('rExpOut').innerHTML); }
+function printExpensesRep(){ if(!_printGuard('rExpOut')) return; openPrintWin(document.getElementById('rExpOut').innerHTML,'report','تقرير المصروفات'); }
 async function csvExpensesRep(format){
   if(!_expRepLast){ await genExpensesRep(); if(!_expRepLast) return; }
   const {rep,from,to,mode}=_expRepLast;
@@ -13665,12 +13665,12 @@ async function csvExpensesRep(format){
   const csv='\uFEFF'+lines.map((r,ri)=>r.map((v,ci)=>'"'+(ri>0&&ci===2?acctCsvMoney(v):acctCsvSafe(v)).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   try{
     if(format==='xlsx'){
-      const savedX=await invoke('save_file_dialog_base64',{filename:'rikaz_expenses_'+(from||'all')+'_'+(to||'all')+'.xlsx',contentBase64:acctXlsxBase64(lines[0],lines.slice(1))});
+      const savedX=await invoke('save_file_dialog_base64',{filename:'تقرير المصروفات '+(from||'الكل')+' إلى '+(to||'الكل')+'.xlsx',contentBase64:acctXlsxBase64(lines[0],lines.slice(1))});
       if(!savedX){ showToast('ℹ️ تم إلغاء التصدير'); return; }
       if(!savedX.path||!/^[0-9a-f]{64}$/.test(String(savedX.sha256||''))){ showToast('❌ تم الحفظ لكن لم ترجع بصمة تحقق'); return; }
       showToast('✅ تم تصدير تقرير المصروفات Excel إلى: '+savedX.path); return;
     }
-    const saved=await invoke('save_file_dialog',{filename:'rikaz_expenses_'+(from||'all')+'_'+(to||'all')+'.csv',content:csv});
+    const saved=await invoke('save_file_dialog',{filename:'تقرير المصروفات '+(from||'الكل')+' إلى '+(to||'الكل')+'.csv',content:csv});
     if(!saved){ showToast('ℹ️ تم إلغاء التصدير'); return; }
     if(!saved.path||!/^[0-9a-f]{64}$/.test(String(saved.sha256||''))){
       showToast('❌ تم الحفظ لكن لم ترجع بصمة تحقق — لم يُعتبر التصدير ناجحًا'); return; }
@@ -13755,7 +13755,7 @@ function printSplitRep(){
   if(!_printGuard('rSplitOut')) return;
   const el=document.getElementById('rSplitOut');
   if(!el||!String(el.innerHTML||'').trim()){ showToast('❌ اعرض الكشف أولاً قبل الطباعة'); return; }
-  prOpen({kind:'report',title:'كشف المبيعات',bodyHtml:el.innerHTML});
+  prOpen({kind:'report',title:'كشف حساب بالأصناف',bodyHtml:el.innerHTML});
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -14682,7 +14682,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.3.1';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -14934,7 +14934,7 @@ async function exportImportConflicts(records){
   const headers=['المعرّف','صافي الفاتورة','مجموع البنود','العميل','التاريخ'];
   const content='\uFEFF'+[headers,...rows].map(row=>row.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')+'\r\n';
   try{
-    const saved=await invoke('save_file_dialog',{filename:'rikaz_conflicting_invoices_'+td()+'.csv',content});
+    const saved=await invoke('save_file_dialog',{filename:'تقرير الفواتير المتعارضة '+td()+'.csv',content});
     if(!saved) return showToast('تم إلغاء التصدير.');
     if(!saved.path||!/^[0-9a-f]{64}$/.test(String(saved.sha256||''))) return showToast('تعذّر التحقق من ملف التصدير.');
     showToast('تم تصدير '+rows.length+' فاتورة متعارضة إلى: '+saved.path);
