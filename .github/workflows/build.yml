@@ -121,7 +121,9 @@ jobs:
         with:
           node-version: 22
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (stable-branch SHAs are rebased and garbage-collected)
+        with:
+          toolchain: '1.89.0'
       - name: Install frontend dependencies
         run: npm ci --no-audit --no-fund
       # B-05: the build gate is the FULL suite (npm test); test:updater is
