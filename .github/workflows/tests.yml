@@ -71,7 +71,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (stable-branch SHAs are rebased and garbage-collected)
         with:
-          toolchain: '1.89.0'
+          toolchain: '1.92.0'
 
       # The sandbox that wrote this workflow has no root, so these dev packages are exactly what it could not
       # install. Without them `cargo check` stops at glib-2.0 and the Rust half of the tree is only ever read.
@@ -155,20 +155,13 @@ jobs:
         working-directory: tests/import-regression
         run: node --no-warnings mutate.mjs
 
+      # always(), but safe when an earlier step failed before the cases ran:
+      # stamp-results.mjs warns and exits 0 with no evidence instead of
+      # adding a second misleading "no evidence directory" failure.
       - name: Stamp the run with the tree identity
         if: always()
         working-directory: tests/import-regression
-        run: |
-          node --no-warnings rebuild-results.mjs
-          node -e "
-            const s=require('./results/summary.json');
-            const c=require('crypto'), fs=require('fs');
-            const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex');
-            console.log('tree rosetta_desktop_176#'+h.slice(0,8));
-            console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)');
-            if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); }
-            if (s.fail||s.error) process.exit(1);
-          "
+        run: node --no-warnings stamp-results.mjs
 
       # The mutation record itself, kept even when the sweep is red or cut:
       # rows are written per mutation, so a partial record still says which
@@ -194,6 +187,7 @@ jobs:
             tests/import-regression/results/summary.json
             tests/import-regression/results/checks.csv
             tests/import-regression/results/evidence/
+          if-no-files-found: warn
           retention-days: 14
 
   money-tree-windows:
@@ -243,7 +237,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (stable-branch SHAs are rebased and garbage-collected)
         with:
-          toolchain: '1.89.0'
+          toolchain: '1.92.0'
 
       # 1.1.90 build preflight: dist must exist before cargo (tauri build.rs
       # reads frontendDist); copy-dist first, in BOTH jobs, or cargo stops.
@@ -267,14 +261,13 @@ jobs:
         working-directory: tests/import-regression
         run: node --no-warnings run.mjs
 
+      # always(), but safe when an earlier step failed before the cases ran:
+      # stamp-results.mjs warns and exits 0 with no evidence instead of
+      # adding a second misleading "no evidence directory" failure.
       - name: Stamp the run with the tree identity
         if: always()
         working-directory: tests/import-regression
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          node --no-warnings rebuild-results.mjs
-          node -e "const s=require('./results/summary.json'); const c=require('crypto'), fs=require('fs'); const h=c.createHash('sha256').update(fs.readFileSync('../../index.html')).digest('hex'); console.log('tree rosetta_desktop_176#'+h.slice(0,8)); console.log('cases '+s.cases+', pass '+s.pass+', fail '+s.fail+', error '+s.error+', checks '+s.checks+' ('+s.failed_checks+' failed)'); if (h!==s.index_sha256) { console.error('the stamped hash is not the tree this run read'); process.exit(1); } if (s.fail||s.error) process.exit(1);"
+        run: node --no-warnings stamp-results.mjs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -285,6 +278,7 @@ jobs:
             tests/import-regression/results/summary.json
             tests/import-regression/results/checks.csv
             tests/import-regression/results/evidence/
+          if-no-files-found: warn
           retention-days: 14
 
   # ── Installer and updater acceptance ───────────────────────────────────────────────────────────────
@@ -317,7 +311,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (stable-branch SHAs are rebased and garbage-collected)
         with:
-          toolchain: '1.89.0'
+          toolchain: '1.92.0'
 
       - name: Install build dependencies
         run: npm ci --no-audit --no-fund
