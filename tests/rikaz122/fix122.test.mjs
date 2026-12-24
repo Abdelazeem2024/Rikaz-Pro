@@ -76,7 +76,7 @@ test('CI batch: pins, windows-2025, long paths, retention, cancel, scoped update
   assert.equal(lock.packages['node_modules/@tauri-apps/cli'].version, '2.13.1');
   assert.equal(pkg.scripts.test, 'node --test', 'full gate script');
   assert.match(pkg.scripts['test:updater'], /tests\/updater\//, 'B-05 updater scoped');
-  assert.match(read('rust-toolchain.toml'), /channel = "1\.89\.0"/, 'R-02 rust pinned');
+  assert.match(read('rust-toolchain.toml'), /channel = "1\.(9[2-9]|[0-9]{3,})\.0"/, 'R-02 rust pinned >= locked-tauri floor 1.92');
   const build = read('.github/workflows/build.yml');
   const tests = read('.github/workflows/tests.yml');
   const accept = read('.github/workflows/acceptance.yml');

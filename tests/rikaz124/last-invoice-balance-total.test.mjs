@@ -17,10 +17,10 @@ const seg = (() => {
   return html.slice(i, j);
 })();
 
-test('version 1.2.5 everywhere', () => {
-  assert.match(html, /const APP_VERSION = '1\.2\.5';/);
-  assert.equal(JSON.parse(read('package.json')).version, '1.2.5');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.5');
+test('APP_VERSION is the version everywhere (derived, never hardcoded)', () => {
+  const v = html.match(/const APP_VERSION = '([0-9.]+)';/)[1];
+  assert.equal(JSON.parse(read('package.json')).version, v);
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, v);
 });
 
 test('balance column total is the sum of the displayed rows only', () => {

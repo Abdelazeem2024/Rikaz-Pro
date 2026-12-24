@@ -10,7 +10,7 @@ test('rust-toolchain pinned to master SHA with explicit toolchain (stable-branch
   for (const f of wf) {
     const s = fs.readFileSync(path.join(root, '.github/workflows', f), 'utf8').replace(/\r\n/g, '\n');
     assert.ok(!s.includes('e3de266d830a87de7ef0d2a8fd0427848d6e58f1'), f + ': stable-branch SHA must never return');
-    for (const m of s.matchAll(/dtolnay\/rust-toolchain@([0-9a-f]{40})[^\n]*\n\s*with:\n\s*toolchain: '1\.89\.0'/g)) { n++; assert.equal(m[1], 'd915a31d3cb64096b97269d1c7dd6373c82e7d31'); }
+    for (const m of s.matchAll(/dtolnay\/rust-toolchain@([0-9a-f]{40})[^\n]*\n\s*with:\n\s*toolchain: '1\.92\.0'/g)) { n++; assert.equal(m[1], 'd915a31d3cb64096b97269d1c7dd6373c82e7d31'); }
     const all = (s.match(/dtolnay\/rust-toolchain@/g) || []).length;
     const good = (s.match(/dtolnay\/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31/g) || []).length;
     assert.equal(all, good, f + ': every rust-toolchain use must be the master pin');

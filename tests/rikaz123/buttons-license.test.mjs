@@ -12,13 +12,13 @@ const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '
 const html = read('index.html');
 const rust = read('src-tauri/src/main.rs');
 
-test('version 1.2.5 is the one constant everywhere', () => {
-  assert.match(html, /const APP_VERSION = '1\.2\.5';/);
+test('APP_VERSION is the one constant everywhere (derived, never hardcoded)', () => {
+  const v = html.match(/const APP_VERSION = '([0-9.]+)';/)[1];
   assert.equal((html.match(/APP_VERSION = '/g) || []).length, 1);
-  assert.equal(JSON.parse(read('package.json')).version, '1.2.5');
-  assert.equal(JSON.parse(read('package-lock.json')).version, '1.2.5');
-  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, '1.2.5');
-  assert.match(read('src-tauri/Cargo.toml'), /^version = "1\.2\.5"$/m);
+  assert.equal(JSON.parse(read('package.json')).version, v);
+  assert.equal(JSON.parse(read('package-lock.json')).version, v);
+  assert.equal(JSON.parse(read('src-tauri/tauri.conf.json')).version, v);
+  assert.ok(read('src-tauri/Cargo.toml').includes('version = "' + v + '"'));
 });
 
 test('every delegated button resolves: data-act indices and data-fn names', () => {

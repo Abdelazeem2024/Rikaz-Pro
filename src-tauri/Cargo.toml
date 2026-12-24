@@ -1,9 +1,10 @@
 [package]
 name = "rosetta-erp"
-version = "1.2.5"
+version = "1.2.6"
 description = "Rosetta ERP - نظام روزيتا المتحدة للمبيدات الزراعية"
 authors = ["Rosetta"]
 edition = "2021"
+rust-version = "1.92"  # locked tauri 2.13.1 tree requires rustc >= 1.92
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

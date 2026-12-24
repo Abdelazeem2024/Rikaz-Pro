@@ -1,6 +1,10 @@
 # R-02: pinned toolchain — CI (dtolnay/rust-toolchain, no toolchain input)
 # and local rustup both read this file, so a new stable cannot change the
 # build under the owner. Bump deliberately, with a green build, never by drift.
+# Floor is set by the locked Tauri tree: tauri 2.13.1 / muda / tao / wry
+# require rustc 1.92 (cargo-platform 1.91) — 1.89.0 fails cargo check in CI
+# before any test runs. Keep this, every workflow toolchain input, and
+# Cargo.toml rust-version in lockstep (tests/rikaz126 guards all three).
 [toolchain]
-channel = "1.89.0"
+channel = "1.92.0"
 profile = "minimal"
