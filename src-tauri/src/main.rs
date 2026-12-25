@@ -1661,19 +1661,22 @@ fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, Stri
             args.push(id.clone().into());
         }
     }
+    // CAST AS REAL on numeric fields: a whole value in a REAL generated
+    // column can return from its index with INTEGER storage class
+    // (1050 instead of 1050.0); the cast pins the JSON number type.
     let fields: Vec<(&str, &str)> = if req.store == "invoices" {
         vec![
-            ("num", "doc_num"), ("refNum", "doc_ref"), ("date", "doc_date"),
+            ("num", "CAST(doc_num AS REAL)"), ("refNum", "doc_ref"), ("date", "doc_date"),
             ("clientId", "doc_client"), ("delegateId", "doc_delegate"),
             ("route", "doc_route"), ("prefix", "doc_prefix"),
-            ("net", "doc_net"), ("paid", "doc_paid"), ("remain", "doc_remain"),
+            ("net", "CAST(doc_net AS REAL)"), ("paid", "CAST(doc_paid AS REAL)"), ("remain", "CAST(doc_remain AS REAL)"),
         ]
     } else {
         vec![
-            ("num", "doc_num"), ("date", "doc_date"),
+            ("num", "CAST(doc_num AS REAL)"), ("date", "doc_date"),
             ("clientId", "doc_client"), ("delegateId", "doc_delegate"),
-            ("route", "doc_route"), ("total", "doc_total"),
-            ("cashRefunded", "doc_cash"), ("reason", "doc_reason"),
+            ("route", "doc_route"), ("total", "CAST(doc_total AS REAL)"),
+            ("cashRefunded", "CAST(doc_cash AS REAL)"), ("reason", "doc_reason"),
             ("manualInvoiceRef", "doc_manual_ref"),
         ]
     };
@@ -1807,12 +1810,12 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     // rebuildAllBalances then falls back to the original computation —
     // speed never decides a balance.
     let bad: i64 = conn.query_row(
-        "WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) FROM v WHERE (\
-           (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL\
-                               OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL))\
-        OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL\
-                               OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL))\
-        OR (store IN ('adjustments','collections','openings')\
+        "WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) FROM v WHERE ( \
+           (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL \
+                               OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL)) \
+        OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL \
+                               OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL)) \
+        OR (store IN ('adjustments','collections','openings') \
             AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL))",
         [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad > 0 {
@@ -1833,7 +1836,7 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     );
     let cid = jt("clientId");
     let sql = format!(
-        "SELECT client_id, SUM(sales), SUM(paid), SUM(returns), SUM(cash), SUM(adjustments), SUM(opening) FROM (\
+        "SELECT client_id, SUM(sales), SUM(paid), SUM(returns), SUM(cash), SUM(adjustments), SUM(opening) FROM ( \
            SELECT {cid} AS client_id, SUM({net}) AS sales, SUM({paid}) AS paid, 0 AS returns, 0 AS cash, 0 AS adjustments, 0 AS opening \
              FROM kv_store WHERE store='invoices' AND json_valid(data) GROUP BY {cid} \
            UNION ALL \
@@ -1847,7 +1850,7 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
              FROM kv_store WHERE store='collections' AND json_valid(data) GROUP BY {cid} \
            UNION ALL \
            SELECT {cid}, 0, 0, 0, 0, 0, SUM({amount}) \
-             FROM kv_store WHERE store='openings' AND json_valid(data) AND {otype} = 'client' GROUP BY {cid}\
+             FROM kv_store WHERE store='openings' AND json_valid(data) AND {otype} = 'client' GROUP BY {cid} \
          ) GROUP BY client_id",
         cid = cid,
         net = money("net"),
@@ -5376,6 +5379,9 @@ mod tests {
         assert_eq!(page.total, 50);
         assert_eq!(page.rows.len(), 20);
         assert_eq!(page.rows[0]["num"], serde_json::json!(1050.0));
+        assert_eq!(page.rows[0]["net"], serde_json::json!(100.0));
+        assert_eq!(page.rows[0]["paid"], serde_json::json!(40.0));
+        assert_eq!(page.rows[0]["remain"], serde_json::json!(60.0));
         assert!(page.rows[0].get("items").is_none(), "list page carries no items");
         let by_ref = kv_doc_page_conn(&conn, &req("r-9042", 20, 0)).unwrap();
         assert_eq!(by_ref.total, 1);

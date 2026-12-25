@@ -52,3 +52,31 @@ test('root dotfiles exist in repo (.gitignore/.gitattributes, web-upload drop gu
   assert.ok(read('.gitattributes').includes('* text=auto eol=lf'),
     '.gitattributes must pin LF (CRLF broke integrity hashes before)');
 });
+
+test('Rust string continuations never fuse tokens (NULLOR guard)', () => {
+  // 1.3.7 CI cargo: kv_balance_totals SQL died near "json_type" — a Rust
+  // line-continuation "\" strips the newline AND the next line's leading
+  // whitespace, so "...IS NOT NULL\" + "OR ..." became NULLOR. Every
+  // continuation line in main.rs must end with " \" (space before the
+  // backslash) so a join always keeps a separating space.
+  const rs = read('src-tauri/src/main.rs');
+  const bad = [];
+  rs.split('\n').forEach((line, i) => {
+    if (line.endsWith('\\') && !line.endsWith('\\\\') && !line.endsWith(' \\'))
+      bad.push('main.rs:' + (i + 1) + ' ' + line.trim().slice(-40));
+  });
+  assert.deepEqual(bad, [],
+    'continuation joins that can fuse tokens (add a space before the trailing \\):\n' + bad.join('\n'));
+});
+
+test('doc-page numeric fields CAST AS REAL in Rust and its JS mirror', () => {
+  // 1.3.7 CI cargo: doc_page num came back Number(1050), not 1050.0 — a
+  // whole value in a REAL generated column can return from its index with
+  // INTEGER storage class. The SELECT list casts every numeric field.
+  const rs = read('src-tauri/src/main.rs');
+  const be = read('tests/import-regression/lib/backend.mjs');
+  for (const col of ['doc_num', 'doc_net', 'doc_paid', 'doc_remain', 'doc_total', 'doc_cash']) {
+    assert.ok(rs.includes('CAST(' + col + ' AS REAL)'), 'main.rs casts ' + col);
+    assert.ok(be.includes('CAST(' + col + ' AS REAL)'), 'backend.mjs mirror casts ' + col);
+  }
+});

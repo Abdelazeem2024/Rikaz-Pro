@@ -374,11 +374,11 @@ export class KvBackend {
       args.push(...ids);
     }
     const fields = r.store === 'invoices'
-      ? [['num','doc_num'],['refNum','doc_ref'],['date','doc_date'],['clientId','doc_client'],
+      ? [['num','CAST(doc_num AS REAL)'],['refNum','doc_ref'],['date','doc_date'],['clientId','doc_client'],
          ['delegateId','doc_delegate'],['route','doc_route'],['prefix','doc_prefix'],
-         ['net','doc_net'],['paid','doc_paid'],['remain','doc_remain']]
-      : [['num','doc_num'],['date','doc_date'],['clientId','doc_client'],['delegateId','doc_delegate'],
-         ['route','doc_route'],['total','doc_total'],['cashRefunded','doc_cash'],
+         ['net','CAST(doc_net AS REAL)'],['paid','CAST(doc_paid AS REAL)'],['remain','CAST(doc_remain AS REAL)']]
+      : [['num','CAST(doc_num AS REAL)'],['date','doc_date'],['clientId','doc_client'],['delegateId','doc_delegate'],
+         ['route','doc_route'],['total','CAST(doc_total AS REAL)'],['cashRefunded','CAST(doc_cash AS REAL)'],
          ['reason','doc_reason'],['manualInvoiceRef','doc_manual_ref']];
     const sel = fields.map(([name, col]) => `${col} AS ${name}`).join(', ');
     const indexedBy = r.exactRef !== null && r.exactRef !== undefined ? ' INDEXED BY idx_doc_inv_ref3'
