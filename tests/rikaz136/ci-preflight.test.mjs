@@ -145,3 +145,10 @@ test('merged workflow: installer only after all test jobs green, manual only, no
   const stub = read('.github/workflows/build.yml');
   assert.ok(!/tauri build/.test(stub), 'old build.yml is a redirect stub, not a second build path');
 });
+
+test('print-to-pdf retries with a fresh profile (one Chrome flake must not red a shard)', () => {
+  const pp = read('tests/import-regression/lib/print-pdf.mjs');
+  assert.match(pp, /attempt <= 3/, 'print helper retries up to 3 attempts');
+  assert.match(pp, /'chrome-'\+attempt/, 'each attempt uses a fresh Chrome profile');
+  assert.match(pp, /timeout:60000/, 'print timeout is 60s, not the old 20s');
+});
