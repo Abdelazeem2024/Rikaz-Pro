@@ -51,6 +51,14 @@ jobs:
         with:
           node-version: '22'
 
+      # note47: the unit gate and the identity gate run in CI too, first,
+      # so a stale identity or a red unit test fails in seconds.
+      - name: Unit gate (npm test)
+        run: npm test
+
+      - name: Identity gate (ARCHIVE-IDENTITY matches the tree)
+        run: node tools/check-identity.mjs
+
       # Chrome + pdftotext resolved and pinned BEFORE any long step: a missing
       # binary fails here in seconds, named, instead of surfacing as a spawn
       # ENOENT inside a case an hour in. CHROME_BIN is what print-pdf.mjs and
