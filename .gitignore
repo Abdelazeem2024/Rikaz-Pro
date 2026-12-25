@@ -1,0 +1,15 @@
+# Build and run output. The tree ships sources; a committed target/ directory is 2 GB of compiled crates.
+node_modules/
+dist/
+src-tauri/target/
+# Every file under results/ is written by the run in the same job (summary.json, checks.csv, evidence/,
+# detectors/). Nothing in the tree reads a committed file from it, so the whole directory stays out.
+tests/import-regression/results/
+
+# Local update keys never belong in the repository (tools/update/keygen.mjs writes outside it on purpose).
+*.pem
+keys/
+
+# llama.cpp engine binaries are fetched pinned+verified in CI
+# (tools/fetch-llama-engine.ps1), never committed.
+src-tauri/binaries/
