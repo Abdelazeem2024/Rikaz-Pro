@@ -1,7 +1,8 @@
 {
   "bundle": {
     "externalBin": [
-      "binaries/llama-cli"
+      "binaries/llama-cli",
+      "binaries/espeak-ng"
     ],
     "resources": {
       "binaries/llama/ggml-base.dll": "ggml-base.dll",
@@ -26,7 +27,8 @@
       "binaries/llama/llama-common.dll": "llama-common.dll",
       "binaries/llama/llama.dll": "llama.dll",
       "binaries/llama/mtmd.dll": "mtmd.dll",
-      "binaries/llama/LICENSE-LLVM-OpenMP": "LICENSE-LLVM-OpenMP"
+      "binaries/llama/LICENSE-LLVM-OpenMP": "LICENSE-LLVM-OpenMP",
+      "binaries/espeak/COPYING-espeak-ng": "COPYING-espeak-ng"
     },
     "windows": {
       "webviewInstallMode": {

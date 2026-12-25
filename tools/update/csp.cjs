@@ -42,7 +42,7 @@ const BASE = {
   styleSrcElem: "'self'",
   styleSrcAttr: "'unsafe-inline'",
   imgSrc: "'self' data: blob:",
-  mediaSrc: "'self'",
+  mediaSrc: "'self' blob:",
   connect: ["'self'", 'ipc:', 'http://ipc.localhost'],
   objectSrc: "'none'",
   baseUri: "'none'",
@@ -137,7 +137,10 @@ function buildCsp(opts) {
   // so CSP blocked the fetch after the redirect. Every redirect host is named here.
   const packHosts = ['https://huggingface.co', 'https://cdn-lfs.huggingface.co',
     'https://us.aws.cdn.hf.co', 'https://eu.aws.cdn.hf.co', 'https://ap.aws.cdn.hf.co',
-    'https://cas-bridge.xethub.hf.co', 'https://cdn-lfs-us-1.hf.co', 'https://cdn-lfs-eu-1.hf.co'];
+    'https://cas-bridge.xethub.hf.co', 'https://cdn-lfs-us-1.hf.co', 'https://cdn-lfs-eu-1.hf.co',
+    // 1.3.15 voice pack runtimes: embeddable Python (python.org) and the
+    // ONNX Runtime / NumPy wheels (PyPI files host). Exact hosts, hash-verified.
+    'https://www.python.org', 'https://files.pythonhosted.org'];
   const connect = BASE.connect.concat(hosts, annHosts, packHosts).join(' ');
   return [
     'default-src ' + BASE.defaultSrc,

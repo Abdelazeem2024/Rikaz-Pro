@@ -65,6 +65,9 @@ body{font-family:'Cairo',sans-serif;background:var(--bg);color:var(--tx);min-hei
 #clLastInvBtn{padding:11px 26px;font-size:1rem;font-weight:800;border-radius:12px;border:1px solid var(--gb);background:linear-gradient(135deg,var(--g),var(--gl));color:#fff;cursor:pointer;font-family:'Cairo',sans-serif;margin-bottom:18px;animation:lastinvGlow 1.8s ease-in-out infinite}
 @keyframes lastinvGlow{0%,100%{box-shadow:0 0 6px rgba(45,216,133,.45);transform:scale(1)}50%{box-shadow:0 0 20px rgba(45,216,133,.95);transform:scale(1.03)}}
 @media (prefers-reduced-motion:reduce){#clLastInvBtn{animation:none}}
+/* 1.3.15: glowing medium voice download/read button beside assistant input */
+#asstVoiceBtn{padding:10px 20px;font-size:.95rem;font-weight:800;border-radius:12px;border:1px solid var(--gb);background:linear-gradient(135deg,var(--g),var(--gl));color:#fff;cursor:pointer;font-family:'Cairo',sans-serif;animation:lastinvGlow 1.8s ease-in-out infinite;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){#asstVoiceBtn{animation:none}}
 .credit-bar{text-align:center;padding:14px;border-top:1px solid var(--brd);margin-top:auto;font-size:.85rem;font-weight:700;letter-spacing:2px;background:linear-gradient(270deg,#2dd885,#c9a227,#4a9edd,#2dd885);background-size:400% 100%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:shimmer 3s linear infinite,creditGlow 2.2s ease-in-out infinite;direction:ltr;letter-spacing:.6px;font-size:.8rem;white-space:nowrap;padding:14px 4px}
 @keyframes creditGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(45,216,133,.55)) drop-shadow(0 0 9px rgba(74,158,221,.35))}50%{filter:drop-shadow(0 0 8px rgba(45,216,133,.95)) drop-shadow(0 0 20px rgba(74,158,221,.8))}}
 @keyframes shimmer{0%{background-position:100% 50%}100%{background-position:-100% 50%}}
@@ -1508,6 +1511,7 @@ img{max-width:100%}
           <div style="display:flex;gap:8px">
             <input class="fc" id="asstInput" placeholder="اكتب سؤالك…" autocomplete="off" data-act-keydown="181">
             <button class="btn bg" data-act-click="182">إرسال</button>
+            <button id="asstVoiceBtn" data-fn-click="asstVoiceToggle" title="تنزيل الصوت المصري النسائي ثم قراءة الردود به">⬇️ تنزيل الصوت المصري</button>
           </div>
           <div id="asstChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
         </div>
@@ -1518,6 +1522,7 @@ img{max-width:100%}
           <div style="display:flex;gap:8px">
             <input class="fc" id="asstQuickInput" placeholder="اسأل المساعد… (Ctrl+K)" autocomplete="off" data-fn-keydown="asstQuickKey" data-args-keydown='["\u0001EV"]'>
             <button class="btn bg" data-fn-click="asstQuickSend">إرسال</button>
+            <button class="btn bo" id="asstQuickVoiceBtn" data-fn-click="asstVoiceToggle" title="قراءة الردود بصوت عربي">🔇</button>
             <button class="btn bo" data-fn-click="asstQuickClose">✕</button>
           </div>
           <div id="asstQuickLog" style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;margin-top:12px" aria-live="polite"></div>
@@ -12569,13 +12574,13 @@ function asstRenderChips(){ const c=document.getElementById('asstChips'); if(c) 
 function asstChip(q){ const quick=document.getElementById('asstQuick');
   if(quick&&quick.style.display!=='none'){ const i=document.getElementById('asstQuickInput'); if(i)i.value=q; asstQuickSend(); }
   else { const i=document.getElementById('asstInput'); if(i)i.value=q; asstSend(); } }
-function asstInit(){ asstRenderChips();
+function asstInit(){ asstVoiceRefresh(); asstRenderChips(); asstVoiceUi();
   if(_asstInit) { const i=document.getElementById('asstInput'); if(i)i.focus(); return; } _asstInit=true;
   asstPush('bot','أهلًا بيك 👋');
   const i=document.getElementById('asstInput'); if(i)i.focus(); }
 // 1.3.5 بند 44: سؤال سريع Ctrl+K فوق أي شاشة، Esc أو ضغط بره يقفل
 function asstQuickOpen(){ const o=document.getElementById('asstQuick'); if(!o)return;
-  o.style.display='flex'; asstRenderChips();
+  o.style.display='flex'; asstRenderChips(); asstVoiceUi();
   const i=document.getElementById('asstQuickInput'); if(i){ i.value=''; i.focus(); } }
 function asstQuickClose(){ const o=document.getElementById('asstQuick'); if(o)o.style.display='none'; }
 function asstQuickKey(event){ if(event.key==='Enter') asstQuickSend(); else if(event.key==='Escape') asstQuickClose(); }
@@ -12584,7 +12589,7 @@ async function asstQuickSend(){ const i=document.getElementById('asstQuickInput'
   const log=document.getElementById('asstQuickLog');
   const push=(who,text)=>{ if(!log)return; const d=document.createElement('div'); d.textContent=text;
     d.style.cssText='padding:9px 13px;border-radius:12px;max-width:85%;line-height:1.7;'+(who==='me'?'align-self:flex-start;background:var(--g);color:#fff':'align-self:flex-end;background:var(--bgc2);border:1px solid var(--brd);color:var(--tx)');
-    log.appendChild(d); log.scrollTop=log.scrollHeight; };
+    log.appendChild(d); log.scrollTop=log.scrollHeight; if(who==='bot')asstSpeak(text); };
   push('me',q);
   const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
   push('bot',await asstPackRephrase(q,r.text));
@@ -12594,10 +12599,183 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Escape') asstQuickClose(); });
 document.addEventListener('click',e=>{ const o=document.getElementById('asstQuick');
   if(o&&o.style.display!=='none'&&e.target===o) asstQuickClose(); });
+
+// 1.3.15: الصوت المصري النسائي tiny-voca — يُنزَّل أول مرة على جهاز العميل
+// (ليس في المثبّت) ببصمة لكل ملف، ثم يعمل أوفلاين. الزر المتوهج بجانب
+// خانة الكتابة: ضغطة تبدأ التنزيل، وبعد الجاهزية يشغّل/يوقف القراءة.
+// بلا حزمة/عند أي فشل: صوت ويندوز العربي الاحتياطي.
+const ASST_VOICE_FILES=[
+  {path:'code/arz_frontend/__init__.py',size:491,sha256:'40dc0249e44006738683171d8763760813c675742d29e8073806f0349792c0aa',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/__init__.py'},
+  {path:'code/arz_frontend/clean.py',size:4198,sha256:'18c57b37904acd0f85a6896f3601f3a9bf5b15557fb5504fc61074b9e37c7ded',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/clean.py'},
+  {path:'code/arz_frontend/gender.py',size:86657,sha256:'61d5ef229e6592bee164a50bf6b257c2a65bc1be49366e5df6882873202cb5b2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/gender.py'},
+  {path:'code/arz_frontend/homographs.py',size:24021,sha256:'6beb4dc66a31d047da9dd36667c182992bc02f284a345705ab2c61b163157233',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/homographs.py'},
+  {path:'code/arz_frontend/latin.py',size:28094,sha256:'910b19a760a41fe176575f635c4fc984366780b3728c0f8a9236bd1bc75fd8f2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/latin.py'},
+  {path:'code/arz_frontend/lexdata.py',size:6371,sha256:'115edd15d170933cc1f5b2230f986fbf59ba2a5c6c57099d4b0d3462d9a42288',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/lexdata.py'},
+  {path:'code/arz_frontend/lexicon.py',size:25561,sha256:'a0b098419a1ef9089f7fbabcf72709f387878aca5e1c9a7175e13bd5b61698b2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/lexicon.py'},
+  {path:'code/arz_frontend/normalize.py',size:49374,sha256:'d07b04d983ac6903cd03178bb81933849cf907b2a3f7b3fd0c0b68b82a6024da',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/normalize.py'},
+  {path:'code/arz_frontend/numbers.py',size:8467,sha256:'85424a5cf9966c551f8ede92d53ecbc6b08adf05cdf1aff719472a80a20075a3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/numbers.py'},
+  {path:'code/arz_frontend/phonemize.py',size:8841,sha256:'861561364b5b56496c983cdb382ecbd74c0f5727c1bb5913b10879a16d7b2311',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/phonemize.py'},
+  {path:'code/arz_frontend/pipeline.py',size:34291,sha256:'ddef7c700b7fa6d94a931e3c11ab8881501a988ba885c18a7c99916ff84b48ac',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/pipeline.py'},
+  {path:'code/arz_frontend/postprocess.py',size:11985,sha256:'019e46ea9ca1fc6430dc46b79d358d279f2b208c047bc9b9079bc88b5466b65c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/postprocess.py'},
+  {path:'code/arz_frontend/sandhi.py',size:28305,sha256:'b1c765b7e33a256f88bfe2c24553c70a8394890d09c3c7acad7f644adb3f7c39',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/sandhi.py'},
+  {path:'code/arz_frontend/variants.py',size:41066,sha256:'151c945b070972fa19a9c419d18c9d413fe6303b7d375e6717b2a860d6c2beee',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/variants.py'},
+  {path:'code/arz_frontend/vocab.py',size:5325,sha256:'6ceb3be661f7cdb866b74a98b438afbbe95df303eca3eb430308ec83acabe75c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/vocab.py'},
+  {path:'code/dizione/__init__.py',size:2503,sha256:'24217fbe139a40de36a7cbb73dafb771559c87194c9ce9098e8e65b9d7f4a4f3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/__init__.py'},
+  {path:'code/dizione/__main__.py',size:1756,sha256:'7283fe453b4d25042748b617a0b5f436d2965dac1f2cddc2d1d6c859fff5a3b1',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/__main__.py'},
+  {path:'code/dizione/align.py',size:6351,sha256:'9c14ba39de859f8008df6138dbd8cbed50f254043ddadfd4ebfef1dd3ca9b794',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/align.py'},
+  {path:'code/dizione/convert.py',size:19987,sha256:'a88320f514615ec5e790983ddd800f9de6849af096fa36d0b4c962122d986405',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/convert.py'},
+  {path:'code/dizione/engine.py',size:14588,sha256:'2d85a4a9d6295c085caf3676a791e470b613abcf4ddaf284d6afce84288a1c1a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/engine.py'},
+  {path:'code/dizione/g2p.py',size:4096,sha256:'7eae21ddbb9722f45e68f514eeaf6720cec9b7b230b9215b2dd05b84a80ea79a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/g2p.py'},
+  {path:'code/dizione/homographs.py',size:9701,sha256:'3d194cedfaab6351e7f70690b22fe46ca30d29edac56ce0c07b0b19cf6eee2b9',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/homographs.py'},
+  {path:'code/dizione/morphology.py',size:10411,sha256:'4f529bc6f6e42f5ada13ff4abb9219559d0d405e999ed0814df117e08e679ced',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/morphology.py'},
+  {path:'code/dizione/normalize.py',size:86565,sha256:'1bc131f6de7afcdc713d162f9a5f186caf3f2a36b3d89a1887913530b8a09bf9',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/normalize.py'},
+  {path:'code/dizione/sentence.py',size:4895,sha256:'e2f973a67d7d681d6fc88a28d3337687b095da297dbfa2fcd7f0f1c2e131876b',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/sentence.py'},
+  {path:'code/dizione/symbols.py',size:2810,sha256:'e66f42fc7f14f7971151abd28b1c1c4c080e2697552a934ee445afd91e8ee879',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/symbols.py'},
+  {path:'code/dizione/tables.py',size:4439,sha256:'3ea77dd4ce7eb1c11af4ea59befff912c64ab0810c44048acd2f7ac4638ec567',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/tables.py'},
+  {path:'code/dizione/data/abbreviations.txt',size:3265,sha256:'89064821a56c06aa38756642b9774b561edc53399b433f2b2dbc07156c6df2f7',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/abbreviations.txt'},
+  {path:'code/dizione/data/chat.txt',size:2504,sha256:'6b8e80ffca0c15917aff103d5805a0a62b43d7e3fbce5a7c9a4ca0b707eec1ce',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/chat.txt'},
+  {path:'code/dizione/data/endings.txt',size:2657,sha256:'ce4ab4798e96b6adec09d3bd5d1d0413976460cb8d02092377d67bd18f34d9c3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/endings.txt'},
+  {path:'code/dizione/data/exceptions.txt',size:8151,sha256:'978f6687c0c919b59ef391f29d64d2f82ef43d37150ef4b5a88a6c9394c1fcbd',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/exceptions.txt'},
+  {path:'code/dizione/data/function_words.txt',size:5845,sha256:'d74956771ca5dcd8247b2eb9c2ceadcf525ad3e6df621361071a3e1ee6f9e148',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/function_words.txt'},
+  {path:'code/dizione/data/homograph_fixes.txt',size:2880,sha256:'fcaa38ab846ed3f9122c90a027b770e59f37d46581295acb2a797f33e7e5e504',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/homograph_fixes.txt'},
+  {path:'code/dizione/data/homograph_rules.txt',size:2710,sha256:'7971282ac2f3ed80934881f4c9f9a2348b2f1e7634df6947cb5f1847a87782ec',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/homograph_rules.txt'},
+  {path:'code/dizione/data/letters.txt',size:406,sha256:'1cb533378c70c437b952b3938df48f5e94e18187bf612f4881b339ccf5b06882',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/letters.txt'},
+  {path:'code/dizione/data/phrases.txt',size:2506,sha256:'9cd5e6b2ed62cfe838738aae88287a163055ae09493a56568ccdd9daab9183bd',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/phrases.txt'},
+  {path:'code/dizione/data/units.txt',size:3342,sha256:'b1ebe3d00c9da9579e9d6dcef6cd6a843505c82f1553fa7ec111a740b7a06e5a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/units.txt'},
+  {path:'phonemizer/LICENSE.cmudict',size:1754,sha256:'bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/LICENSE.cmudict'},
+  {path:'phonemizer/LICENSE.homograph-data',size:11358,sha256:'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/LICENSE.homograph-data'},
+  {path:'phonemizer/align.json',size:29729,sha256:'864763dbd558a864950266b2c30627f1cad203e75062ee842ee63c653e823b75',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/align.json'},
+  {path:'phonemizer/g2p.json',size:834,sha256:'c518fd839ea0109c0b2b4f778c17506bf0d7653557b8b8c97a4c8dd9883d4432',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/g2p.json'},
+  {path:'phonemizer/g2p.npz',size:1840104,sha256:'eb3fd519ff00e72d850928d2fccb968adc36134bca2f3bda09de7e794c2ed01b',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/g2p.npz'},
+  {path:'phonemizer/homographs.json',size:51956,sha256:'9c3a96fcdf79fa27d1b3686dc6a507c37e4f754966928608ee9ddb617ba39192',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/homographs.json'},
+  {path:'phonemizer/lexicon.json',size:245,sha256:'4d67c1f94b86405a5b8766fb13b8cd92a1371204767dd709582a337e8e0ab334',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/lexicon.json'},
+  {path:'phonemizer/lexicon.tsv',size:3454357,sha256:'3fc930345c6b3cabc533981c4b212fa309eec83913fcdbd42919338270d64b06',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/lexicon.tsv'},
+  {path:'phonemizer/sources.json',size:213,sha256:'f4c54924d30a5bc0bc1e3d7b058adb924484b3fab8541bc8d8bcecfb028fdbad',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/sources.json'},
+  {path:'code/tiny_voca/text.py',size:16746,sha256:'e1c2378243e995096b77baa568d8c8f3b78310566b998fc145fdc673ea82924c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/tiny_voca/text.py'},
+  {path:'tiny-voca-neural-egyptian-fp32.onnx',size:27285164,sha256:'f3099dc042bfb9c66d0f61802c23e11c0f601102c618a751deb3dee4e8716a64',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/tiny-voca-neural-egyptian-fp32.onnx'},
+  {path:'espeak-ng-arz.tar.gz',size:54125348,sha256:'d6d1c6444acd0263b2aebcebf87fe516e3a8708fed012af8607ecb8044e9030f',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/espeak-ng-arz.tar.gz'},
+  {path:'runtime/python-embed.zip',size:11094114,sha256:'8d3f33be9eb810f23c102f08475af2854e50484b8e4e06275e937be61ce3d2fb',url:'https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip'},
+  {path:'runtime/onnxruntime.whl',size:11331482,sha256:'19c2d843eb074f385e8bbb753a40df780511061a63f9def1b216bf53860223fb',url:'https://files.pythonhosted.org/packages/dd/80/76979e0b744307d488c79e41051117634b956612cc731f1028eb17ee7294/onnxruntime-1.20.1-cp312-cp312-win_amd64.whl'},
+  {path:'runtime/numpy.whl',size:12566858,sha256:'0d30c543f02e84e92c4b1f415b7c6b5326cbe45ee7882b6b77db7195fb971e3a',url:'https://files.pythonhosted.org/packages/a6/84/fa11dad3404b7634aaab50733581ce11e5350383311ea7a7010f464c0170/numpy-2.1.3-cp312-cp312-win_amd64.whl'},
+];
+const ASST_VOICE_TOTAL=ASST_VOICE_FILES.reduce((a,f)=>a+f.size,0);
+let _asstVoiceOn=false; try{ _asstVoiceOn=localStorage.getItem('rikazAsstVoice')==='1'; }catch(e){}
+let _asstVoiceReady=false,_asstVoiceBusy=false,_asstVoiceAudio=null;
+function asstVoicePick(voices){
+  const fem=/(female|woman|salma|hoda|layla|laila|amira|nour|noor|zeina|zainab|fatima|mariam|maryam|aisha|asma|dina|hala|rania|sara|sarah|hana|هبة|سلمى|هدى|ليلى|أميرة|نور|زينة|فاطمة|مريم|عائشة|دينا|هالة|رانيا|سارة|هنا)/i;
+  const score=v=>{ const lang=String(v.lang||'').toLowerCase().replace('_','-'); const name=String(v.name||'');
+    let sc=0; if(lang==='ar-eg')sc+=40; else if(lang.startsWith('ar'))sc+=20; else return -1;
+    if(fem.test(name))sc+=30; if(v.localService)sc+=5; if(/natural|neural/i.test(name))sc+=3; return sc; };
+  return (voices||[]).map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0]).map(x=>x[1])[0]||null; }
+function asstVoiceUi(pct){
+  const b=document.getElementById('asstVoiceBtn');
+  if(b) b.textContent=_asstVoiceBusy?('⬇️ جارٍ تنزيل الصوت '+Math.floor(pct||0)+'%')
+    :(!_asstVoiceReady?('⬇️ تنزيل الصوت المصري ('+Math.round(ASST_VOICE_TOTAL/1000000)+' ميجا)')
+    :(_asstVoiceOn?'🔊 قراءة صوتية':'🔇 قراءة صوتية'));
+  const q=document.getElementById('asstQuickVoiceBtn');
+  if(q)q.textContent=_asstVoiceOn?'🔊':'🔇'; }
+async function asstVoiceRefresh(){
+  try{ const st=await invoke('voice_pack_status',{files:ASST_VOICE_FILES});
+    _asstVoiceReady=!!(st&&st.ready); }catch(e){ _asstVoiceReady=false; }
+  asstVoiceUi(); return _asstVoiceReady; }
+async function asstVoiceDownload(){
+  if(_asstVoiceBusy) return {status:'busy'};
+  _asstVoiceBusy=true; asstVoiceUi(0);
+  let doneBytes=0;
+  try{
+    for(const f of ASST_VOICE_FILES){
+      let begin=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
+      if(begin&&begin.installed){ doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL); continue; }
+      let offset=Number(begin&&begin.partBytes)||0;
+      let failures=0;
+      for(;;){
+        try{
+          const headers=offset>0?{Range:'bytes='+offset+'-'}:{};
+          const res=await fetch(f.url,{headers,cache:'no-store'});
+          if(res&&res.status===416&&offset>0){
+            await invoke('voice_file_truncate',{path:f.path}); offset=0;
+            throw new Error('HTTP 416'); }
+          if(!res||!(res.ok||res.status===206)) throw new Error('HTTP '+String(res&&res.status));
+          if(offset>0&&res.status===200){
+            await invoke('voice_file_truncate',{path:f.path}); offset=0; }
+          const reader=(res.body&&res.body.getReader)?res.body.getReader():null;
+          if(!reader) throw new Error('تعذّرت قراءة التنزيل');
+          for(;;){
+            const r=await reader.read(); if(r.done) break;
+            const chunk=r.value; if(!chunk||!chunk.length) continue;
+            if(offset+chunk.length>f.size) throw new Error('ملف الصوت أكبر من المعلن');
+            for(let i=0;i<chunk.length;i+=1048576){
+              const piece=chunk.subarray(i,Math.min(chunk.length,i+1048576));
+              await invoke('voice_file_write_chunk',{path:f.path,offset,
+                data:RikazLicShim.Buf.from(piece).toString('base64')});
+              offset+=piece.length;
+            }
+            asstVoiceUi((doneBytes+offset)*100/ASST_VOICE_TOTAL);
+          }
+          if(offset!==f.size) throw new Error('نزّل ناقص: '+offset+' من '+f.size);
+          await invoke('voice_file_finalize',{path:f.path,sha256:f.sha256,size:f.size});
+          break;
+        }catch(e){
+          failures++;
+          if(failures>12) throw e;
+          await new Promise(r=>setTimeout(r,Math.min(30000,2000*Math.pow(2,failures-1))));
+          const b2=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
+          offset=Number(b2&&b2.partBytes)||0;
+        }
+      }
+      doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL);
+    }
+    showToast('جارٍ تجهيز الصوت المصري…');
+    await invoke('voice_pack_prepare');
+    _asstVoiceReady=true; _asstVoiceOn=true;
+    try{ localStorage.setItem('rikazAsstVoice','1'); }catch(e){}
+    showToast('الصوت المصري جاهز ✓');
+    asstSpeak('تمام، الصوت المصري جاهز، وهقرأ الردود بيه.');
+    return {status:'ready'};
+  }catch(e){
+    showToast('❌ توقف تنزيل الصوت — اضغط الزر للاستئناف من حيث وقف');
+    return {status:'failed',error:String(e&&e.message||e)};
+  }finally{ _asstVoiceBusy=false; asstVoiceUi(); }
+}
+function asstVoiceToggle(){
+  if(!_asstVoiceReady&&!_asstVoiceBusy){ asstVoiceDownload(); return; }
+  _asstVoiceOn=!_asstVoiceOn;
+  try{ localStorage.setItem('rikazAsstVoice',_asstVoiceOn?'1':'0'); }catch(e){}
+  if(!_asstVoiceOn){ try{ speechSynthesis.cancel(); }catch(e){}
+    if(_asstVoiceAudio){ try{ _asstVoiceAudio.pause(); }catch(e){} _asstVoiceAudio=null; } }
+  asstVoiceUi();
+  if(_asstVoiceOn) asstSpeak('تمام، هقرأ الردود بالصوت المصري.'); }
+function asstSpeakFallback(clean){
+  if(!('speechSynthesis' in window))return;
+  try{ speechSynthesis.cancel();
+    const voice=asstVoicePick(speechSynthesis.getVoices());
+    const parts=clean.match(/[^.!؟\n]{1,180}(?:[.!؟]+|$)/g)||[clean];
+    parts.forEach(part=>{ const u=new SpeechSynthesisUtterance(part.trim());
+      u.lang=(voice&&voice.lang)||'ar-EG'; if(voice)u.voice=voice;
+      u.rate=0.95; u.pitch=1.05; speechSynthesis.speak(u); });
+  }catch(e){} }
+async function asstSpeak(text){ if(!_asstVoiceOn)return;
+  const clean=String(text||'').replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF*_#>|]/gu,' ').replace(/\s+/g,' ').trim();
+  if(!clean)return;
+  if(_asstVoiceReady){
+    try{
+      if(_asstVoiceAudio){ _asstVoiceAudio.pause(); _asstVoiceAudio=null; }
+      const b64=await invoke('voice_speak',{text:clean});
+      const bin=atob(b64); const bytes=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+      const url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
+      _asstVoiceAudio=new Audio(url);
+      _asstVoiceAudio.onended=()=>{ URL.revokeObjectURL(url); _asstVoiceAudio=null; };
+      await _asstVoiceAudio.play();
+      return;
+    }catch(e){ /* الصوت المصري تعثر: الاحتياطي يقرأ */ }
+  }
+  asstSpeakFallback(clean); }
+try{ if('speechSynthesis' in window) speechSynthesis.onvoiceschanged=()=>{}; }catch(e){}
 function asstPush(who,text){ const log=document.getElementById('asstLog'); if(!log)return;
   const d=document.createElement('div'); d.textContent=text;
   d.style.cssText='padding:9px 13px;border-radius:12px;max-width:85%;line-height:1.7;'+(who==='me'?'align-self:flex-start;background:var(--g);color:#fff':'align-self:flex-end;background:var(--bgc2);border:1px solid var(--brd);color:var(--tx)');
-  log.appendChild(d); log.scrollTop=log.scrollHeight; }
+  log.appendChild(d); log.scrollTop=log.scrollHeight; if(who==='bot')asstSpeak(text); }
 async function asstData(){
   try{ await acctRefreshStockDerived(); }catch(e){}
   let todaySales=0,todayInvoices=0,yesterdaySales=0,yesterdayInvoices=0,frozenNote=''; let _custody=[]; let expensesToday=0,expensesTotal=0;
@@ -17673,7 +17851,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.13';
+const APP_VERSION = '1.3.15';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -19436,7 +19614,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','asstVoiceToggle','wipePwSubmit','wipePwClose'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){

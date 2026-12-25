@@ -172,3 +172,14 @@ test('dynamic entity rows: EL sentinel escaped in template, dispatcher tolerates
   // the generated attribute parses and yields the sentinel the dispatcher maps
   assert.deepEqual(JSON.parse('["\\u0001EL",0]'), ['\u0001EL', 0]);
 });
+
+test('M78 mutation guards a customer with balance but no invoice', () => {
+  // CI shard 3/8 on 1.3.13: MISS M78 ERROR reading 'num'. Rows include
+  // closing-balance customers with inv undefined; the mutated cell must
+  // show the auto number where an invoice exists and '—' otherwise, so
+  // the case fails on the number (KILL) instead of crashing (ERROR).
+  const m = read('tests/import-regression/mutate.mjs');
+  assert.ok(!m.includes('"esc(inv.num)"'), 'unguarded inv.num mutation crashes the case');
+  assert.equal((m.match(/inv\?esc\(inv\.num\):'—'/g) || []).length, 3,
+    'all three M78 definitions guard inv');
+});

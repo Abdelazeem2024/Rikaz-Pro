@@ -670,7 +670,7 @@ const MUTATIONS = [
     target: 'T9', guard: 'manual invoice number shown, auto number never',
     transform: replaceOnce(
       "_refOf(inv)?esc(_refOf(inv)):'—'",
-      "esc(inv.num)"),
+      "inv?esc(inv.num):'—'"),
   },
   {
     id: 'M79', name: 'the printed return shows the live balance instead of the stored one',
@@ -3695,7 +3695,7 @@ const REPOINTED_123 = {
   "M74": { transform: replaceOnce("<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`});", "<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${document.getElementById('clTbody').innerHTML}</tbody></table>`});") },
   "M76": { transform: replaceOnce("  window.__printEsc=ev=>{ if(ev.key==='Escape') closePrint(); };", "  window.__printEsc=null;") },
   "M77": { transform: replaceOnce("  catch(e){ closePrint(); showToast('❌ تعذّر تجهيز نافذة الطباعة: '+(e&&e.message||e)); }", "  catch(e){ showToast('❌ تعذّر تجهيز نافذة الطباعة: '+(e&&e.message||e)); }") },
-  "M78": { transform: replaceOnce("_refOf(inv)?esc(_refOf(inv)):'—'", "esc(inv.num)") },
+  "M78": { transform: replaceOnce("_refOf(inv)?esc(_refOf(inv)):'—'", "inv?esc(inv.num):'—'") },
   "M80": { transform: replaceOnce("@font-face{font-family:'Cairo';font-style:normal;font-weight:400 900;font-display:swap;src:url(fonts/cairo-latin.woff2) format('woff2');}", "@font-face{font-family:'Cairo';font-style:normal;font-weight:400 900;font-display:swap;src:url(https://fonts.gstatic.com/s/cairo/v31/x.woff2) format('woff2');}") },
   "M83": { transform: replaceOnce("  if(acctSameId(document.getElementById('clEditId')?.value,id)) clearCl();", "  /* mutation: the form keeps the deleted client */") },
   "M84": { rustBreak: ["main", "fn kv_get(state: State<DbState>, store: String, id: String) -> Result<Option<String>, String> {\n    check_store(&store)?;\n    check_id(&id)?;\n    let conn = state\n        .0\n        .lock()\n        .map_err(|e| format!(\"تعذّر الوصول إلى قاعدة البيانات: {}\", e))?;", "fn kv_get(state: State<DbState>, store: String, id: String) -> Result<Option<String>, String> {\n    check_store(&store)?;\n    check_id(&id)?;\n    let conn = state.0.lock().unwrap();"] },
@@ -4113,7 +4113,7 @@ const REPOINTED_136 = {
   "M42": { name: "an existing backup file is overwritten again (all three no-overwrite guards removed)", rustBreak: ['main', [["    if final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", filename));\n    }\n", ""], ["    if no_overwrite && final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", final_path.display()));\n    }\n", ""], ["    if sess.no_overwrite && sess.final_path.exists() {\n        return Err(fail(&sess, format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", sess.final_path.display())));\n    }\n", ""]]] },
   "M63": { transform: replaceOnce("    const saved=await saveDialogStreamed(filename,payload,null);", "    const saved={path:'x',sha256:'0'.repeat(64)}; /* mutation: no export before delete */") },
   "M64": { transform: replaceOnce("  try{ for(const st of storesToClear) rowsByStore[st]=await _rawRowsStrict(st); }", "  try{ for(const st of storesToClear) rowsByStore[st]=(await idbAll(st)).map(r=>({id:r.id})); } /* mutation: parsed rows only */") },
-  "M78": { name: "the last-invoice report shows the auto invoice number instead of the manual one", transform: replaceOnce("_refOf(inv)?esc(_refOf(inv)):'—'", "esc(inv.num)") },
+  "M78": { name: "the last-invoice report shows the auto invoice number instead of the manual one", transform: replaceOnce("_refOf(inv)?esc(_refOf(inv)):'—'", "inv?esc(inv.num):'—'") },
   "M90": { transform: compose(
       replaceOnce("  if(n2(cashRaw)>total) return showAlert('retAlert','ae','❌ المبلغ المسترد نقدًا ('+fmt(n2(cashRaw))+') أكبر من إجمالي المرتجع ('+fmt(total)+') — صحّح الرقم أولاً');", "  /* mutation: cash above the return total allowed */"),
       replaceOnce("  if(n2(cashRaw)>n2(_refundCap))", "  if(false) /* mutation: refund cap removed */"),
