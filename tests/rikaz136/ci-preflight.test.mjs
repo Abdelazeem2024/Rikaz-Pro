@@ -152,3 +152,23 @@ test('print-to-pdf retries with a fresh profile (one Chrome flake must not red a
   assert.match(pp, /'chrome-'\+attempt/, 'each attempt uses a fresh Chrome profile');
   assert.match(pp, /timeout:60000/, 'print timeout is 60s, not the old 20s');
 });
+
+test('dynamic entity rows: EL sentinel escaped in template, dispatcher tolerates literal', () => {
+  // 1.3.12 device defect: typing «كال» in invoice item showed no dropdown.
+  // addRow/addRetRow build data-args in a template literal, where a single
+  // backslash-u0001 becomes a literal control char in the attribute;
+  // JSON.parse then throws, args=[], and filterInvProd(undefined) dies.
+  // Static HTML fields (custody) were fine because the attribute text
+  // itself carries the escape. Guard both layers.
+  const html = read('index.html');
+  for (const fn of ['filterInvProd', 'openInvProdDrop', 'filterRetProd', 'openRetProdDrop']) {
+    const line = html.split('\n').find(l => l.includes('"' + fn + '"') && l.includes('data-args'));
+    assert.ok(line, fn + ' row template present');
+    assert.ok(line.includes('\\\\u0001EL'),
+      fn + ' template must escape the sentinel (double backslash) or typing shows no dropdown: ' + line.trim());
+  }
+  assert.match(html, /replace\(\/\\u0001EL\/g,'\\\\u0001EL'\)/,
+    'dispatcher must sanitize a literal sentinel before JSON.parse');
+  // the generated attribute parses and yields the sentinel the dispatcher maps
+  assert.deepEqual(JSON.parse('["\\u0001EL",0]'), ['\u0001EL', 0]);
+});

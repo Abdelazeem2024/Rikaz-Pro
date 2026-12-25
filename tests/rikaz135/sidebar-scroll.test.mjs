@@ -1215,13 +1215,15 @@ test('note 38: last invoice respects delegate/route, reversal and createdAt', as
   const clients = [{ id: 1, delegateId: 7, route: 'الأحد' }];
   const invs = [
     { id: 1, clientId: 1, num: 11, delegateId: 7, route: 'الأحد', date: '2026-01-05', createdAt: 100 },
-    { id: 2, clientId: 1, num: 12, delegateId: 7, route: 'الأحد', date: '2026-01-05', createdAt: 200 },
+    { id: 2, clientId: 1, num: 12, refNum: 'يدوي-77', delegateId: 7, route: 'الأحد', date: '2026-01-05', createdAt: 200 },
     { id: 3, clientId: 1, num: 13, delegateId: 7, route: 'الأحد', date: '2026-01-09', createdAt: 300, kind: 'reversal' },
-    { id: 4, clientId: 1, num: 14, delegateId: 8, route: 'الاثنين', date: '2026-01-10', createdAt: 400 }];
+    { id: 4, clientId: 1, num: 14, refNum: 'يدوي-88', delegateId: 8, route: 'الاثنين', date: '2026-01-10', createdAt: 400 }];
   // same-day tie by createdAt (12), reversal 13 and other delegate 14 ignored
-  assert.match(await run(7, 'الأحد', invs, clients), /INV-12/);
-  assert.match(await run(8, null, invs, clients), /INV-14/);
-  assert.doesNotMatch(await run(7, 'الاثنين', invs, clients), /INV-/);
+  const h7 = await run(7, 'الأحد', invs, clients);
+  assert.match(h7, /<td>77<\/td>/); assert.doesNotMatch(h7, /يدوي/); assert.doesNotMatch(h7, /INV-12/); // owner 2026-12-25: number only, no «يدوي» beside it
+  assert.match(h7, /<th>اسم العميل<\/th><th>خط السير<\/th><th>رقم الفاتورة<\/th><th>تاريخ آخر فاتورة<\/th>/);
+  assert.match(await run(8, null, invs, clients), /<td>88<\/td>/);
+  assert.doesNotMatch(await run(7, 'الاثنين', invs, clients), /<td>88<\/td>/);
 });
 
 test('note 39: statement same-filter later diff; all-clients frozen footing', async () => {
@@ -1455,7 +1457,7 @@ test('note 43: assistant compound questions — top clients, overdue, month vs m
   // asstData wiring: aging/month/top-sales/last-sale computed from the book
   assert.match(html, /const _aging=acctAging\(book,td\(\),90\);/);
   assert.match(html, /monthCompare=\{curSales:_curLed\.total\.sales/);
-  assert.match(html, /topSalesClients=acctClientLedger\(book,\{bl:'history'\}\)\.rows/);
+  assert.match(html, /clientSales=acctClientLedger\(book,\{bl:'history'\}\)\.rows/);
   assert.match(html, /lastSaleDays:_ls\?acctAgeDays\(_ls,td\(\)\):null/);
 });
 
@@ -1499,7 +1501,7 @@ test('note 50: every report checked one by one — optional columns rail on all 
     'rpanel-client': ['route','delegate','opening','returnsGross','retDeducted','cashRefund','adjNet'],
     'rpanel-balance': ['route','delegate','opening','returnsGross','retDeducted','cashRefund','adjNet'],
     'rpanel-route': ['route','delegate','opening','returnsGross','retDeducted','cashRefund','adjNet','movement'],
-    'rpanel-lastinvrep': ['route','since','overdue'],
+    'rpanel-lastinvrep': ['since','overdue'],
     'rpanel-bs': ['itemType','retQty','returnsGross'],
     'rpanel-overdue': ['route','lastActivity'],
     'rpanel-returnsrep': ['manualRef','items','retDeducted','cashRefund'],

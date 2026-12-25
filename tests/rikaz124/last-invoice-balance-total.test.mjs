@@ -40,10 +40,16 @@ test('balance column total is the sum of the displayed rows only', () => {
 });
 
 test('total renders in tfoot under الرصيد and prints with the report', () => {
-  assert.ok(seg.includes("(2+(_lc.has('route')?1:0)+(_lc.has('since')?1:0))"));
-  // note 50: route/since/overdue optional left checkboxes; core العميل/آخر فاتورة/الرصيد,
-  // footer total always sits under الرصيد whatever optional columns are shown
-  assert.ok(seg.includes("<th>العميل</th>'+(_lc.has('route')?'<th>خط السير</th>':'')+'<th>آخر فاتورة</th>'"));
+  assert.ok(seg.includes("(4+(_lc.has('since')?1:0))"));
+  // owner 2026-12-25: default columns exactly اسم العميل/خط السير/رقم الفاتورة
+  // (manual refNum only, never the auto num, no «يدوي» beside it)/تاريخ آخر فاتورة/الرصيد, delegate name
+  // on top; since/overdue stay optional left checkboxes, total under الرصيد
+  assert.ok(seg.includes("'<table><thead><tr><th>اسم العميل</th><th>خط السير</th><th>رقم الفاتورة</th><th>تاريخ آخر فاتورة</th>'"));
+  assert.ok(seg.includes("_refOf(inv)?esc(_refOf(inv)):'—'"));
+  // owner 2026-12-25: a leading «يدوي» prefix is dropped for display here
+  assert.ok(seg.includes("replace(/^يدوي(?:\\s*[-–—:]\\s*|\\s+)/,'')"));
+  assert.ok(!seg.includes('esc(inv.num)'), 'auto invoice number never shown');
+  assert.ok(seg.includes("المندوب: <b>'+esc(_dlName)+'</b>"));
   assert.ok(seg.includes("(_lc.has('since')?'<th>منذ آخر فاتورة (أيام)</th>':'')+'<th>الرصيد</th>'"));
   // print reuses the same innerHTML, so the footer prints too
   assert.match(html, /function printLastInvRep\(\)\{ if\(!_printGuard\('rLiOut'\)\) return; openPrintWin\(document\.getElementById\('rLiOut'\)\.innerHTML,'report','تقرير آخر فاتورة بالخط'\); \}/);

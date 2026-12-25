@@ -187,33 +187,41 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T9', group: 'T',
-      title: 'B9: one invoice-number label — the customer value is printed as a reference',
+      title: 'B9: last-invoice-by-route default columns exactly customer/route/manual number/date/balance, delegate on top',
       run: async ctx => {
         const r = await ctx.app.run(`
           const cl=Object.assign({},C.clients[0],{id:98809,name:'عميل آخر فاتورة T9',delegateId:null,route:'الشمال',blacklisted:false});
           await idbPut('clients',cl); C.clients.push(cl);
-          await idbPut('invoices',{id:'inv-t9',num:99109,refNum:'REF-T9-ONLY',date:'2026-12-10',clientId:98809,
+          await idbPut('invoices',{id:'inv-t9',num:99109,refNum:'يدوي-REF-T9-ONLY',date:'2026-12-10',clientId:98809,
             delegateId:null,route:'الشمال',net:700,paid:200,remain:500,createdAt:Date.now(),
             items:[{prodId:901,prodName:'صنف حالي 1',itemType:'مغذي',qty:7,price:100,total:700}]});
           await rebuildClientBAL(98809);
+          document.getElementById('rLiOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=false;});
+          await genLastInvRep();
+          const defaultHtml=document.getElementById('rLiOut').innerHTML;
           document.getElementById('rLiOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
           await genLastInvRep();
           printLastInvRep();
-          ${READ_PRINT}
+          const __print=(()=>{ ${READ_PRINT} })();
+          return {...__print, defaultHtml};
         `);
         ctx.check('the last-invoice report prints', r.ok === true, JSON.stringify(r).slice(0, 200));
         if (!r.ok) return { ok: false };
         const ths = [...r.html.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
-        ctx.check('the redesigned columns are exact (no reference column)', ths.join('|')==='العميل|خط السير|آخر فاتورة|منذ آخر فاتورة (أيام)|الرصيد|حالة التأخر', ths.join(' | '));
-        ctx.check('the old "manual invoice number" label is gone from the print', !r.html.includes('رقم الفاتورة (يدوي)'), 'print html');
-        const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
-        ctx.check('the old label is gone from the source too', !src.includes('رقم الفاتورة (يدوي)'), 'index.html');
+        const dths = [...r.defaultHtml.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
+        ctx.check('default columns exact: customer/route/manual number/date/balance',
+          dths.join('|')==='اسم العميل|خط السير|رقم الفاتورة|تاريخ آخر فاتورة|الرصيد', dths.join(' | '));
+        ctx.check('optional left columns add only since/overdue',
+          ths.join('|')==='اسم العميل|خط السير|رقم الفاتورة|تاريخ آخر فاتورة|منذ آخر فاتورة (أيام)|الرصيد|حالة التأخر', ths.join(' | '));
+        ctx.check('delegate name on top', r.defaultHtml.includes('المندوب: <b>الكل</b>'), r.defaultHtml.slice(0, 200));
+        ctx.check('manual invoice number shown without «يدوي» beside it, auto number never',
+          r.defaultHtml.includes('REF-T9-ONLY') && !r.defaultHtml.includes('يدوي') && !r.defaultHtml.includes('99109'), r.defaultHtml.slice(0, 400));
         ctx.check('the seeded client row prints with its 500 balance',
           r.html.includes('عميل آخر فاتورة T9') && /٥٠٠|500/.test(r.html), r.html.slice(0, 400));
         ctx.check('the balance column carries a foot total (الإجمالي) in print',
           r.html.includes('<tfoot>') && r.html.includes('الإجمالي'), r.html.slice(-400));
-        ctx.check('the customer reference value is not smuggled back as a column value',
-          !r.html.includes('REF-T9-ONLY'), 'refNum in last-invoice print');
+        ctx.check('route and last invoice date print',
+          r.html.includes('الشمال') && r.html.includes('2026'), r.html.slice(0, 400));
         return { headers: ths };
       },
     },

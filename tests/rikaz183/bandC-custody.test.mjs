@@ -115,7 +115,7 @@ test('moves ledger: unload/damage/loss/correction/transfer signs + validation', 
   const ctx = { delegateIds: [5, 9], productIds: [100] };
   assert.deepEqual(C.custodyValidateMove({ kind: 'load', delegateId: 5, prodId: 100, qty: 20, date: '2026-12-22' }, ctx), []);
   assert.ok(C.custodyValidateMove({ kind: 'load', delegateId: 5, prodId: 999, qty: 1, date: '2026-12-22' }, ctx).length, 'unregistered item refused');
-  assert.ok(C.custodyValidateMove({ kind: 'damage', delegateId: 5, prodId: 100, qty: 1, date: '2026-12-22' }, ctx).length, 'damage needs reason');
+  assert.deepEqual(C.custodyValidateMove({ kind: 'damage', delegateId: 5, prodId: 100, qty: 1, date: '2026-12-22' }, ctx), [], 'damage note optional (owner 2026-12-25)');
   assert.ok(C.custodyValidateMove({ kind: 'transfer', delegateId: 5, toDelegateId: 5, prodId: 100, qty: 1, date: '2026-12-22' }, ctx).length, 'transfer to self refused');
   assert.ok(C.custodyValidateMove({ kind: 'load', delegateId: 5, prodId: 100, qty: -1, date: '2026-12-22' }, ctx).length, 'negative load refused');
 });

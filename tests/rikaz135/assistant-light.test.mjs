@@ -68,3 +68,68 @@ test('note44 per-screen suggestions + Ctrl+K quick ask + pack test', () => {
   assert.match(html, /اختبر الحزمة/);
   assert.match(html, /المحرك شغال ✅/);
 });
+
+test('customer total sales by name, numbers from program ledger', () => {
+  const d = { clients: [{ name: 'عبدالعظيم', remain: 400 }, { name: 'سارة', remain: 0 }],
+    clientSales: [{ name: 'عبدالعظيم', sales: 12500, count: 7 }, { name: 'سارة', sales: 0, count: 0 }],
+    products: [], delegates: [], custody: [] };
+  for (const q of ['اجمالي مبيعات عبدالعظيم', 'إجمالي مبيعات عبدالعظيم كام؟',
+    'مبيعات عبدالعظيم', 'عبدالعظيم اشترى بكام؟', 'باعنا لعبدالعظيم بكام؟'])
+    assert.match(A.asstAnswerCtx(q, d, {}).text, /إجمالي مبيعات عميل عبدالعظيم: 12,500\.00 جنيه \(7 فاتورة\)/, q);
+  assert.match(A.asstAnswerCtx('مبيعات سارة', d, {}).text, /0\.00 جنيه \(0 فاتورة\)/);
+  assert.match(A.asstAnswerCtx('اجمالي مبيعات', d, {}).text, /مبيعات مين/);
+  assert.match(html, /clientSales=acctClientLedger\(book,\{bl:'history'\}\)/);
+  // delegate, both, duplicate and similar names
+  const d2 = { clients: [{ name: 'عبدالعظيم', remain: 0 }, { name: 'أحمد محمد', remain: 0 }, { name: 'أحمد محمود', remain: 0 }],
+    clientSales: [{ name: 'عبدالعظيم', sales: 100, count: 1 }, { name: 'أحمد محمد', sales: 200, count: 2 }, { name: 'أحمد محمود', sales: 300, count: 3 }],
+    delegateSales: [{ name: 'عبدالعظيم', sales: 900, count: 9 }, { name: 'سامي', sales: 500, count: 5 }],
+    products: [], delegates: [{ name: 'سامي' }], custody: [] };
+  assert.match(A.asstAnswerCtx('اجمالي مبيعات سامي', d2, {}).text, /إجمالي مبيعات مندوب سامي: 500\.00/);
+  const both = A.asstAnswerCtx('اجمالي مبيعات عبدالعظيم', d2, {}).text;
+  assert.match(both, /اسم مكرر/); assert.match(both, /عميل عبدالعظيم: 100\.00/);
+  assert.match(both, /مندوب عبدالعظيم: 900\.00/);
+  const sim = A.asstAnswerCtx('اجمالي مبيعات أحمد', d2, {}).text;
+  assert.match(sim, /اسم مكرر/); assert.match(sim, /أحمد محمد: 200\.00/);
+  assert.match(sim, /أحمد محمود: 300\.00/);
+  assert.match(html, /delegateSales=acctDelegateLedger\(book,null,null\)/);
+});
+
+test('debt, commission, last invoice by name; duplicate similar listed', () => {
+  const d = { clients: [{ name: 'محمد', remain: 750 }, { name: 'أحمد محمد', remain: 200 }, { name: 'أحمد محمود', remain: 300 }],
+    clientSales: [], delegateSales: [{ name: 'عبدالعظيم', sales: 900, count: 9, comm: 450, payable: 150 }],
+    invoices: [{ client: 'محمد', net: 1000, date: '2026-12-01', ref: '11' },
+      { client: 'محمد', net: 2500, date: '2026-12-20', ref: '25' }],
+    products: [], delegates: [{ name: 'عبدالعظيم' }], custody: [] };
+  assert.match(A.asstAnswerCtx('مديونية محمد', d, {}).text, /750\.00/);
+  assert.match(A.asstAnswerCtx('محمد عليه كام', d, {}).text, /750\.00/);
+  assert.match(A.asstAnswerCtx('عمولة عبدالعظيم', d, {}).text, /عمولة المندوب عبدالعظيم: 450\.00 جنيه، المتبقي 150\.00/);
+  assert.match(A.asstAnswerCtx('عمولة المندوب عبدالعظيم', d, {}).text, /450\.00/);
+  assert.match(A.asstAnswerCtx('آخر فاتورة ل محمد', d, {}).text, /2026-12-20، 2,500\.00 جنيه، رقم الفاتورة 25/);
+  const dup = A.asstAnswerCtx('مديونية أحمد', d, {}).text;
+  assert.match(dup, /اسم مكرر/); assert.match(dup, /أحمد محمد: 200\.00/); assert.match(dup, /أحمد محمود: 300\.00/);
+});
+
+test('general intent mapping: model intent+name only, numbers from program', () => {
+  const core2 = html.split('/*B8-CORE-START*/')[1].split('/*B8-CORE-END*/')[0];
+  const B = new Function(core2 + ';return{asstAnswerCtx,asstIntentParse,asstIntentQuery,asstIntentPrompt};')();
+  const d = { clients: [{ name: 'عبدالعظيم', remain: 400, phone: '0100' }],
+    clientSales: [{ name: 'عبدالعظيم', sales: 12500, count: 7 }],
+    delegateSales: [{ name: 'عبدالعظيم', sales: 900, count: 9, comm: 450, payable: 150 }],
+    invoices: [{ client: 'عبدالعظيم', net: 2500, date: '2026-12-20', ref: '25' }],
+    products: [{ name: 'يوريا', price: 950, stockDerived: 3, minStock: 10 }],
+    delegates: [{ name: 'عبدالعظيم' }], custody: [], todaySales: 100, todayInvoices: 1 };
+  const via = model => B.asstAnswerCtx(B.asstIntentQuery(B.asstIntentParse(model)), d, {}).text;
+  assert.match(via('{"intent":"sales_total","name":"عبدالعظيم"}'), /اسم مكرر.*12,500\.00.*900\.00/);
+  assert.match(via('{"intent":"debt","name":"عبدالعظيم"}'), /400\.00/);
+  assert.match(via('{"intent":"commission","name":"عبدالعظيم"}'), /450\.00/);
+  assert.match(via('{"intent":"last_invoice","name":"عبدالعظيم"}'), /2,500\.00/);
+  assert.match(via('{"intent":"stock","name":"يوريا"}'), /يوريا/);
+  assert.match(via('{"intent":"today_sales","name":""}'), /100\.00/);
+  // model numbers/invented intents never pass
+  assert.equal(B.asstIntentParse('{"intent":"sales_total","name":"عبدالعظيم 99999"}').name, 'عبدالعظيم');
+  assert.equal(B.asstIntentParse('{"intent":"hack","name":"x"}'), null);
+  assert.equal(B.asstIntentParse('مبيعاته 5000'), null);
+  assert.match(B.asstIntentPrompt('سؤال'), /JSON فقط/);
+  assert.match(html, /async function asstResolve/);
+  assert.match(html, /topic==='unknown'[\s\S]{0,400}asstIntentPrompt/);
+});

@@ -79,7 +79,8 @@ test('negative custody warning after over-deduction; validation', () => {
   assert.ok(c.warnings.some(w => w.includes('عهدة سالبة') && w.includes('كالسيوم')));
   assert.match(html, /kind==='damage'\|\|kind==='unload'[\s\S]{0,400}عهدة سالبة/, 'save warns');
   const ctx = { delegateIds: [5], productIds: [100], today: D };
-  assert.ok(C.custodyValidateMove({ kind: 'damage', delegateId: 5, prodId: 100, qty: 1, date: D }, ctx).length, 'damage needs reason');
+  for (const k of ['damage','loss','correction']) assert.deepEqual(C.custodyValidateMove({ kind: k, delegateId: 5, prodId: 100, qty: 1, date: D }, ctx), [], k+' note optional (owner 2026-12-25)');
+  assert.ok(html.includes('ملاحظة / سبب (اختياري)'), 'note labelled optional');
   assert.deepEqual(C.custodyValidateMove({ kind: 'unload', delegateId: 5, prodId: 100, qty: 1, date: D }, ctx), []);
 });
 

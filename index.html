@@ -1202,7 +1202,7 @@ img{max-width:100%}
             <div class="fg"><label>خط السير</label><select class="fc" id="rLiRoute"><option value="">-- الكل --</option></select></div>
           </div>
           <div class="br"><button class="btn bg" data-act-click="134">عرض</button><button class="btn bgo" data-act-click="135">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rLiOut"]'>💬 واتساب</button></div>
-          <div class="rep-wrap"><div id="rLiOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="since" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> منذ آخر فاتورة (أيام)</label><label class="chk-month"><input type="checkbox" class="repCol" value="overdue" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> حالة التأخر</label></div></div>
+          <div class="rep-wrap"><div id="rLiOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="since" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> منذ آخر فاتورة (أيام)</label><label class="chk-month"><input type="checkbox" class="repCol" value="overdue" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> حالة التأخر</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-bs">
           <div class="card-title">⭐ الأصناف الأكثر والأقل مبيعاً</div>
@@ -1352,7 +1352,7 @@ img{max-width:100%}
             <div class="fg" id="custToWrap" style="display:none"><label>إلى المندوب ✱</label><select class="fc" id="custToDl"><option value="">-- اختر مندوب --</option></select></div>
             <div class="fg"><label>الكمية ✱</label><input class="fc" type="number" id="custQty" step="any" placeholder="0"></div>
             <div class="fg"><label>التاريخ ✱</label><input class="fc" type="date" id="custDate" lang="ar-EG" dir="ltr"></div>
-            <div class="fg"><label>ملاحظة / سبب</label><input class="fc" id="custNote" placeholder="مطلوب في التلف والفقد والتصحيح"></div>
+            <div class="fg"><label>ملاحظة / سبب (اختياري)</label><input class="fc" id="custNote" placeholder="اختياري"></div>
           </div>
           <input type="hidden" id="custEditId">
           <div class="br">
@@ -3173,7 +3173,6 @@ function acctValidateDoc(kind,rec,ctx){
     if(q===null||!Number.isFinite(q)||q===0) errs.push('كمية حركة العهدة لا تكون صفرًا');
     else if(rec.kind!=='correction'&&q<0) errs.push('كمية حركة العهدة لا تكون سالبة إلا في التصحيح');
     if(q!==null&&Number.isFinite(q)&&Math.abs(q*100-Math.round(q*100))>1e-6) errs.push('كمية حركة العهدة بأكثر من خانتين عشريتين');
-    if(['damage','loss','correction'].includes(String(rec.kind||''))&&!String(rec.note||'').trim()) errs.push('سبب حركة العهدة مطلوب في التلف/الفقد/التصحيح');
     if(ctx.closedThrough&&rec.date&&isoDate(String(rec.date))&&isoDate(String(rec.date))<=ctx.closedThrough)
       errs.push('الفترة مقفلة حتى '+ctx.closedThrough+' — سجّل الحركة في الفترة المفتوحة');
     const _cd=rec.date?isoDate(String(rec.date)):null;
@@ -11772,8 +11771,7 @@ function custodyValidateMove(rec,ctx){
     errs.push('تاريخ حركة العهدة قبل الحد الأدنى المعقول 2000-01-01');
   if(ctx.closedThrough&&custIso(rec.date)&&custIso(rec.date)<=ctx.closedThrough)
     errs.push('الفترة مقفلة حتى '+ctx.closedThrough+' — سجّل الحركة في الفترة المفتوحة');
-  if(['damage','loss','correction'].includes(rec.kind)&&!String(rec.note||'').trim())
-    errs.push('السبب مطلوب في التلف/الفقد/التصحيح');
+  // owner 2026-12-25: custody note/reason is optional, never blocks saving
   if(rec.kind==='transfer'){
     if(rec.toDelegateId===null||rec.toDelegateId===undefined||rec.toDelegateId==='') errs.push('المندوب المستلم مطلوب في التحويل');
     else if(custSameId(rec.toDelegateId,rec.delegateId)) errs.push('التحويل لنفس المندوب لا معنى له');
@@ -12210,7 +12208,7 @@ function asstAnswerCtx(q,data,ctxIn){
   const nameHit=list=>{ let best=null,bestLen=-1;
     for(const x of list){ if(!x||!x.name) continue; const n=asstNorm(x.name);
       for(const v of [n,n.replace(/^ال/,'')]){
-        if(v&&(' '+t+' ').includes(' '+v+' ')||v&&(' '+t+' ').includes(' و'+v+' ')){
+        if(v&&(' '+t+' ').includes(' '+v+' ')||v&&(' '+t+' ').includes(' و'+v+' ')||v&&(' '+t+' ').includes(' ل'+v+' ')){
           if(v.length>bestLen){ best=x; bestLen=v.length; } } } }
     return best; };
   const byName=(list,name)=>name?(list.find(x=>asstNorm(x&&x.name)===asstNorm(name))||null):null;
@@ -12248,7 +12246,7 @@ function asstAnswerCtx(q,data,ctxIn){
   if(ctx.topic==='products'&&any('والعملاء','العملاء'))
     return done(pre+'عدد العملاء: '+clients.length+' عميل.',{topic:'clients'});
   // phone — before custody «تلف» and farewell «باي» can hijack it (1.1.92)
-  if(any('موبايل','تلفون','تليفون','هاتف')){ // موبايله/تلفونه كمان
+  if(any('موبايل','تلفون','تليفون','هاتف')||(has('رقم')&&nameHit(clients)&&!any('فاتوره'))){ // موبايله/تلفونه/رقم العميل
     const cl=nameHit(clients)||byName(clients,ctx.clientName);
     if(cl) return done(pre+(cl.phone?('موبايل '+cl.name+': '+cl.phone+'.'):('مفيش رقم موبايل مسجل لـ'+cl.name+' — ضيفه من صفحة «العملاء».')),{topic:'client',clientName:cl.name});
     return done(pre+'موبايل مين؟ قولي اسم العميل وأنا أجيب رقمه المسجل، أو شوفه من صفحة «العملاء» 📱');
@@ -12311,6 +12309,80 @@ function asstAnswerCtx(q,data,ctxIn){
       +rows.slice(0,10).map(([v,name],i)=>(i+1)+') '+name+' — '+money(v)).join('؛ ')+(rows.length>10?' …':'')+'.',
       {topic:'debt',clientName:rows[0][1]});
   }
+  // مديونية/عمولة بالاسم — نفس قاعدة التكرار والتشابه، أرقام البرنامج فقط.
+  const _hitsOf=list=>{ const inQ=n=>{ const v=asstNorm(n);
+      return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' ل'+v+' ')); };
+    let h=list.filter(r=>inQ(r.name));
+    if(!h.length) h=list.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
+      return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
+    return h; };
+  if(any('عموله','عمولته','عمولتها','عمولات')){
+    const hits=_hitsOf(data.delegateSales||[]);
+    const line=r=>'عمولة المندوب '+r.name+': '+money(r.comm)
+      +(r.payable!==undefined?'، المتبقي '+money(r.payable):'');
+    if(hits.length){
+      if(hits.length===1) return done(pre+line(hits[0])+'.',{topic:'delegates',delegateName:hits[0].name});
+      return done(pre+'اسم مكرر — لقيت '+hits.length+' مطابقات: '+hits.map(line).join('؛ ')+'.',{topic:'delegates'});
+    }
+    const _all=(data.delegateSales||[]).filter(r=>r.comm!==undefined);
+    if(_all.length&&any('اكبر','اعلي','اكتر')){ const top=_all.slice().sort((a,b)=>(Number(b.comm)||0)-(Number(a.comm)||0))[0];
+      return done(pre+'أكبر عمولة: '+line(top)+'.',{topic:'delegates',delegateName:top.name}); }
+    if(_all.length&&any('عمولات','المناديب','المندوبين','كلهم'))
+      return done(pre+'عمولات المناديب: '+_all.map(line).join('؛ ')+'.',{topic:'delegates'});
+    return done(pre+'عمولة مين؟ قولي اسم المندوب زي ما هو مسجل.');
+  }
+  if((any('مديونيه','مديونية')||any('عليه كام','عليها كام'))&&!any('اكبر','اعلي','العملاء','كلهم','اجمالي')){
+    const hits=_hitsOf(clients.filter(c=>!c.blacklisted));
+    if(hits.length>1){
+      const line=r=>{ const {remain:rr}=r; return 'مديونية '+r.name+': '+money(Math.max(0,Number(rr)||0)); };
+      return done(pre+'اسم مكرر — لقيت '+hits.length+' مطابقات: '+hits.map(line).join('؛ ')+'.',{topic:'debt'});
+    }
+    // مطابقة واحدة: تكمل لقاعدة المديونية الأصلية تحت
+  }
+  if(any('اخر فاتوره','آخر فاتوره','احدث فاتوره')||(any('فاتوره')&&any('الاخيره','اخيره'))){
+    const hits=_hitsOf(clients);
+    if(hits.length){
+      const line=r=>{ const invs=(data.invoices||[]).filter(i=>asstNorm(i.client)===asstNorm(r.name)&&i.date)
+          .sort((a,b)=>a.date<b.date?-1:1); const last=invs[invs.length-1];
+        return last?('آخر فاتورة لـ'+r.name+': '+last.date+'، '+money(last.net)
+          +(last.ref?'، رقم الفاتورة '+last.ref:'')):('مفيش فواتير مسجلة لـ'+r.name); };
+      if(hits.length===1) return done(pre+line(hits[0])+'.',{topic:'client',clientName:hits[0].name});
+      return done(pre+'اسم مكرر — لقيت '+hits.length+' مطابقات: '+hits.map(line).join('؛ ')+'.',{topic:'client'});
+    }
+    return done(pre+'آخر فاتورة لمين؟ قولي اسم العميل زي ما هو مسجل.');
+  }
+  // إجمالي مبيعات بالاسم — عميل أو مندوب، الأرقام من دفتر البرنامج
+  // (clientSales/delegateSales)، والحزمة تعيد الصياغة فقط.
+  // «إجمالي مبيعات عبدالعظيم» وأخواتها. الاسم للاتنين: يظهر الاتنين.
+  // اسم مكرر أو متشابه: يُقال «اسم مكرر» وتُعرض المطابقات كلها.
+  const _salesAsk=any('مبيعات','باعنا','باع بكام','اشتري','اشترت','مشتريات','خد بكام','اخد بكام','خدت بكام','اخدت بكام','فواتيره بكام','فواتيرها بكام')||(any('فواتير')&&any('بكام'));
+  if(_salesAsk&&!any('اكبر','اعلي','اكتر عملاء','اكتر عميل','اكتر مندوب')){
+    const _all=[...(data.clientSales||data.topSalesClients||[]).map(r=>({kind:'عميل',name:r.name,sales:r.sales,count:r.count})),
+      ...(data.delegateSales||[]).map(r=>({kind:'مندوب',name:r.name,sales:r.sales,count:r.count}))];
+    const _inQ=n=>{ const v=asstNorm(n); return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' ل'+v+' ')); };
+    let _hits=_all.filter(r=>_inQ(r.name));
+    if(!_hits.length){ // متشابه: أول كلمة من الاسم في السؤال
+      _hits=_all.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
+        return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
+    }
+    // نوع صريح في السؤال يفصل العميل عن المندوب عند تشابه الاسم
+    if(_hits.length>1){ const _kind=any('المندوب','مندوب')?'مندوب':any('العميل','عميل')?'عميل':null;
+      if(_kind&&_hits.some(r=>r.kind===_kind)) _hits=_hits.filter(r=>r.kind===_kind); }
+    if(!_hits.length&&any('مبيعاته','مبيعاتها','مشترياته','مشترياتها')){
+      const _ctx=byName(clients,ctx.clientName)||byName(delegates,ctx.delegateName);
+      if(_ctx) _hits=_all.filter(r=>asstNorm(r.name)===asstNorm(_ctx.name));
+    }
+    if(_hits.length){
+      const _line=r=>'إجمالي مبيعات '+r.kind+' '+r.name+': '+money(r.sales)
+        +(r.count!==undefined?' ('+(r.count||0)+' فاتورة)':'');
+      if(_hits.length===1) return done(pre+_line(_hits[0])+'.',
+        _hits[0].kind==='عميل'?{topic:'client',clientName:_hits[0].name}:{topic:'delegates',delegateName:_hits[0].name});
+      return done(pre+'اسم مكرر — لقيت '+_hits.length+' مطابقات: '
+        +_hits.map(_line).join('؛ ')+'.',{topic:'sales'});
+    }
+    if(any('اجمالي مبيعات','مجموع مبيعات')&&!any('اليوم','النهارده','الشهر','السنه','امبارح','العملاء','كلهم'))
+      return done(pre+'مبيعات مين؟ قولي اسم العميل أو المندوب زي ما هو مسجل وأنا أقولك إجمالي مبيعاته.');
+  }
   // 1.3.5 بند 44: فترة زمنية في السؤال — نفس دوال التقارير (acctClientLedger)
   const _period=(()=>{ const P=data.periods||{};
     if(any('اخر 30 يوم','اخر ثلاثين يوم','اخر شهر')) return ['آخر 30 يوم',P.last30];
@@ -12354,9 +12426,13 @@ function asstAnswerCtx(q,data,ctxIn){
     const mc=data.monthCompare||{};
     return done(pre+'مبيعات الشهر الحالي حتى اليوم: '+money(mc.curSales)+' ('+(mc.curCount||0)+' فاتورة).',{topic:'sales'});
   }
-  if(any('اكبر','اعلي','اكتر')&&any('عملاء','مدينين','مديونيه')&&!any('عهده','مورد','مندوب')){
+  if(any('اكبر','اعلي','اكتر')&&any('مندوب','المناديب')&&any('باع','مبيعات')&&(data.delegateSales||[]).length){
+    const rows=(data.delegateSales||[]).slice().sort((a,b)=>(Number(b.sales)||0)-(Number(a.sales)||0));
+    return done(pre+'أكتر مندوب مبيعات: '+rows[0].name+' — '+money(rows[0].sales)+' ('+(rows[0].count||0)+' فاتورة).',
+      {topic:'delegates',delegateName:rows[0].name}); }
+  if(any('اكبر','اعلي','اكتر')&&any('عملاء','عميل','مدينين','مديونيه')&&!any('عهده','مورد','مندوب','اكبر مدين','اكتر عميل مديون','اكتر عميل عليه','مين عليه اكتر','اكبر دين','اعلي دين','مين مديون اكتر')){
     const n=_askN();
-    if(any('مبيعات','بيشتري','شراء')&&Array.isArray(data.topSalesClients)){
+    if(any('مبيعات','بيشتري','شراء','اشتري','باع')&&Array.isArray(data.topSalesClients)&&!any('عليه','عليها','مديون')){
       const rows=data.topSalesClients.filter(r=>Number(r.sales)>0).slice(0,n);
       if(!rows.length) return done(pre+'مفيش مبيعات مسجلة لسه.',{topic:'clients'});
       return done(pre+'أكبر '+rows.length+' عملاء مبيعات: '+rows.map((r,i)=>(i+1)+') '+r.name+' — '+money(r.sales)).join('؛ ')+'.',
@@ -12411,7 +12487,7 @@ function asstAnswerCtx(q,data,ctxIn){
   if(has('خلصت')&&!any('صنف','اصناف','بضاعه','مخزون'))
     return done(pre+'تمام 👍 لو قصدك صنف قرب يخلص قولي «إيه اللي قرب يخلص؟» وأنا أقولك من المخزون.');
   // custody — «تلف» as a word only; «تلفون» never lands here (1.1.92)
-  if(any('عهده','العربيه','السياره','محمل','تحميل النهارده','خصم من العهده')||has('تلف','تالف','التلف','التالف')){
+  if(any('عهده','عهدته','عهدتها','العربيه','عربيه','السياره','سياره','محمل','تحميل النهارده','خصم من العهده')||has('تلف','تالف','التلف','التالف')){
     const cust=data.custody||[]; let hit=nameHit(cust);
     const namedDel=nameHit(delegates);
     if(!hit&&namedDel) return done(pre+'مفيش عهدة مسجلة لـ'+namedDel.name+' حاليًا 🚚',{topic:'custody',delegateName:namedDel.name});
@@ -12429,8 +12505,9 @@ function asstAnswerCtx(q,data,ctxIn){
   const cl=nameHit(clients);
   if(cl&&(any('رصيد','عليه','عليها','مديون','حساب')||t===asstNorm(cl.name)))
     return done(pre+'رصيد '+cl.name+': '+money(cl.remain)+(Number(cl.remain)>0?' (مدين)':Number(cl.remain)<0?' (دائن)':' (مصفّى)')+'.',{topic:'client',clientName:cl.name});
+  if(any('ارباح','ربح','تكلفه','هامش')) return done(pre+'البيانات دي مش في البرنامج (بلا صفحة أرباح ولا تكلفة). المصروفات: «المصروفات».');
   let pr=nameHit(products);
-  if(!pr&&any('مخزون','سعر','بكام','كام')){
+  if(!pr&&any('مخزون','سعر','بكام','كام','فيه','عندك','موجود')){
     const stop=new Set(['مخزون','سعر','بكام','كام','الصنف','صنف','عندك','فيه','ايه','هو','هي','شكرا','موبايل','تلفون','تليفون','هاتف','رقم']);
     const toks=t.split(' ').filter(w=>w.length>2&&!stop.has(w));
     let bestScore=0;
@@ -12454,6 +12531,34 @@ function asstAnswerCtx(q,data,ctxIn){
   if(thanks) return done('العفو، تحت أمرك في أي وقت 🌹');
   return done(pre+'مش فاهم قصدك بالظبط 🙏 تقصد: مبيعات اليوم؟ ولا مديونية عميل؟ ولا مخزون صنف؟',
     {topic:'unknown',suggest:['مبيعات اليوم','أكبر 5 عملاء مديونية','قربت تخلص']});
+}
+// فهم عام لا حفظ عبارات: النموذج يحوّل السؤال لقصد + اسم فقط،
+// والبرنامج يجيب من بياناته. أي رقم من النموذج يُرفض؛ الاسم لا بد
+// أن يطابق مسجلًا (أو متشابهًا يُعرض) وإلا يُسأل عنه.
+const ASST_INTENTS={sales_total:'اجمالي مبيعات ',debt:'مديونية ',commission:'عمولة المندوب ',
+  last_invoice:'اخر فاتوره ل ',phone:'موبايل ',custody:'عهده ',stock:'مخزون ',price:'سعر ',
+  today_sales:'مبيعات اليوم',yesterday_sales:'مبيعات امبارح',month_sales:'مبيعات الشهر ده كام',
+  top_debtors:'اكبر 5 عملاء مديونيه',top_sales:'اكبر 5 عملاء مبيعات',overdue:'فواتير متاخره كام',
+  stagnant:'اصناف راكده',low_stock:'ايه اللي قرب يخلص',expenses:'المصروفات كام النهارده',
+  clients_count:'عدد العملاء',products_count:'عدد الاصناف',delegates_count:'عدد المندوبين',
+  month_compare:'قارن الشهر بالشهر'};
+function asstIntentParse(modelText){
+  const m=/\{[^{}]*\}/.exec(String(modelText||'')); if(!m) return null;
+  let o; try{ o=JSON.parse(m[0]); }catch(e){ return null; }
+  if(!o||!(o.intent in ASST_INTENTS)) return null;
+  const name=String(o.name||'').replace(/[0-9٠-٩{}<>]/g,'').trim().slice(0,60);
+  const needName=['sales_total','debt','commission','last_invoice','phone','custody','stock','price'].includes(o.intent);
+  if(needName&&!name) return null;
+  return {intent:o.intent,name};
+}
+function asstIntentQuery(parsed){
+  if(!parsed) return '';
+  return (ASST_INTENTS[parsed.intent]+(parsed.name||'')).trim();
+}
+function asstIntentPrompt(q){
+  return 'حوّل سؤال المستخدم إلى JSON فقط بالشكل {"intent":"...","name":"..."} '
+    +'حيث intent واحدة من: '+Object.keys(ASST_INTENTS).join(', ')
+    +' وname اسم العميل أو المندوب أو الصنف كما ذُكر أو فارغ. لا أرقام ولا شرح. السؤال: '+q;
 }
 function asstAnswer(q,data,ctx){ return asstAnswerCtx(q,data,ctx).text; }
 /*B8-CORE-END*/
@@ -12481,7 +12586,7 @@ async function asstQuickSend(){ const i=document.getElementById('asstQuickInput'
     d.style.cssText='padding:9px 13px;border-radius:12px;max-width:85%;line-height:1.7;'+(who==='me'?'align-self:flex-start;background:var(--g);color:#fff':'align-self:flex-end;background:var(--bgc2);border:1px solid var(--brd);color:var(--tx)');
     log.appendChild(d); log.scrollTop=log.scrollHeight; };
   push('me',q);
-  const data=await asstData(); const r=asstAnswerCtx(q,data,_asstCtx); _asstCtx=r.ctx;
+  const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
   push('bot',await asstPackRephrase(q,r.text));
   if(r.ctx&&r.ctx.suggest){ const qc=document.getElementById('asstQuickChips'); if(qc)qc.innerHTML=asstChipsHtml(r.ctx.suggest); } }
 document.addEventListener('keydown',e=>{
@@ -12500,7 +12605,7 @@ async function asstData(){
   // overdue (acctAging 90d, same as report), top sales clients, last sale.
   let monthCompare={curSales:0,curCount:0,prevSales:0,prevCount:0};
   let overdue={days:90,invoices:0,clients:0,amount:0,rows:[]};
-  let topSalesClients=[]; const _lastSale=new Map(); let periods={}; let _invoices=[];
+  let topSalesClients=[]; let clientSales=[]; let delegateSales=[]; const _lastSale=new Map(); let periods={}; let _invoices=[];
   try{ const book=await acctLoadBook();
     const led=acctClientLedger(book,{from:td(),to:td(),bl:'history'});
     todaySales=led.total.sales; todayInvoices=led.total.count;
@@ -12532,9 +12637,13 @@ async function asstData(){
       amount:Math.round(_ovAmt*100)/100,
       rows:_aging.overdueRows.slice().sort((a,b)=>b.debit-a.debit)
         .map(r=>({name:r.name,debit:r.debit,oldestAge:r.oldestAge}))};
-    topSalesClients=acctClientLedger(book,{bl:'history'}).rows
-      .filter(r=>Number(r.sales)>0).sort((a,b)=>b.sales-a.sales)
+    clientSales=acctClientLedger(book,{bl:'history'}).rows
+      .map(r=>({name:r.name,sales:r.sales,count:r.count,returns:r.returnsGross}));
+    topSalesClients=clientSales.filter(r=>Number(r.sales)>0).sort((a,b)=>b.sales-a.sales)
       .map(r=>({name:r.name,sales:r.sales}));
+    delegateSales=acctDelegateLedger(book,null,null).rows
+      .filter(r=>r.delegateId!==null&&r.delegateId!==undefined&&!r.orphan)
+      .map(r=>({name:r.name,sales:r.sales,count:r.count,comm:r.comm,payable:r.payable}));
     // بند 44: فترات جاهزة بنفس دفتر التقارير + قائمة فواتير للشرط الرقمي
     const _iso=d=>d.getFullYear()+'-'+_pad(d.getMonth()+1)+'-'+_pad(d.getDate());
     const _ago=n=>{ const d=new Date(_now); d.setDate(d.getDate()-n); return _iso(d); };
@@ -12549,7 +12658,7 @@ async function asstData(){
       year:_per(_now.getFullYear()+'-01-01',td())};
     const _clName=new Map((book.clients||[]).map(c=>[acctKey(c.id),c.name]));
     _invoices=(book.invoices||[]).filter(inv=>inv.kind!=='reversal')
-      .map(inv=>({client:_clName.get(acctKey(inv.clientId))||'',net:Number(inv.net)||0,date:isoDate(inv.date)||''}));
+      .map(inv=>({client:_clName.get(acctKey(inv.clientId))||'',net:Number(inv.net)||0,date:isoDate(inv.date)||'',ref:String(inv.refNum||'')}));
     (book.invoices||[]).forEach(inv=>{ const d=isoDate(inv.date); if(!d||d>td()) return;
       (inv.items||[]).forEach(it=>{ const k=it.prodId!=null&&it.prodId!==''?('id:'+it.prodId):('name:'+String(it.name||''));
         if(!_lastSale.has(k)||d>_lastSale.get(k)) _lastSale.set(k,d); }); });
@@ -12561,7 +12670,7 @@ async function asstData(){
     if(!(c&&c.blacklisted)&&r>0&&(!topDebtor||r>topDebtor.remain)) topDebtor={name,remain:r}; }); }catch(e){}
   const _clients=C.clients.map(c=>({name:c.name,phone:c.phone||'',remain:clRemain(c.id),blacklisted:!!c.blacklisted}));
   return {todaySales,todayInvoices,yesterdaySales,yesterdayInvoices,expensesToday,expensesTotal,frozenNote,topDebtor,totalDebt:(typeof totalDebt==='function'?totalDebt():0),
-    monthCompare,overdue,topSalesClients,periods,invoices:_invoices,
+    monthCompare,overdue,topSalesClients,clientSales,delegateSales,periods,invoices:_invoices,
     debtRank:_clients.filter(c=>!c.blacklisted)
       .map(({name,remain})=>[Number(remain),name]).filter(([v])=>v>0)
       .sort((x,y)=>y[0]-x[0]).map(([remain,name])=>({name,remain})),
@@ -12573,7 +12682,7 @@ async function asstData(){
     delegates:C.delegates.map(d=>({name:d.name})),custody:_custody};
 }
 async function asstAsk(q){ asstInit(); asstPush('me',q);
-  const data=await asstData(); const r=asstAnswerCtx(q,data,_asstCtx); _asstCtx=r.ctx;
+  const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
   asstPush('bot',await asstPackRephrase(q,r.text));
   if(r.ctx&&r.ctx.suggest){ const c=document.getElementById('asstChips'); if(c)c.innerHTML=asstChipsHtml(r.ctx.suggest); } }
 async function asstSend(){ const i=document.getElementById('asstInput'); if(!i)return; const q=i.value.trim(); if(!q){ asstPush('bot',asstAnswer('',{})); return; } i.value=''; await asstAsk(q); }
@@ -12744,6 +12853,21 @@ async function asstPackDownload(){
 }
 // إعادة صياغة اختيارية بالنموذج المحلي إن وُجد المحرك؛ أي غياب/فشل/رقم
 // مخترع يرجع لنص البرنامج كما هو. لا رقم من النموذج أبدًا.
+async function asstResolve(q,data,ctx){
+  let r=asstAnswerCtx(q,data,ctx);
+  if(r.ctx&&r.ctx.topic==='unknown'){
+    try{ const st=_asstPackState||await asstPackStatus();
+      if(st&&st.installed){
+        const out=await invoke('assistant_pack_infer',{fileName:ASST_PACK_MANIFEST.fileName,
+          prompt:asstIntentPrompt(q)});
+        const cq=asstIntentQuery(asstIntentParse(out));
+        if(cq){ const r2=asstAnswerCtx(cq,data,ctx);
+          if(!(r2.ctx&&r2.ctx.topic==='unknown')) r=r2; }
+      }
+    }catch(e){}
+  }
+  return r;
+}
 async function asstPackRephrase(question,programText){
   try{
     const s=_asstPackState||await asstPackStatus();
@@ -13551,8 +13675,8 @@ function addRow(prodId='',prodName='',qty='',price='',itemType='',lineId='',unit
   div.innerHTML=`
     <div style="position:relative">
       <input class="fc ir-pname" placeholder="🔍 اكتب اسم الصنف..."
-        data-fn-input="filterInvProd" data-args-input='["\u0001EL",${idx}]'
-        data-fn-focus="openInvProdDrop" data-args-focus='["\u0001EL",${idx}]'
+        data-fn-input="filterInvProd" data-args-input='["\\u0001EL",${idx}]'
+        data-fn-focus="openInvProdDrop" data-args-focus='["\\u0001EL",${idx}]'
         data-fn-blur="closeInvProdDrop" data-args-blur='[${idx}]'
         value="${esc(prodName)}" autocomplete="off">
       <input type="hidden" class="ir-pid" value="${esc(prodId)}">
@@ -14244,8 +14368,8 @@ function addRetRow(prodId='',prodName='',qty='',price='',itemType='',invId='',it
   div.innerHTML=`
     <div style="position:relative">
       <input class="fc rr-pname" placeholder="🔍 اكتب اسم الصنف المرتجع..."
-        data-fn-input="filterRetProd" data-args-input='["\u0001EL",${idx}]'
-        data-fn-focus="openRetProdDrop" data-args-focus='["\u0001EL",${idx}]'
+        data-fn-input="filterRetProd" data-args-input='["\\u0001EL",${idx}]'
+        data-fn-focus="openRetProdDrop" data-args-focus='["\\u0001EL",${idx}]'
         data-fn-blur="closeRetProdDrop" data-args-blur='[${idx}]'
         value="${esc(prodName)}" autocomplete="off">
       <input type="hidden" class="rr-pid"   value="${esc(prodId)}">
@@ -15868,17 +15992,25 @@ async function genLastInvRep(){
   const balCredit=n2(rows.reduce((sum,x)=>sum+Math.max(0,-n2(x.r.closing)),0));
   const balLabel=rows.some(x=>x.r.frozen&&n2(x.r.closing)!==0)?'الإجمالي (شامل المجمّد)':'الإجمالي';
   const _lc=_repCols('rLiOut');
+  const _dl=(book.delegates||[]).find(d=>dlId!==null&&acctKey(d.id)===acctKey(dlId));
+  const _dlName=dlId===null?'الكل':(_dl?_dl.name:('مندوب يتيم ('+dlId+')'));
+  // owner 2026-12-25: no «يدوي» beside the number in this report — the
+  // manual number only (a leading يدوي prefix in the stored ref is dropped
+  // for display here; the stored value itself is untouched)
+  const _refOf=inv=>String((inv&&inv.refNum)||'').trim().replace(/^يدوي(?:\s*[-–—:]\s*|\s+)/,'').trim();
   document.getElementById('rLiOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">آخر فاتورة بالخط</div>'
-    +'<table><thead><tr><th>العميل</th>'+(_lc.has('route')?'<th>خط السير</th>':'')+'<th>آخر فاتورة</th>'
+    +'<div style="margin-bottom:8px">المندوب: <b>'+esc(_dlName)+'</b></div>'
+    +'<table><thead><tr><th>اسم العميل</th><th>خط السير</th><th>رقم الفاتورة</th><th>تاريخ آخر فاتورة</th>'
     +(_lc.has('since')?'<th>منذ آخر فاتورة (أيام)</th>':'')+'<th>الرصيد</th>'+(_lc.has('overdue')?'<th>حالة التأخر</th>':'')+'</tr></thead><tbody>'
     +rows.map(({r,inv,age,since})=>'<tr><td>'+(r.frozen?'🚫 ':'')+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td>'
-      +(_lc.has('route')?'<td>'+esc((inv&&inv.route)||r.route||'—')+'</td>':'')
-      +'<td>'+(inv?esc(inv.prefix||C.settings.invPrefix||'INV')+'-'+esc(inv.num)+' — '+dTxt(inv.date):'—')+'</td>'
+      +'<td>'+esc((inv&&inv.route)||r.route||'—')+'</td>'
+      +'<td>'+(_refOf(inv)?esc(_refOf(inv)):'—')+'</td>'
+      +'<td>'+(inv?dTxt(inv.date):'—')+'</td>'
       +(_lc.has('since')?'<td>'+(since===null?'—':since)+'</td>':'')
       +'<td>'+fmt(r.closing)+' ('+remLabel(r.closing)+')</td>'
       +(_lc.has('overdue')?'<td>'+(r.frozen?'مجمّد':(age&&age.overdue?'متأخر — أقدم مفتوح منذ '+age.oldestAge+' يوم':'غير متأخر'))+'</td>':'')+'</tr>').join('')
-    +'</tbody><tfoot><tr><td colspan="'+(2+(_lc.has('route')?1:0)+(_lc.has('since')?1:0))+'"><b>'+balLabel+'</b></td><td><b>'+fmt(balTotal)+' ('+remLabel(balTotal)+')</b></td>'+(_lc.has('overdue')?'<td></td>':'')+'</tr></tfoot></table>'+_frozenNamed(led,'رصيده المشمول في الإجمالي',true)+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',periodLabel:'',
+    +'</tbody><tfoot><tr><td colspan="'+(4+(_lc.has('since')?1:0))+'"><b>'+balLabel+'</b></td><td><b>'+fmt(balTotal)+' ('+remLabel(balTotal)+')</b></td>'+(_lc.has('overdue')?'<td></td>':'')+'</tr></tfoot></table>'+_frozenNamed(led,'رصيده المشمول في الإجمالي',true)+_orphanNamed(led.orphanRows,'عميل يتيم');
+  waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',periodLabel:'المندوب: '+_dlName,
     lines:[{label:'عدد العملاء',value:rows.length,unit:'عميل'},
       {label:'مدين',value:balDebit},{label:'دائن',value:balCredit},
       {label:(balLabel==='الإجمالي'?'إجمالي عمود الرصيد':'إجمالي عمود الرصيد (شامل المجمّد)'),value:balTotal,balance:true}],closing:balTotal});
@@ -16927,7 +17059,7 @@ function b1DocErrors(kind,rec){
     if(q===null||!Number.isFinite(q)||q===0) errs.push('كمية حركة العهدة لا تكون صفرًا');
     else if(rec.kind!=='correction'&&q<0) errs.push('كمية حركة العهدة لا تكون سالبة إلا في التصحيح');
     if(q!==null&&Number.isFinite(q)&&Math.abs(q*100-Math.round(q*100))>1e-6) errs.push('كمية حركة العهدة بأكثر من خانتين عشريتين');
-    if(['damage','loss','correction'].includes(String(rec.kind||''))&&!String(rec.note||'').trim()) errs.push('سبب حركة العهدة مطلوب في التلف/الفقد/التصحيح'); }
+ }
   if(kind==='finTx'){ const a=num(rec.amount);
     if(a===null||!Number.isFinite(a)||a<=0) errs.push('مبلغ حركة الممول مطلوب وأكبر من صفر'); dec('مبلغ حركة الممول',a); cap('مبلغ حركة الممول',a);
     if(!['deposit','addition','withdraw','profit_paid','adjustment'].includes(String(rec.type||''))) errs.push('نوع حركة الممول غير معروف'); }
@@ -17541,7 +17673,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.12';
+const APP_VERSION = '1.3.13';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -19327,7 +19459,7 @@ function _actDispatchInner(evName,event){
       }else if(fn!==undefined){
         const f=_ACT_ALLOW&&_ACT_ALLOW[fn];
         if(typeof f==='function'){
-          let args=[]; try{ args=JSON.parse(el.dataset['args'+evName[0].toUpperCase()+evName.slice(1)]||'[]'); }catch(e){ args=[]; }
+          let args=[]; try{ args=JSON.parse(String(el.dataset['args'+evName[0].toUpperCase()+evName.slice(1)]||'[]').replace(/\u0001EL/g,'\\u0001EL').replace(/\u0001EV/g,'\\u0001EV')); }catch(e){ args=[]; }
           args=args.map(a=>a==='\u0001EL'?el:(a==='\u0001EV'?event:a));
           const r=f.apply(el,args);
           if(r===false){ event.preventDefault(); event.stopPropagation(); return; }
