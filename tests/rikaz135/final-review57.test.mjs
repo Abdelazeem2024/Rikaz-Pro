@@ -181,8 +181,9 @@ test('57-backup1 localState stage/verify + whole rollback on apply failure', () 
 
 test('57-backup4/6/7 string amounts refuse aggregate; readback whole; wipe files; raw loud', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz57-'));
+  let be = null;
   try {
-    const be = new KvBackend(path.join(dir, 'rosetta.db'));
+    be = new KvBackend(path.join(dir, 'rosetta.db'));
     const put = be.db.prepare('INSERT INTO kv_store (store,id,data) VALUES (?,?,?)');
     put.run('invoices', '1', JSON.stringify({ clientId: 7, net: '1,234.56', paid: 0 }));
     await assert.rejects(async () => be.invoke('kv_balance_totals', {}), /غير رقمية/);
@@ -215,7 +216,10 @@ test('57-backup4/6/7 string amounts refuse aggregate; readback whole; wipe files
     // coalesce
     assert.match(html, /_abPending=true/);
     assert.match(html, /if\(_abPending\)\{ _abPending=false; scheduleAutoBackup\(60000\); \}/);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // Windows: SQLite holds rosetta.db/-wal/-shm without FILE_SHARE_DELETE,
+  // so rmSync on the open DB throws EPERM there (Linux unlinks happily).
+  // Close first, then delete — same pattern as buttons-license.
+  } finally { if (be) be.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('57-ui commissions page deleted, ledger/report kept; reminders import cap', () => {

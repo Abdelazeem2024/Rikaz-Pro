@@ -3,7 +3,7 @@
 // chunked AES-GCM (enc.v=2, v1 still opens), staged atomic apply past the
 // old 250k-op ceiling. Speed/chunking must never change a figure or apply
 // half a book: every path is compared against the whole-file behaviour.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,9 +19,16 @@ const core = html.split('/*B1-CORE-START*/')[1].split('/*B1-CORE-END*/')[0];
 const B1 = new Function(core +
   ';return{b1EncryptBackup,b1DecryptBackup,b1EncEnvelopeValidate,b1Sha256Stream,b1JsonChunks,b1ParseBackupText,b1Utf8ByteLength,B1_MAX_FILE_BYTES};')();
 
+// Windows cannot delete an open SQLite WAL database (no FILE_SHARE_DELETE):
+// close every backend before removing its directory.
+const _backends = [];
+after(() => { for (const [be, dir] of _backends) { be.close(); fs.rmSync(dir, { recursive: true, force: true }); } });
+
 function backend() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-stream-'));
-  return new KvBackend(path.join(dir, 'rosetta.db'));
+  const be = new KvBackend(path.join(dir, 'rosetta.db'));
+  _backends.push([be, dir]);
+  return be;
 }
 
 test('paged raw rows equal whole-store read, corrupt row included', async () => {

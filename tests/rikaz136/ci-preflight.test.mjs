@@ -99,3 +99,32 @@ test('dependabot patch-only; rusqlite column_names iterator-compatible', () => {
   assert.ok(rs.includes('column_names().into_iter()'), 'into_iter works on Vec (0.31) and Iterator (0.44)');
   assert.ok(!rs.includes('LIC_PRODUCT_ID') && !rs.includes('fn jx('), 'dead-code warnings removed at source');
 });
+
+test('open SQLite DB is closed before its directory is deleted (Windows gate)', () => {
+  // 1.3.9 Build (windows-2025) npm 521/522 while Tests (ubuntu) was green:
+  // final-review57 deleted its tmp dir in finally with the KvBackend still
+  // open. SQLite on Windows holds rosetta.db/-wal/-shm without
+  // FILE_SHARE_DELETE, so rmSync throws EPERM; Linux unlinks open files.
+  // The full npm gate only ran on Windows inside Build, so it surfaced
+  // there. Guard both halves: close-before-delete in every KvBackend test
+  // file, and the full gate inside the Tests Windows job itself.
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e =>
+    e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+  const bad = [];
+  for (const f of walk(path.join(ROOT, 'tests')).filter(f => f.endsWith('.test.mjs'))) {
+    if (f.includes('import-regression') || f.endsWith('ci-preflight.test.mjs')) continue;
+    const src = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+    if (!src.includes('new KvBackend')) continue;
+    // A close() must exist and precede the last directory deletion (earlier
+    // rmSync calls may clean plain spawn output, which is Windows-safe).
+    const close = src.indexOf('.close()');
+    const rm = src.lastIndexOf('rmSync');
+    if (close < 0 || (rm >= 0 && close > rm))
+      bad.push(path.relative(ROOT, f) + ': KvBackend without close() before rmSync');
+  }
+  assert.deepEqual(bad, [], bad.join('\n'));
+  const yml = read('.github/workflows/tests.yml');
+  const win = yml.slice(yml.indexOf('money-tree-windows:'));
+  assert.match(win, /run: npm test/,
+    'Tests Windows job must run the full npm gate, not only in Build');
+});
