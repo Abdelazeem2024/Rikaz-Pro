@@ -1,5 +1,5 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.3.15
+version: 1.3.16
 Supersedes 1.3.9 — do not build or upload 1.3.9 or earlier.
 1.3.8: cargo 47/49 -> balance-totals SQL token fusion fixed (Rust \
 continuation stripped the space: NULL+OR=NULLOR; every continuation
@@ -122,15 +122,15 @@ route/delegate/opening/returns-gross/returns-deducted/cash-refunded/
 adjustments hidden by default, unchecked checkboxes on the left rail
 (outside printed output); checked columns show summary + detail on
 screen/print/WhatsApp. Real Chrome screenshots daily+monthly taken.
-Gate: node --test 539/539 LF + CRLF.
+Gate: node --test 541/541 LF + CRLF.
 Modified-only vs 1.3.9 repo. Small/light only. PROD-003 + PROD-009;
 trial 30 days then lock except Settings. No costs/profits; expenses
 independent; custody guidance-only; commission to collector.
 Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
-index.html sha256: 92aca051be3384c0dda93c42381dbd26e9792ab7913ead5c8e33d926eb5cea58
+index.html sha256: c5180ade28e1520a34e0f58bcb79ee060c0e264b0eb37850fb18f9f37e8bddc6
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
-src-tauri/src/main.rs sha256: ddae7ab63bccf0ce93ed4d7abed479e2348f61f61736bd4a9dd5bc78519d1b62
-src-tauri/tauri.conf.json sha256: b4dad2ca048599d80e0a504680b9408a3083f94d4063d14c21c0f6917e377165
+src-tauri/src/main.rs sha256: e42f8509846472f422cc5641d5d36aab1db2a70cc2e955cdb09a79be19f9dbb1
+src-tauri/tauri.conf.json sha256: 936f61e1895d9a3a2fafc7bea8fb614436e3f0681567862cba9d04e2895bfb03
 Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
 No filler/explanatory text anywhere in the program, short labels only —

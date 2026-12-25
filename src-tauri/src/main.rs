@@ -3636,7 +3636,7 @@ fn voice_run(cmd: &mut std::process::Command, what: &str, timeout_secs: u64) -> 
     }
     Ok(stdout)
 }
-const VOICE_BRIDGE: &str = include_str!("voice_bridge.py");
+const VOICE_BRIDGE: &str = include_str!("../voice_bridge.py");
 fn voice_prepare_in(dir: &std::path::Path, espeak: &std::path::Path) -> Result<(), String> {
     let python = dir.join("python").join("python.exe");
     if !python.is_file() {

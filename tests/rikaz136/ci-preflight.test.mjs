@@ -183,3 +183,35 @@ test('M78 mutation guards a customer with balance but no invoice', () => {
   assert.equal((m.match(/inv\?esc\(inv\.num\):'—'/g) || []).length, 3,
     'all three M78 definitions guard inv');
 });
+
+test('every Rust include_str!/include_bytes! path exists relative to its file', () => {
+  // CI 1.3.15: include_str!("voice_bridge.py") in src/main.rs looked in
+  // src-tauri/src/, but the file ships at src-tauri/voice_bridge.py, so
+  // cargo died on Linux and Windows while npm stayed green. Resolve every
+  // include literal the way rustc does (relative to the .rs file) and
+  // require the target to exist, named, before any build.
+  const rsFiles = [];
+  const walk = dir => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.rs')) rsFiles.push(p);
+    }
+  };
+  walk(path.join(ROOT, 'src-tauri', 'src'));
+  rsFiles.push(path.join(ROOT, 'src-tauri', 'build.rs'));
+  const missing = [];
+  let found = 0;
+  for (const file of rsFiles) {
+    const src = fs.readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/include_(?:str|bytes)!\s*\(\s*"([^"]+)"/g)) {
+      found++;
+      const target = path.resolve(path.dirname(file), m[1]);
+      if (!fs.existsSync(target)) {
+        missing.push(path.relative(ROOT, file) + ' -> "' + m[1] + '" (resolved: ' + path.relative(ROOT, target) + ')');
+      }
+    }
+  }
+  assert.ok(found >= 2, 'expected at least the deploy-target and voice-bridge includes, found ' + found);
+  assert.deepEqual(missing, [], 'include paths that do not exist:\n' + missing.join('\n'));
+});
