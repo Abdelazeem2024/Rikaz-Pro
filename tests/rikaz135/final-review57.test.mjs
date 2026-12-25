@@ -248,7 +248,7 @@ test('57-build light downgrade explicit, identity gate, locked explained, llama 
   assert.equal(light.bundle.windows.allowDowngrades, false);
   assert.equal(light.bundle.windows.wix.upgradeCode,
     '86a4f37d-2b9d-53df-b380-f4cc54a3893f');
-  const wf = read('.github/workflows/build.yml');
+  const wf = read('.github/workflows/tests.yml');
   assert.match(wf, /node tools\/check-identity\.mjs/);
   // Cargo.lock lacks ed25519-dalek: --locked would break the build, so it
   // stays off with the reason named and the regenerated lock uploaded.

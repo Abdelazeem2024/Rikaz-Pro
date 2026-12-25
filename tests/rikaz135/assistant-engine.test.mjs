@@ -38,7 +38,7 @@ test('light MSI packs engine + every DLL flat beside the exe; fetch is pinned', 
     assert.equal(path.basename(src), dst, 'flat resource target: ' + src);
     if (dst.endsWith('.dll')) assert.ok(fetchPs.includes(`'${dst}'`), 'fetch stages ' + dst);
   }
-  for (const dll of ['llama.dll', 'llama-common.dll', 'llama-cli-impl.dll', 'mtmd.dll',
+  for (const dll of ['llama.dll', 'llama-common.dll', 'llama-cli-impl.dll', 'llama-server-impl.dll', 'mtmd.dll',
                      'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll', 'ggml-cpu-sse42.dll',
                      'ggml-cpu-haswell.dll', 'ggml-cpu-zen4.dll', 'libomp.dll'])
     assert.equal(res[`binaries/llama/${dll}`], dll, 'resource ' + dll);
@@ -50,7 +50,7 @@ test('light MSI packs engine + every DLL flat beside the exe; fetch is pinned', 
   assert.ok(fetchPs.includes('llama-cli-x86_64-pc-windows-msvc.exe'), 'tauri triple name staged');
   assert.ok(fetchPs.includes('--version'), 'staged engine smoke-tested in CI fetch');
   assert.ok(read('.gitignore').includes('src-tauri/binaries/'), 'binaries never committed');
-  const wf = read('.github/workflows/build.yml');
+  const wf = read('.github/workflows/tests.yml');
   assert.ok(wf.includes('fetch-llama-engine.ps1'), 'build fetches the engine');
   assert.ok(wf.indexOf('fetch-llama-engine.ps1') < wf.indexOf('Build Tauri App'),
     'engine staged before the MSI build');

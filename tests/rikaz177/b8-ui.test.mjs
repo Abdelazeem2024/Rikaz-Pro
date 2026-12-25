@@ -127,7 +127,7 @@ test('WebView2 editions config + docs, version untouched', () => {
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
   const doc = fs.readFileSync(path.join(root, 'docs/webview2-editions.md'), 'utf8').replace(/\r\n/g,'\n');
   assert.match(doc, /النسخة الصغيرة فقط/); assert.match(doc, /لا يُبنى/); // owner: light only, full deferred
-  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8').replace(/\r\n/g,'\n');
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/tests.yml'), 'utf8').replace(/\r\n/g,'\n');
   assert.match(wf, /edition: \[light\]/); // owner: small edition only now
   assert.equal(conf.version, APP_VERSION);
   assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));

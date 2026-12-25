@@ -60,7 +60,7 @@ test('total renders in tfoot under الرصيد and prints with the report', () 
 });
 
 test('workflows: env keys unique case-insensitively (startup-failure guard)', () => {
-  for (const f of ['tests.yml', 'build.yml', 'acceptance.yml']) {
+  for (const f of ['tests.yml', 'acceptance.yml']) {
     const y = read('.github/workflows/' + f);
     // every env: block's direct keys
     const lines = y.split('\n');

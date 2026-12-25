@@ -34,7 +34,7 @@ function appVariant(file, from, to) {
   fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
   const files = ['index.html', 'version.mjs', 'package.json', 'package-lock.json', 'license.cjs',
     path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock'),
-    path.join('.github', 'workflows', 'build.yml')];
+    path.join('.github', 'workflows', 'tests.yml')];
   for (const rel of files) {
     const src = path.join(APP_DIR, rel);
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, rel));

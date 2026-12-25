@@ -86,7 +86,7 @@ test('R-006 artifact + announcement image host checks in tools', () => {
 });
 
 test('R-091 workflows: permissions, persist-credentials, locked, node 22, npm ci', () => {
-  const files = ['.github/workflows/build.yml', '.github/workflows/tests.yml',
+  const files = ['.github/workflows/tests.yml',
     '.github/workflows/acceptance.yml'];
   for (const f of files) {
     const y = read(f);

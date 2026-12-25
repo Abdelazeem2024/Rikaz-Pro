@@ -22,6 +22,7 @@
       "binaries/llama/ggml-cpu-x64.dll": "ggml-cpu-x64.dll",
       "binaries/llama/ggml-cpu-zen4.dll": "ggml-cpu-zen4.dll",
       "binaries/llama/llama-cli-impl.dll": "llama-cli-impl.dll",
+      "binaries/llama/llama-server-impl.dll": "llama-server-impl.dll",
       "binaries/llama/llama-common.dll": "llama-common.dll",
       "binaries/llama/llama.dll": "llama.dll",
       "binaries/llama/mtmd.dll": "mtmd.dll",

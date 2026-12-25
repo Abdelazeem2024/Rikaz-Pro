@@ -4,7 +4,7 @@
 - `index.html` — مصدر الواجهة والكود؛ وقت البناء يفصله `copy-dist.js` إلى `dist/index.html` +
   `dist/app.js` + `dist/license-module.js` (لا سكربت مضمّن ولا معالجات `on*=` — مستمعات مفوّضة)
 - `src-tauri/` — الجزء الخاص بـ Rust (قاعدة بيانات SQLite حقيقية على القرص)
-- `.github/workflows/build.yml` — يبني تطبيق Windows تلقائياً على سيرفرات GitHub المجانية
+- `.github/workflows/tests.yml` — تشغيل واحد «Tests + Build»: الاختبارات بالتوازي، ثم بناء مثبّت Windows فقط بعد نجاحها كلها
 
 ## أين تُحفظ البيانات؟
 ملف `rosetta.db` (SQLite حقيقي) داخل مجلد البيانات المحلي للتطبيق على ويندوز:

@@ -11,7 +11,8 @@ $LlamaBuild = 'b12977'
 $LlamaUrl = "https://github.com/ggml-org/llama.cpp/releases/download/$LlamaBuild/llama-$LlamaBuild-bin-win-cpu-x64.zip"
 $LlamaSha256 = '1c61e1b217253870cd32b1f8b066c8d9873776b30a3f26720f33468361dd78f8'
 
-# llama-cli.exe links llama-cli-impl/llama-common/llama/mtmd/ggml/ggml-base/
+# llama-cli.exe links llama-cli-impl, which links llama-server-impl (b12977:
+# omitting it = 0xC0000135 DLL_NOT_FOUND at --version), plus llama-common/llama/mtmd/ggml/ggml-base/
 # libomp, and ggml loads the best ggml-cpu-<variant>.dll for the machine at
 # runtime — every variant ships, or old CPUs lose the engine entirely.
 $Dlls = @(
@@ -21,7 +22,7 @@ $Dlls = @(
   'ggml-cpu-ivybridge.dll', 'ggml-cpu-piledriver.dll', 'ggml-cpu-sandybridge.dll',
   'ggml-cpu-sapphirerapids.dll', 'ggml-cpu-skylakex.dll', 'ggml-cpu-sse42.dll',
   'ggml-cpu-x64.dll', 'ggml-cpu-zen4.dll',
-  'llama-cli-impl.dll', 'llama-common.dll', 'llama.dll', 'mtmd.dll'
+  'llama-cli-impl.dll', 'llama-server-impl.dll', 'llama-common.dll', 'llama.dll', 'mtmd.dll'
 )
 
 $root = Split-Path -Parent $PSScriptRoot

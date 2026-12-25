@@ -95,9 +95,9 @@ test('B3 Cargo.lock consistent + version.mjs stamps/checks it; prune pinned to l
 });
 
 test('B4 CI signing proof step verifies artifact channel before upload',()=>{
-  const y=read('.github/workflows/build.yml');
+  const y=read('.github/workflows/tests.yml');
   assert.match(y,/verify-ci-artifact\.mjs/);
-  assert.ok(y.indexOf('verify-ci-artifact')<y.indexOf('upload-artifact'),'proof before upload');
+  assert.ok(y.indexOf('verify-ci-artifact')<y.indexOf('Upload MSI artifact'),'proof before MSI upload');
   const tool=read('tools/update/verify-ci-artifact.mjs');
   assert.match(tool,/PRIVATE KEY/); assert.match(tool,/\.rikaz-build\.json/);
   assert.match(tool,/readInjected|UPDATE_CONFIG/);

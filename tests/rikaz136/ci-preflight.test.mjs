@@ -19,7 +19,7 @@ test('every Serialize result struct in main.rs derives Debug (unwrap_err compile
 });
 
 test('workflow env keys never collide case-insensitively', () => {
-  for (const rel of ['.github/workflows/tests.yml', '.github/workflows/build.yml']) {
+  for (const rel of ['.github/workflows/tests.yml']) {
     const y = read(rel);
     const envBlocks = y.match(/^(\s*)env:\n((?:\1[ ]{2,}.*\n?)+)/gm) || [];
     for (const block of envBlocks) {
@@ -127,4 +127,21 @@ test('open SQLite DB is closed before its directory is deleted (Windows gate)', 
   const win = yml.slice(yml.indexOf('money-tree-windows:'));
   assert.match(win, /run: npm test/,
     'Tests Windows job must run the full npm gate, not only in Build');
+});
+
+test('merged workflow: installer only after all test jobs green, manual only, no duplicated gate', () => {
+  const y = read('.github/workflows/tests.yml');
+  const job = y.slice(y.indexOf('  build-installer:'));
+  assert.ok(job.length > 100, 'build-installer job exists in tests.yml');
+  assert.match(job, /needs: \[money-tree-linux, money-tree-windows, mutations-merge\]/,
+    'installer waits for every test job');
+  assert.match(job, /if: github\.event_name == 'workflow_dispatch'/,
+    'installer builds on manual dispatch only, as build.yml did');
+  assert.ok(!/run: npm test/.test(job),
+    'installer job must not repeat the npm gate already run in parallel');
+  assert.ok(!/run: cargo check/.test(job),
+    'installer job must not repeat cargo check already run in parallel');
+  assert.match(y, /require_release:/, 'strict-release input preserved on dispatch');
+  const stub = read('.github/workflows/build.yml');
+  assert.ok(!/tauri build/.test(stub), 'old build.yml is a redirect stub, not a second build path');
 });

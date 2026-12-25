@@ -492,7 +492,7 @@ export function printAndMoneyCases() {
         // person remembering to run the script, and the workflow has to fail when the claim and the files
         // disagree. Two checks read the workflow; the next three run the gate, because a gate that is only
         // read is a gate nobody has seen close.
-        const wfPath = path.join(ctx.appDir, '.github', 'workflows', 'build.yml');
+        const wfPath = path.join(ctx.appDir, '.github', 'workflows', 'tests.yml');
         const wf = fs.existsSync(wfPath) ? fs.readFileSync(wfPath, 'utf8').replace(/\r\n/g,'\n') : '';
         const stampAt = wf.indexOf('node version.mjs');
         const gateAt = wf.indexOf('node version.mjs --check');

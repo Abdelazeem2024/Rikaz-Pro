@@ -77,7 +77,7 @@ test('CI batch: pins, windows-2025, long paths, retention, cancel, scoped update
   assert.equal(pkg.scripts.test, 'node --test', 'full gate script');
   assert.match(pkg.scripts['test:updater'], /tests\/updater\//, 'B-05 updater scoped');
   assert.match(read('rust-toolchain.toml'), /channel = "1\.(9[2-9]|[0-9]{3,})\.0"/, 'R-02 rust pinned >= locked-tauri floor 1.92');
-  const build = read('.github/workflows/build.yml');
+  const build = read('.github/workflows/tests.yml');
   const tests = read('.github/workflows/tests.yml');
   const accept = read('.github/workflows/acceptance.yml');
   for (const [name, y] of [['build', build], ['tests', tests], ['acceptance', accept]]) {
@@ -90,7 +90,7 @@ test('CI batch: pins, windows-2025, long paths, retention, cancel, scoped update
     const retentions = (y.match(/retention-days:/g) || []).length;
     assert.equal(retentions, uploads, name + ': R-08 retention on every artifact');
   }
-  assert.match(build, /cancel-in-progress: true/, 'M-06');
+  assert.match(build, /cancel-in-progress: \$\{\{[^}]*workflow_dispatch/, 'M-06 merged run cancels superseded manual run');
   assert.ok(build.includes('node .github/ci/app-version.mjs'), 'B-07 app-version.mjs');
   assert.ok(!build.includes("Select-String -Path index.html"), 'B-07 no fragile Select-String');
   assert.ok(build.includes('run: npm test'), 'build gate is the full suite');

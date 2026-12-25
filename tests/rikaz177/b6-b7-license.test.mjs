@@ -189,7 +189,7 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   assert.match(rust, /clipboard_write_text/);
   assert.match(rust, /Get-Clipboard/);
   assert.ok(!rust.includes('ProcessorId'), 'no weak CPU source');
-  const wf = fs.readFileSync(path.join(root, '.github/workflows/build.yml'), 'utf8').replace(/\r\n/g,'\n');
+  const wf = fs.readFileSync(path.join(root, '.github/workflows/tests.yml'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!wf.includes('secrets.'), 'no GitHub secrets in build workflow');
   assert.match(wf, /upload-artifact/);
   const manifestLib = fs.readFileSync(path.join(root, 'tools/update/lib/manifest.mjs'), 'utf8').replace(/\r\n/g,'\n');

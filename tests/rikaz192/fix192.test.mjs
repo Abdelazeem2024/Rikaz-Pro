@@ -178,6 +178,6 @@ test('version consistent everywhere, small edition only', () => {
   const testsYml = read('.github/workflows/tests.yml');
   assert.ok(testsYml.includes('download-cap.mjs --key'), 'CI runs the plain cap case, not only its mutation');
   assert.ok(testsYml.includes('download-cap.mjs --mutate=cap'), 'CI runs the cap mutation');
-  const wf = read('.github/workflows/build.yml');
+  const wf = read('.github/workflows/tests.yml');
   assert.match(wf, /edition: \[light\]/);
 });
