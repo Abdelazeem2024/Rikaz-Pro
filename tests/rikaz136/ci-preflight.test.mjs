@@ -38,3 +38,17 @@ test('version is one number everywhere', () => {
   assert.match(read('src-tauri/Cargo.toml'), new RegExp('^version = "' + v.replace(/\./g, '\\.') + '"$', 'm'));
   assert.match(read('ARCHIVE-IDENTITY.txt'), new RegExp('^version: ' + v.replace(/\./g, '\\.') + '$', 'm'));
 });
+
+test('root dotfiles exist in repo (.gitignore/.gitattributes, web-upload drop guard)', () => {
+  // 1.3.6 CI: Linux npm gate 516/517 — .gitignore/.gitattributes never
+  // reached the repo (GitHub web upload drops root dotfiles from a ZIP),
+  // and assistant-engine.test.mjs died with a bare ENOENT. Name it here.
+  for (const rel of ['.gitignore', '.gitattributes'])
+    assert.ok(fs.existsSync(path.join(ROOT, rel)),
+      rel + ' missing from repo — create it by path on GitHub (Add file > Create new file), web ZIP upload drops root dotfiles');
+  const gi = read('.gitignore');
+  for (const line of ['node_modules/', 'dist/', 'src-tauri/target/', 'src-tauri/binaries/', '*.pem'])
+    assert.ok(gi.split('\n').includes(line), '.gitignore must ignore ' + line);
+  assert.ok(read('.gitattributes').includes('* text=auto eol=lf'),
+    '.gitattributes must pin LF (CRLF broke integrity hashes before)');
+});

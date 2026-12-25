@@ -1,6 +1,9 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.3.6
-Supersedes 1.3.5 — do not build or upload 1.3.5 or earlier.
+version: 1.3.7
+Supersedes 1.3.6 — do not build or upload 1.3.6 or earlier.
+1.3.7: root dotfiles restored to repo (.gitignore/.gitattributes were
+dropped by web upload; npm gate read .gitignore -> 516/517 on Linux).
+ci-preflight now names missing dotfiles in seconds.
 1.3.6: CI radical fix — cases/mutation anchors updated to owner 1.3.5
 surfaces, Rust Debug derives, anchors preflight in CI, README truth.
 UI: right sidebar fixed with own scroll; every page opens at top.
@@ -114,15 +117,15 @@ route/delegate/opening/returns-gross/returns-deducted/cash-refunded/
 adjustments hidden by default, unchecked checkboxes on the left rail
 (outside printed output); checked columns show summary + detail on
 screen/print/WhatsApp. Real Chrome screenshots daily+monthly taken.
-Gate: node --test 517/517 LF + CRLF.
+Gate: node --test 518/518 LF + CRLF.
 Modified-only vs 1.3.5 repo. Small/light only. PROD-003 + PROD-009;
 trial 30 days then lock except Settings. No costs/profits; expenses
 independent; custody guidance-only; commission to collector.
 Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
-index.html sha256: 81d7a89785992b0d7773f6510c4991bbba8c7330dbda44df2435467688d90307
+index.html sha256: 4c9d0922fe5fa98ed37f5f2868bcfd85f1de5e0f45d7748ec765f0059a57d6a0
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
 src-tauri/src/main.rs sha256: f811ad6e2b4cdc2116b4a8a05bcaa636242278dbc8d419e535b112dc290e31a0
-src-tauri/tauri.conf.json sha256: ab19946f647fac364fbb41e2ed184273e249bb53f098e8dc795255709b98ab80
+src-tauri/tauri.conf.json sha256: fb3afd6f74ace25fe7465c5f7329d5c724a521ae6c103b121ff7f90ec556c4ea
 Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
 No filler/explanatory text anywhere in the program, short labels only —
