@@ -296,7 +296,6 @@ fn check_ops(ops: &[AtomicOp]) -> Result<(), String> {
 // record cannot be deleted back into bootstrap: license/main delete is
 // refused singly and converted to a code-cleared tombstone inside batches.
 
-const LIC_PRODUCT_ID: &str = "PROD-009";
 // Owner generator ID not visible; Rikaz likely PROD-003. Accept both, reject others.
 const LIC_ACCEPTED_PRODUCT_IDS: [&str; 2] = ["PROD-003", "PROD-009"];
 const LIC_TRIAL_DAYS: i64 = 30;
@@ -529,6 +528,8 @@ fn lic_payload_entitlement(p: &LicPayload) -> Result<Option<i64>, String> {
 }
 struct LicCodeCheck {
     valid: bool,
+    // Kept for diagnostics/tests; message already carries the expiry wording.
+    #[allow(dead_code)]
     expired: bool,
     until_ms: Option<i64>,
     payload: Option<LicPayload>,
@@ -1482,9 +1483,6 @@ fn kv_count(state: State<DbState>, store: String) -> Result<i64, String> {
 // build simply ignores them, so there is no schema-version bump and no
 // downgrade lock-out. Every expression is json_valid-guarded: one corrupt
 // row must never make index creation (and therefore startup) fail.
-fn jx(field: &str) -> String {
-    format!("(CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END)", field)
-}
 fn jn(field: &str) -> String {
     format!("(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.{}') AS REAL) END)", field)
 }
@@ -1740,7 +1738,7 @@ fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, Stri
     args.push(limit.into());
     args.push(offset.into());
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
-    let col_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let col_names: Vec<String> = stmt.column_names().into_iter().map(|s| s.to_string()).collect();
     let mut rows_iter = stmt
         .query(rusqlite::params_from_iter(args.iter()))
         .map_err(|e| e.to_string())?;

@@ -80,3 +80,22 @@ test('doc-page numeric fields CAST AS REAL in Rust and its JS mirror', () => {
     assert.ok(be.includes('CAST(' + col + ' AS REAL)'), 'backend.mjs mirror casts ' + col);
   }
 });
+
+test('download-cap probe seeds a program password before updateAgree', () => {
+  // 1.3.8 CI: fresh profile has no program password, pre-update encrypted
+  // backup rightly refused, agree='backup-failed', served 0, cap unmeasured.
+  const cap = read('tests/real-bytes/download-cap.mjs');
+  const seed = cap.indexOf("settingsPatch({ adminPassHash: pwHash('1234')");
+  const agree = cap.indexOf('await updateAgree()');
+  assert.ok(seed > -1 && agree > seed, 'probe must seed adminPassHash before updateAgree');
+});
+
+test('dependabot patch-only; rusqlite column_names iterator-compatible', () => {
+  // PR #125: grouped cargo bump rusqlite 0.31->0.44 broke column_names().iter().
+  const dep = read('.github/dependabot.yml');
+  assert.equal((dep.match(/update-types: \["patch"\]/g) || []).length, 4, 'every ecosystem patch-only');
+  assert.ok(dep.includes('dependency-name: "rusqlite"'), 'rusqlite minor/major ignored by name');
+  const rs = read('src-tauri/src/main.rs');
+  assert.ok(rs.includes('column_names().into_iter()'), 'into_iter works on Vec (0.31) and Iterator (0.44)');
+  assert.ok(!rs.includes('LIC_PRODUCT_ID') && !rs.includes('fn jx('), 'dead-code warnings removed at source');
+});

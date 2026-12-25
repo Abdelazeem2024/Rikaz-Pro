@@ -10141,9 +10141,9 @@ async function updateAgreeInner(){
   if(typeof autoBackupRun==='function'){
     try{ const bk=await autoBackupRun(true);
       if(bk&&(bk.status==='error'||bk.status==='busy'||bk.unverified)){
-        showToast('❌ تعذّرت النسخة الاحتياطية قبل التحديث — لم يبدأ التحديث');
-        return {status:'backup-failed'}; }
-    }catch(e){ showToast('❌ تعذّرت النسخة الاحتياطية قبل التحديث — لم يبدأ التحديث');
+        showToast('❌ تعذّرت النسخة الاحتياطية قبل التحديث — لم يبدأ التحديث'+(bk.error?': '+bk.error:''));
+        return {status:'backup-failed',error:String(bk.error||bk.status||'')}; }
+    }catch(e){ showToast('❌ تعذّرت النسخة الاحتياطية قبل التحديث — لم يبدأ التحديث: '+String(e&&e.message||e));
       return {status:'backup-failed'}; }
   }
   UPD.consent=true;
@@ -17541,7 +17541,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.8';
+const APP_VERSION = '1.3.9';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

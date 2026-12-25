@@ -140,6 +140,13 @@ const PROBE = `
   stage('probe-started');
   try { if (typeof C !== 'undefined' && C.settings) C.settings.autoUpdate = false; } catch (e) {}
 
+  // Pre-update backup (R-079) is encrypted with the program password and
+  // rightly refuses when none is set (owner 2026-12-24) — a fresh profile
+  // has none, so updateAgree returned 'backup-failed' and the download
+  // never started (CI 1.3.8: served 0, no size notice). Seed one the same
+  // way Settings does, so the real backup runs and the cap is measured.
+  try { await settingsPatch({ adminPassHash: pwHash('1234'), adminPass: undefined }); } catch (e) { out.errors.push('seed-pw:' + e.message); }
+
   stage('update-check');
   try { out.check = (await updateCheck('probe')).status; } catch (e) { out.check = 'threw:' + e.message; }
   if (out.check !== 'available') { out.fatal = 'the page did not accept the manifest: ' + out.check; }
@@ -156,6 +163,8 @@ const PROBE = `
   // the app script, so a later classic script in the same realm can read it by name.
   let items = [];
   try { items = typeof NOTIFY_LIST !== 'undefined' ? NOTIFY_LIST : []; } catch (e) { items = []; }
+  const bkFailed = items.find((n) => n && n.key === 'backup-failed');
+  out.backupNotice = bkFailed ? String(bkFailed.detail || bkFailed.title || '') : null;
   const failed = items.find((n) => n && n.key === 'update-failed');
   out.noticeTitle = failed ? String(failed.title || '') : null;
   out.noticeDetail = failed ? String(failed.detail || '') : null;
@@ -308,7 +317,8 @@ function report(r, expect) {
   const problems = [];
   // A run that never reported, or that the page refused before the download, is a harness failure. It must
   // never be read as "the defect was reproduced": that is the shape of a case that passes for no reason.
-  const harnessOk = !r.fatal && r.check === 'available' && typeof r.bytesInPage === 'number';
+  const harnessOk = !r.fatal && r.check === 'available' && typeof r.bytesInPage === 'number' && r.agree !== 'backup-failed';
+  if (r.agree === 'backup-failed') problems.push('pre-update backup refused, download never started: ' + (r.backupNotice || 'no backup notice'));
   if (!harnessOk) {
     problems.push('the run did not measure a download: ' + JSON.stringify({ fatal: r.fatal || null, check: r.check || null, bytesInPage: r.bytesInPage === undefined ? null : r.bytesInPage }));
   }

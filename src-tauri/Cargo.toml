@@ -1,6 +1,6 @@
 [package]
 name = "rosetta-erp"
-version = "1.3.8"
+version = "1.3.9"
 description = "Rosetta ERP - نظام روزيتا المتحدة للمبيدات الزراعية"
 authors = ["Rosetta"]
 edition = "2021"
