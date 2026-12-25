@@ -832,6 +832,11 @@ jobs:
       - name: Fetch llama.cpp assistant engine (pinned, SHA-256 verified)
         shell: pwsh
         run: ./tools/fetch-llama-engine.ps1
+      # 1.3.15: Cairene espeak-ng phonemizer engine beside the app; the
+      # tiny-voca voice itself downloads on the customer PC, not in the MSI.
+      - name: Build espeak-ng Cairene engine (pinned source, SHA-256 verified)
+        shell: pwsh
+        run: ./tools/fetch-espeak-engine.ps1
       # NEW-L11: one installer type for distribution and update — MSI only.
       - name: Build Tauri App (MSI only, unsigned artifact)
         shell: pwsh
@@ -895,6 +900,11 @@ jobs:
           $engineVer = & $engine --version 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { throw "installer gate: installed llama-cli --version failed with $LASTEXITCODE`: $engineVer" }
           Write-Host "installer gate PASS: assistant engine installed and loads ($($engineVer.Trim() -split "`n" | Select-Object -First 1))"
+          $espeak = Join-Path (Split-Path $exe) 'espeak-ng.exe'
+          if (-not (Test-Path $espeak)) { throw 'installer gate: espeak-ng.exe (Cairene voice engine) missing beside the installed exe' }
+          $espeakVer = & $espeak --version 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) { throw "installer gate: installed espeak-ng --version failed with $LASTEXITCODE`: $espeakVer" }
+          Write-Host "installer gate PASS: Cairene voice engine installed and loads"
           $proc = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 15
           if ($proc.HasExited) { throw "installer gate: the installed app exited within 15s (exit $($proc.ExitCode))" }
