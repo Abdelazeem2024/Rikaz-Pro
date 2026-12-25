@@ -10,6 +10,7 @@ updates:
     groups:
       all:
         patterns: ["*"]
+        update-types: ["patch"]
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
@@ -18,6 +19,7 @@ updates:
     groups:
       all:
         patterns: ["*"]
+        update-types: ["patch"]
   - package-ecosystem: "npm"
     directory: "/tests/import-regression"
     schedule:
@@ -26,6 +28,7 @@ updates:
     groups:
       all:
         patterns: ["*"]
+        update-types: ["patch"]
   - package-ecosystem: "cargo"
     directory: "/src-tauri"
     schedule:
@@ -34,3 +37,12 @@ updates:
     groups:
       all:
         patterns: ["*"]
+        update-types: ["patch"]
+    # Pre-1.0 crates: minor bumps are breaking (rusqlite 0.31->0.44 changed
+    # column_names() to an iterator and broke compilation, PR #125).
+    # Patch-only grouping above already excludes them; name them too.
+    ignore:
+      - dependency-name: "rusqlite"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "rfd"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
