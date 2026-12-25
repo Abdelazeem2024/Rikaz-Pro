@@ -229,18 +229,24 @@ export function profitReachCases() {
           go('reports');
           document.getElementById('rMonthFrom').value='2026-12';
           document.getElementById('rMonthTo').value='2026-12';
+          // optional columns default fewer: tick the identity terms
+          ['rMonthColOpening','rMonthColRetDeducted','rMonthColAdjNet'].forEach(id=>{const e=document.getElementById(id); if(e)e.checked=true;});
           await genMonthly();
-          const out=document.getElementById('rMonthOut').innerHTML;
-          const txt=out.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ');
-          const m=txt.match(/= ختامي ([0-9\\u0660-\\u0669\\u066b.,]+) جنيه/);
-          const capEl=[...document.querySelectorAll('#rMonthOut div')].filter(d=>/بطاقات الفترة/.test(d.textContent));
-          const cap=capEl.length?capEl[0].textContent.replace(/\\s+/g,' ').trim():'';
-          return { outstanding:m?numTxt(m[1]):null, caption:cap, txt:txt.slice(0,260) };
+          const box=document.getElementById('rMonthOut');
+          const head=[...box.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+          const row=[...box.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim()))
+            .find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[];
+          const cell=n=>{const i=head.indexOf(n); return i<0?null:numTxt(row[i]);};
+          const txt=String(box.textContent||'').replace(/\\s+/g,' ');
+          return { outstanding:cell('ختامي'), opening:cell('افتتاحي'), sales:cell('مبيعات'),
+                   retDed:cell('مرتجعات مخصومة من الرصيد'), paid:cell('تحصيلات'), adjNet:cell('تسويات صافية'),
+                   head, caption:/بطاقات الفترة|المتبقي على فواتير الفترة/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,260) };
         `);
-        ctx.check('the period outstanding prints 550: 1000 sales - 100 returns - 300 collections - 50 adjustment', r.outstanding === 550, JSON.stringify({ outstanding: r.outstanding, txt: r.txt }));
-        ctx.check('the caption names the opening balance explicitly (0 here), so the closing figure is reconcilable', /افتتاحي ٠٫٠٠/.test(String(r.caption)), JSON.stringify({ caption: r.caption }));
-        ctx.check('and it names the four terms the figure actually uses', /مبيعات/.test(String(r.caption)) && /مرتجعات/.test(String(r.caption)) && /تحصيلات/.test(String(r.caption)) && /تسويات/.test(String(r.caption)),
-          JSON.stringify({ caption: r.caption }));
+        ctx.check('the period closing prints 550: 1000 sales - 100 returns - 300 collections - 50 adjustment', r.outstanding === 550, JSON.stringify({ outstanding: r.outstanding, txt: r.txt }));
+        ctx.check('the ticked columns name the opening balance explicitly (0 here), so the closing figure is reconcilable', r.opening === 0 && r.sales === 1000, JSON.stringify({ opening: r.opening, sales: r.sales, head: r.head }));
+        ctx.check('and the four terms foot to the closing: 0+1000-100-300-50=550, with no long caption (short labels)',
+          r.retDed === 100 && r.paid === 300 && r.adjNet === 50 && (r.opening+r.sales-r.retDed-r.paid-r.adjNet) === r.outstanding && r.caption === '',
+          JSON.stringify({ retDed: r.retDed, paid: r.paid, adjNet: r.adjNet, caption: r.caption }));
         return r;
       },
     },
@@ -272,6 +278,8 @@ export function profitReachCases() {
           go('reports');
           document.getElementById('rClFrom').value='2026-12-01';
           document.getElementById('rClTo').value='2026-12-31';
+          {const rail=document.getElementById('rClOut').parentElement.querySelector('.rep-cols');
+           ['cashRefund','adjNet'].forEach(v=>{const e=rail.querySelector('input.repCol[value="'+v+'"]'); if(e)e.checked=true;});}
           await genClRep();
           const out=document.getElementById('rClOut');
           const rows=[...out.querySelectorAll('tbody tr')].map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent.trim()));

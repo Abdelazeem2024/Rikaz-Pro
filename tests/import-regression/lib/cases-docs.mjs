@@ -9,7 +9,7 @@ export function docCases() {
   return [
     {
       id: 'T179', group: 'T',
-      title: 'R-087: the README tells the truth about the password and the database, says the backup carries no password, and lists what the program needs to run on Windows',
+      title: 'R-087: the README tells the truth about the password and the database, says every backup carries everything (owner 2026-12-24), and lists what the program needs to run on Windows',
       run: async ctx => {
         const p = process.env.RUST_README || path.join(ctx.appDir || APP_FOR_DOCS, 'README.md');
         const readme = fs.readFileSync(p, 'utf8').replace(/\r\n/g,'\n');
@@ -19,10 +19,13 @@ export function docCases() {
           /PBKDF2/.test(readme) && /مُهشَّرة|هاش|بملح/.test(readme), 'PBKDF2 + salt');
         ctx.check('it still says the database is not encrypted, because that is true and it matters',
           /غير مشفّرة/.test(readme), 'unencrypted stated');
-        // wording moved with the encrypted-export exception: the ORDINARY backup carries
-        // no password/hash/signing key; only the encrypted full export does
-        ctx.check('it says the ordinary backup carries no password',
-          /لا تحمل كلمة السر/.test(readme) && /ولا هاشات كلمات السر/.test(readme) && /التصدير المشفّر الكامل/.test(readme), 'ordinary backup carries no password');
+        // owner 2026-12-24: EVERY copy carries literally everything - licence,
+        // password hashes, signing key; encrypted/auto open with the program
+        // password, plain JSON is complete but exposed and warned about.
+        ctx.check('it says every backup carries everything, hashes and licence included',
+          /كل نسخة تحمل \*\*كل شيء حرفيًا\*\*/.test(readme) && /هاشات كلمات السر/.test(readme) && /مفتاح توقيع النسخ/.test(readme), 'every backup carries everything');
+        ctx.check('and that encrypted/auto copies open with the program password while plain JSON is exposed',
+          /تصدير مشفّر كامل/.test(readme) && /بكلمة مرور\s*\n?البرنامج/.test(readme) && /تصدير JSON العادي\*\* كامل أيضًا لكنه مكشوف/.test(readme), 'encrypted vs plain stated');
         ctx.check('it lists the run requirements: WebView2, a Windows version, and working offline after install',
           /WebView2/.test(readme) && /Windows 10|Windows 11/.test(readme) && /تعمل دون إنترنت|بدون إنترنت|بدون أي اتصال/.test(readme), 'requirements section');
         return { path: p, bytes: readme.length };

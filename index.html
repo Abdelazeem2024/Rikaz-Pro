@@ -9586,7 +9586,14 @@ function notifyClosePanel(){
 function notifyOutsideClick(e){
   if(!NOTIFY_OPEN) return;
   const t=e&&e.target;
-  if(t&&t.closest&&t.closest('.nbell-wrap')) return;
+  // الشريط والجرس والقائمة نفسها جزء من التنبيهات: زر «التفاصيل» في الشريط يفتح
+  // القائمة ولا تُغلق بنفس الضغطة. المسار من composedPath لأن إعادة رسم الشريط
+  // أثناء الضغطة (تعليم العنصر مقروءًا) تفصل الزر المضغوط عن الصفحة، فلا يعود
+  // closest يجد الشريط ويُحسب الضغط «خارجيًا» بالخطأ.
+  const path=(e&&typeof e.composedPath==='function')?e.composedPath():[];
+  if(path.some(el=>el&&(el.id==='notifyStrip'||(el.classList&&el.classList.contains('nbell-wrap'))))) return;
+  if(t&&t.closest&&(t.closest('.nbell-wrap')||t.closest('#notifyStrip'))) return;
+  if(t&&t.isConnected===false) return;   // العنصر اتبدّل بإعادة الرسم أثناء نفس الضغطة
   notifyClosePanel();
 }
 if(typeof document!=='undefined'&&!document._notifyOutsideClick){
@@ -10231,7 +10238,7 @@ function updateNoticeUnconfigured(){
   if(UPDATE_CONFIG.feedUrl){ notifyClose('update-unconfigured'); return false; }
   notifyPush({key:'update-unconfigured',kind:'update',sev:'warn',
     title:'التحديثات داخل البرنامج متوقفة في هذه النسخة',
-    detail:'لا تحديث من داخل هذه النسخة. اطلب نسخة قابلة للتحديث.',
+    detail:'بُنيت بدون مصدر تحديث — لا تحديث من داخل هذه النسخة. اطلب نسخة قابلة للتحديث.',
     target:{type:'settings',label:'فتح الإعدادات'}});
   return true;
 }
@@ -13118,7 +13125,13 @@ function inheritDelegate(fieldId, clId){
   try{
     const el=document.getElementById(fieldId); if(!el||el.value) return;
     const cl=C.clients.find(c=>String(c.id)===String(clId));
-    if(cl&&cl.delegateId) el.value=String(cl.delegateId);
+    if(cl&&cl.delegateId){
+      const want=String(cl.delegateId);
+      // a stale option list (delegate added since the select was filled) makes
+      // el.value silently stay empty — rebuild the options, then set it
+      if(![...el.options].some(o=>o.value===want)) fillSel(fieldId,C.delegates,'id','name','-- اختر مندوب --');
+      el.value=want;
+    }
   }catch(e){}
 }
 function filterInvCl(){ document.getElementById('invClId').value=''; document.getElementById('invRouteLbl').textContent=''; renderInvClDrop(document.getElementById('invClSearch').value); document.getElementById('invClDrop').classList.add('open'); }
@@ -17528,7 +17541,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.5';
+const APP_VERSION = '1.3.6';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

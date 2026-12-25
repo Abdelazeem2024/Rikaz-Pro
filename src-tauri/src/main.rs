@@ -17,7 +17,7 @@ struct DbState(Mutex<Connection>);
 // window paints immediately and a second click can show it. Timings are
 // reported to diagnostics via startup_status.
 struct StartupState(Mutex<StartupInfo>);
-#[derive(Clone, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize)]
 struct StartupInfo { ready: bool, frontend_ready: bool, error: String, timings: Vec<(String, u128)> }
 #[tauri::command]
 fn startup_status(state: State<StartupState>) -> StartupInfo {
@@ -51,33 +51,33 @@ struct UpdateVerified(std::sync::Mutex<Option<(String, String)>>);
 // بدل قائمة فاضية أو None، حتى لا تُكتب قيم افتراضية فوق بيانات موجودة.
 // E28/E29: بصمة الملف بعد كتابته — الواجهة تتحقق منها قبل ما تعتبر الحفظ ناجحاً
 // A2: صف خام بمعرّفه — القراءة العادية تُسقط الصف التالف ولا تعرف مفتاحه، فلا يمكن حذفه بعد تصديره
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct RawRow {
     id: String,
     data: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct FileReadResult {
     content: String,
     bytes: u64,
     sha256: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct FileWriteResult {
     path: String,
     bytes: u64,
     sha256: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct RawRowsPage { rows: Vec<RawRow>, next_after: Option<String>, done: bool }
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct StreamBegin { token: String, path: String }
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct BackupStat { bytes: u64, sha256: String }
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct FileChunk { content: String, bytes: u64, total: u64, eof: bool }
 struct StreamSession { tmp: std::path::PathBuf, final_path: std::path::PathBuf, bytes: u64, hasher: Sha256, no_overwrite: bool }
 struct StreamWriteState(Mutex<std::collections::HashMap<String, StreamSession>>);
@@ -1580,7 +1580,7 @@ struct DocPageReq {
 }
 fn doc_page_default_limit() -> i64 { 20 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DocPage {
     rows: Vec<serde_json::Value>,
@@ -1784,7 +1784,7 @@ fn kv_doc_max(state: State<DbState>, store: String, field: String) -> Result<f64
         .map_err(|e| e.to_string())
 }
 
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BalanceRow {
     client_id: String,
@@ -3128,7 +3128,7 @@ fn update_apply(app: tauri::AppHandle, path: String) -> Result<(), String> {
 // فعليًا على النموذج المنزّل؛ أي غياب/فشل ترجع الواجهة للمساعد المدمج.
 struct AssistantPackDir(std::path::PathBuf);
 const MAX_PACK_BYTES: u64 = 320 * 1000 * 1000;
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct AssistantPackStatus {
     installed: bool,
     bytes: u64,
@@ -3482,7 +3482,7 @@ mod assistant_pack_tests {
 // the same shape as the legacy installId, so code format/signature are unchanged.
 // Same hardware after reinstall/format => same fingerprint => same PERM works.
 // Placeholder values shipped by OEMs are rejected, or many machines would share one.
-#[derive(serde::Serialize, Clone)]
+#[derive(Debug, serde::Serialize, Clone)]
 struct HwFingerprint {
     fingerprint: String,
     source: String,
@@ -3609,7 +3609,7 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
 // data, no passwords. Merge is monotonic on both sides: trialStart keeps
 // the EARLIER value, maxSeen keeps the LATER value, so no write (and no
 // restored old copy) can move the trial clock in the owner's favour.
-#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct LicAnchor {
     trial_start: Option<i64>,
@@ -3872,7 +3872,7 @@ mod hw_tests {
 // pre-migration DB copies (rikaz_db_before_v*.db), before-repair copies and
 // crash/error logs. Only exact name shapes, only regular files, never the
 // live DB, licence anchor or assistant pack.
-#[derive(serde::Serialize)]
+#[derive(Debug, serde::Serialize)]
 struct WipeFilesResult { deleted: Vec<String>, errors: Vec<String> }
 fn wipe_app_files_in(dir: &std::path::Path) -> WipeFilesResult {
     let mut deleted = Vec::new();

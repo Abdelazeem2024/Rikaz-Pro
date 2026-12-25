@@ -19,7 +19,7 @@ export function updateNoticeCases() {
         ctx.check('the boot raises a notice saying the in-app updates are stopped in this build',
           booted.has === true && /التحديثات داخل البرنامج متوقفة في هذه النسخة/.test(String(booted.title||'')), JSON.stringify({ has: booted.has, title: booted.title }));
         ctx.check('the notice says why, and that no update will arrive from inside the program',
-          /بدون مصدر تحديث/.test(String(booted.detail||'')) && /لن يصلها أي تحديث/.test(String(booted.detail||'')), String(booted.detail||'').slice(0, 200));
+          /لا تحديث من داخل هذه النسخة/.test(String(booted.detail||'')) && /اطلب نسخة قابلة للتحديث/.test(String(booted.detail||'')), String(booted.detail||'').slice(0, 200));
         ctx.check('it is a warning, not a silent information line', booted.sev === 'warn', String(booted.sev));
         ctx.check('and the shop can see it in the notice strip',
           booted.stripShown === true && /التحديثات داخل البرنامج متوقفة/.test(booted.stripText), JSON.stringify({ shown: booted.stripShown, text: booted.stripText }));

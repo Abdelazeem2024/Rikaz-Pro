@@ -169,6 +169,8 @@ export function csvExportCases() {
           go('reports');
           document.getElementById('rClFrom').value='2026-12-01';
           document.getElementById('rClTo').value='2026-12-31';
+          {const rail=document.getElementById('rClOut').parentElement.querySelector('.rep-cols');
+           ['returnsGross','retDeducted','cashRefund'].forEach(v=>{const e=rail.querySelector('input.repCol[value="'+v+'"]'); if(e)e.checked=true;});}
           await genClRep();
           const t1=document.getElementById('rClOut');
           const head1=[...t1.querySelectorAll('thead th')].map(th=>th.textContent.trim());
@@ -179,14 +181,19 @@ export function csvExportCases() {
           await genDlRep();
           const t2=document.getElementById('rDlOut');
           const head2=[...t2.querySelectorAll('thead th')].map(th=>th.textContent.trim());
-          return { head1, row1, head2, plainInClients:head1.filter(h=>h==='المرتجعات').length, plainInDelegates:head2.filter(h=>h==='المرتجعات').length };
+          const row2=[...t2.querySelectorAll('tbody tr')].map(tr=>[...tr.querySelectorAll('td')].map(td=>td.textContent.trim()))
+            .find(c=>numTxt(c[head2.indexOf('إجمالي المبيعات')])===1000)||null;
+          return { head1, row1, head2, row2, plainInClients:head1.filter(h=>h==='المرتجعات').length, plainInDelegates:head2.filter(h=>h==='المرتجعات').length };
         `);
         const cell=(head,row,name)=>{ if(!row) return null; const i=head.indexOf(name); return i<0?null:row[i]; };
         const numTxt = s => { const t=String(s||'').replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g,'.').replace(/[^0-9.\-]/g,''); const m=t.match(/-?[0-9.]+/); return m?Number(m[0]):null; };
         const netCell = numTxt(cell(r.head1, r.row1, 'مرتجعات مخصومة من الرصيد')); const grossCell = numTxt(cell(r.head1, r.row1, 'مرتجعات إجمالية')); const cashCell = numTxt(cell(r.head1, r.row1, 'مسترد نقدًا'));
         ctx.check('the clients report splits returns into gross / deducted-from-balance / cash and has no plain «المرتجعات» column', r.head1.indexOf('مرتجعات مخصومة من الرصيد') >= 0 && r.head1.indexOf('مرتجعات إجمالية') >= 0 && r.head1.indexOf('مسترد نقدًا') >= 0 && r.plainInClients === 0, JSON.stringify({ head: r.head1 }));
         ctx.check('and that column prints the 60 the balance actually lost, gross 100, cash 40', Math.abs(Number(netCell) - 60) < 0.01 && Math.abs(Number(grossCell) - 100) < 0.01 && Math.abs(Number(cashCell) - 40) < 0.01, JSON.stringify({ netCell, grossCell, cashCell, row: r.row1 }));
-        ctx.check('the delegates report names it the same way', r.head2.indexOf('مرتجعات مخصومة من الرصيد') >= 0 && r.plainInDelegates === 0, JSON.stringify({ head: r.head2 }));
+        ctx.check('the delegates report calls its figure gross (إجمالي المرتجعات = 100, not the deducted 60) and never plain «المرتجعات»',
+          r.head2.indexOf('إجمالي المرتجعات') >= 0 && r.plainInDelegates === 0
+          && Math.abs(Number(numTxt(cell(r.head2, r.row2, 'إجمالي المرتجعات'))) - 100) < 0.01,
+          JSON.stringify({ head: r.head2, row: r.row2 }));
         return r;
       },
     },
@@ -529,6 +536,8 @@ export function csvExportCases() {
           const before=(await idbAll('invoices')).length;
           const attempt=async({paid,prod,dl})=>{
             go('invoice');
+            await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+            await new Promise(r=>setTimeout(r,30)); // deferred go() render fills invDl options
             document.getElementById('invClId').value=String(cl.id);
             document.getElementById('invClSearch').value=cl.name;
             document.getElementById('invDate').value='2026-12-18';
@@ -577,6 +586,8 @@ export function csvExportCases() {
           await idbPut('products',{id:9997,name:'صنف S-08',itemType:'مغذي',unit:'',price:100,costPrice:60,stock:0,notes:'',createdAt:9997});
           C.delegates=await idbAll('delegates'); C.clients=await idbAll('clients'); C.products=await idbAll('products');
           go('invoice');
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          await new Promise(r=>setTimeout(r,30));
           document.getElementById('invDl').value='';
           selectInvCl(9977,'عميل S-08','خط أ');
           const picked=String(document.getElementById('invDl').value||'');
@@ -594,6 +605,8 @@ export function csvExportCases() {
           const reread=(await idbAll('invoices')).find(i=>String(i.id)===String(saved.id))||{};
           // and a new document now defaults to the new delegate
           go('invoice');
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          await new Promise(r=>setTimeout(r,30));
           document.getElementById('invDl').value='';
           selectInvCl(9977,'عميل S-08','خط أ');
           const pickedAgain=String(document.getElementById('invDl').value||'');

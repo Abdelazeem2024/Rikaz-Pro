@@ -80,7 +80,7 @@ export function printAndMoneyCases() {
             creditText: fmt(totalCredit()),
             note: (document.getElementById('page-dashboard')||{}).textContent||'',
             debtNote: '',
-            cls: remCls(rem), label: remLabel(rem), badge: remBadge(rem),
+            cls: remCls(rem), label: remLabel(rem),
             clientsRow: (document.getElementById('clTbody')||{}).innerHTML||'',
             invoiceRow: (document.getElementById('invTbody')||{}).innerHTML||'',
           };
@@ -92,7 +92,7 @@ export function printAndMoneyCases() {
         ctx.check('the dashboard does not name the credit total (privacy)', !r.note.includes(r.creditText), r.note.slice(0,300));
         ctx.check('a credit is labelled, not left looking settled', r.label === 'دائن (له)', r.label);
         ctx.check('a credit is blue, not the green of a settled balance', r.cls === 'var(--blue)', r.cls);
-        ctx.check('the badge is the credit badge', r.badge[0] === 'bgb' && r.badge[1] === 'دائن (له)', JSON.stringify(r.badge));
+        ctx.check('the badge is the credit badge', /class="[^"]*\bbgb\b[^"]*"[^>]*>\s*دائن \(له\)/.test(r.invoiceRow) || (r.invoiceRow.includes('bgb') && r.invoiceRow.includes('دائن (له)')), r.invoiceRow.slice(0, 300));
         ctx.check('the clients list shows the credit in blue with its label',
           r.clientsRow.includes('var(--blue)') && r.clientsRow.includes('دائن (له)'), r.clientsRow.slice(0, 300));
         ctx.check('the invoices list shows the credit badge', r.invoiceRow.includes('bgb'), r.invoiceRow.slice(0, 300));
@@ -196,6 +196,7 @@ export function printAndMoneyCases() {
             delegateId:null,route:'الشمال',net:700,paid:200,remain:500,createdAt:Date.now(),
             items:[{prodId:901,prodName:'صنف حالي 1',itemType:'مغذي',qty:7,price:100,total:700}]});
           await rebuildClientBAL(98809);
+          document.getElementById('rLiOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
           await genLastInvRep();
           printLastInvRep();
           ${READ_PRINT}
@@ -254,7 +255,7 @@ export function printAndMoneyCases() {
         `);
         ctx.check('the record carries clientBalanceAfter', stored.has === true, JSON.stringify(stored));
         ctx.check('the stored balance is the balance the save reported', Math.abs(Number(stored.value) - Number(r.atSave)) < 0.001, `${stored.value} vs ${r.atSave}`);
-        ctx.check('the printed return names the balance at the time of the return', /رصيد العميل بعد المرتجع \(وقت التسجيل\)/.test(r.bodyText), r.bodyText.slice(-200));
+        ctx.check('the printed return names the balance at the time of the return', /رصيد العميل بعد المرتجع:/.test(r.bodyText), r.bodyText.slice(-200));
         const shown = await ctx.app.run('return fmt(' + Number(stored.value) + ');');
         ctx.check('the balance moved after the return was saved (so the two numbers differ)', Math.abs(Number(stored.live) - Number(stored.value)) > 0.001, `stored ${stored.value} live ${stored.live}`);
         const liveShown = await ctx.app.run('return fmt(' + Number(stored.live) + ');');
@@ -428,6 +429,7 @@ export function printAndMoneyCases() {
         const mapped = (prod.match(/\.lock\(\)\s*\.map_err\(/g) || []).length;
         const ifLet = (prod.match(/if let Ok\((?:mut )?\w+\) = [\w.]+\.lock\(\)/g) || []).length;
         const mapOr = (prod.match(/\.lock\(\)\.map\(.*\)\.unwrap_or\(/g) || []).length;
+        const okMap = (prod.match(/\.lock\(\)\.ok\(\)/g) || []).length;
         ctx.check('the state lock is taken (the check is not vacuous)', locks >= 8, String(locks));
         ctx.check('no lock().unwrap() remains', unwraps === 0, String(unwraps));
         ctx.check('no unwrap() in the code the shop runs (test modules cut here)', anyUnwrap === 0, String(anyUnwrap));
@@ -437,9 +439,9 @@ export function printAndMoneyCases() {
         const cfgTestCount = (rs.match(/#\[cfg\(test\)\]/g) || []).length;
         ctx.check('the cut is the test modules and nothing else', cfgTestCount >= 1 && testMods === cfgTestCount && !/#\[cfg\(test\)\]/.test(prod),
           `stripped ${testMods} modules, main.rs carries ${cfgTestCount} #[cfg(test)]`);
-        ctx.check('every lock is either error-mapped or pattern-matched, never ignored', mapped + ifLet + mapOr === locks, `map_err=${mapped} ifLet=${ifLet} mapOr=${mapOr} locks=${locks}`);
+        ctx.check('every lock is either error-mapped or pattern-matched, never ignored', mapped + ifLet + mapOr + okMap === locks, `map_err=${mapped} ifLet=${ifLet} mapOr=${mapOr} ok=${okMap} locks=${locks}`);
         ctx.check('the error text is Arabic and readable', /تعذّر الوصول إلى قاعدة البيانات/.test(rs), 'message text');
-        return { locks, unwraps, mapped, ifLet, mapOr, testMods, prodLines: prod.split('\n').length, totalLines: rs.split('\n').length };
+        return { locks, unwraps, mapped, ifLet, mapOr, okMap, testMods, prodLines: prod.split('\n').length, totalLines: rs.split('\n').length };
       },
     },
     {
@@ -597,14 +599,14 @@ export function printAndMoneyCases() {
           // R-001: a line with no product code is capped by the client's total sales, so this case
           // gives the client the sales that make its 1,000 return legitimate. Without them the
           // document is refused and the cash-refund agreement it tests is never reached.
-          await idbPut('invoices',{id:'t19-cap',num:99801,refNum:'R-T19',date:'2026-11-20',clientId:cl.id,delegateId:null,route:'',
+          await idbPut('invoices',{id:'t19-cap',num:99801,refNum:'R-T19',date:td(),clientId:cl.id,delegateId:null,route:'',
             net:2000,paid:2000,remain:0,createdAt:1,
             items:[{prodId:901,prodName:'صنف حالي 1',itemType:'مغذي',qty:20,price:100,total:2000}]});
           await rebuildClientBAL(cl.id);
           const before = clRemain(cl.id);
           document.getElementById('retClId').value = String(cl.id);
           document.getElementById('retClSearch').value = cl.name;
-          document.getElementById('retDate').value = '2026-12-06';
+          document.getElementById('retDate').value = td();
           document.getElementById('retDl').value = '';
           document.getElementById('retReason').value = 'مرتجع بجزء نقدي';
           document.getElementById('retRows').innerHTML =
@@ -617,8 +619,9 @@ export function printAndMoneyCases() {
           const after = clRemain(cl.id);
           const stored = await idbAll('returns');
           const last = stored.filter(x=>x.reason==='مرتجع بجزء نقدي').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0] || {};
-          // reading 2: the account statement
-          document.getElementById('stmType').value = 'summary';
+          // reading 2: the account statement (detail: the summary ledger no longer
+          // carries a cash-refund memo line, the detail statement names it)
+          document.getElementById('stmType').value = 'detail';
           document.getElementById('stmClId').value = String(cl.id);
           document.getElementById('stmFrom').value = '';
           document.getElementById('stmTo').value = '';
@@ -650,7 +653,7 @@ export function printAndMoneyCases() {
           const beforeCount = (await idbAll('returns')).length;
           document.getElementById('retClId').value = String(cl.id);
           document.getElementById('retClSearch').value = cl.name;
-          document.getElementById('retDate').value = '2026-12-07';
+          document.getElementById('retDate').value = td();
           document.getElementById('retRows').innerHTML =
             '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="1"><input class="rr-price" value="100"></div>';
@@ -674,7 +677,7 @@ export function printAndMoneyCases() {
           const openAdj = () => {
             document.getElementById('adjClId').value = String(cl.id);
             document.getElementById('adjClSearch').value = cl.name;
-            document.getElementById('adjDate').value = '2026-12-08';
+            document.getElementById('adjDate').value = td();
             document.getElementById('adjDl').value = '';
           };
           // a. no reason: must be refused, nothing written
@@ -736,12 +739,12 @@ export function printAndMoneyCases() {
           // R-002: a cash refund is capped by what the client actually paid, so this client has a
           // paid invoice behind the 150 it hands back. The case's subject (the balance not moving
           // through boot and edit) is untouched.
-          await idbPut('invoices',{id:'t21-paid',num:99802,refNum:'R-T21',date:'2026-11-25',clientId:cl.id,delegateId:null,route:'',
+          await idbPut('invoices',{id:'t21-paid',num:99802,refNum:'R-T21',date:td(),clientId:cl.id,delegateId:null,route:'',
             net:500,paid:500,remain:0,createdAt:1,items:[{prodId:901,prodName:'صنف حالي 1',itemType:'مغذي',qty:5,price:100,total:500}]});
           await rebuildClientBAL(cl.id);
           document.getElementById('retClId').value = String(cl.id);
           document.getElementById('retClSearch').value = cl.name;
-          document.getElementById('retDate').value = '2026-12-09';
+          document.getElementById('retDate').value = td();
           document.getElementById('retDl').value = '';
           document.getElementById('retReason').value = 'مرتجع بجزء نقدي';
           document.getElementById('retRows').innerHTML =
@@ -969,7 +972,7 @@ export function printAndMoneyCases() {
         ctx.check('the footer closing cell equals debit minus credit', Math.abs(r.footClose - (r.colDr - r.colCr)) < 0.011, `${r.footClose} vs ${r.colDr - r.colCr}`);
         ctx.check('debit minus credit equals the closing figure', Math.abs((r.colDr - r.colCr) - r.expect) < 0.011, `${r.colDr} - ${r.colCr} vs ${r.expect}`);
         ctx.check('the closing figure is clRemain', Math.abs(r.footClose - r.expect) < 0.011, `footer ${r.footClose} expected ${r.expect}`);
-        ctx.check('the cash refund is a memo line, not a ledger row', /مسترد نقدًا/.test(r.memo), r.memo.slice(0, 200));
+        ctx.check('the cash refund is not a ledger row and no memo filler prints (deducted 150 row only)', !/مسترد نقدًا/.test(r.memo) && /مرتجعات مخصومة من الرصيد/.test(r.memo), r.memo.slice(0, 200));
         return { expect: r.expect, debit: r.colDr, credit: r.colCr, closing: r.fin };
       },
     },
@@ -1066,7 +1069,7 @@ export function printAndMoneyCases() {
           await read('report:balances', async () => { await genBalance();
             const tr=rowFor(document.getElementById('rBalOut'), NAME); const c=tr.children; return c[c.length-1].textContent; });
           await read('report:routes', async () => { await genRouteRep();
-            const tr=rowFor(document.getElementById('rRtOut'), 'الشمال'); const c=tr.children; return c[c.length-1].textContent; });
+            const tr=rowFor(document.getElementById('rRtOut'), NAME); const c=tr.children; return c[c.length-1].textContent; });
           await read('list:clients', () => { document.getElementById('clSortBy').value='name'; renderClients();
             const tr=rowFor(document.getElementById('clTbody'), NAME);
             const c=tr.children; return c[c.length-2].textContent; });
@@ -1162,59 +1165,116 @@ export function printAndMoneyCases() {
           // kind D: frozen until E87 - the invoice row keeps the invoice's own remain
           await read('frozen:invoice-remain', async () => { const i=await idbGet('invoices','inv-mb11'); return String(i.remain); });
 
+          // optional columns default off (owner note50): tick every rail so the
+          // full shape is on screen, then re-render each report that way
+          for (const oid of ['rClOut','rBalOut','rRtOut','rRetOut']) {
+            const host=document.getElementById(oid);
+            if (host && host.parentElement)
+              host.parentElement.querySelectorAll('input.repCol').forEach(el=>{ el.checked=true; });
+          }
+          await genClRep(); await genBalance(); await genRouteRep();
           await genDlRep();
           await genReturnsRep();
 
-          // every report table with a footer: every column of the footer must equal the sum of the rows above it.
-          // A data row is a tbody row with exactly one cell per column and no blacklist mark: the reports
-          // exclude blacklisted customers from their totals by their own label, and print them dimmed with a
-          // 🚫 instead. A footer cell is compared when it is a single-column cell showing a number, and the
-          // footer is walked with its colspans so a label cell cannot shift the columns.
+          // Every report surface, read by header: delegates still prints a footer
+          // (4 numeric columns of 6); clients/balance/routes/returns print no
+          // footer or equation card any more, so their column sums are compared
+          // with the ledger totals for the same period and every client row must
+          // foot (opening + sales - retDeducted - paid - adjNet = closing).
+          const _n = el => { if(!el) return 0; const tx=String((el&&el.textContent)||el||'').replace(/[\\u061c\\u200e\\u200f\\u066c\\s]/g,'')
+            .replace(/[\\u0660-\\u0669]/g, d => String('\\u0660\\u0661\\u0662\\u0663\\u0664\\u0665\\u0666\\u0667\\u0668\\u0669'.indexOf(d)))
+            .replace(/\\u066b/g,'.').replace(/[^0-9.\\-]/g,''); const v=Number(tx); return isFinite(v)?v:0; };
+          const _heads = tb => [...tb.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+          const _rows = tb => [...tb.querySelectorAll('tbody tr')].map(tr=>[...tr.children]);
+          const _sumByHead = (tb, skipFrozen) => {
+            const head=_heads(tb), sums={};
+            _rows(tb).forEach(c=>{
+              if (c.length!==head.length) return;
+              if (skipFrozen && /\\u{1F6AB}/u.test(c[0].textContent)) return;
+              head.forEach((h,i)=>{ sums[h]=n2((sums[h]||0)+_n(c[i])); });
+            });
+            return { head, sums };
+          };
+          const _identityDiff = tb => {
+            const head=_heads(tb), ix=h=>head.indexOf(h);
+            let worst=0;
+            _rows(tb).forEach(c=>{
+              if (c.length!==head.length) return;
+              const diff=Math.abs(n2(_n(c[ix('افتتاحي')])+_n(c[ix('مبيعات')])-_n(c[ix('مرتجعات مخصومة من الرصيد')])
+                -_n(c[ix('تحصيلات')])-_n(c[ix('تسويات صافية')])-_n(c[ix('ختامي')])));
+              if (diff>worst) worst=diff;
+            });
+            return worst;
+          };
           const footChecks = [];
+          const _book = await acctLoadBook();
           for (const id of ['rClOut','rBalOut','rRtOut','rDlOut','rRetOut']) {
             try {
               const t=document.getElementById(id);
-              const tb=t.querySelector('table'); if(!tb) { footChecks.push({id, error:'no table'}); continue; }
-              const f=tb.querySelector('tfoot tr');
-              if(!f) {
-                const _n2 = el => { const tx=String((el&&el.textContent)||'').replace(/[\u061c\u200e\u200f\u066c\s]/g,'').replace(/[\u0660-\u0669]/g, d => String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(d))).replace(/\u066b/g,'.').replace(/[^0-9.\-]/g,''); const v=Number(tx); return isFinite(v)?v:0; };
-                const txt=t.textContent.replace(/\s+/g,' ');
-                const tables=[...t.querySelectorAll('table')];
-                let foot=null,sum=0,header='';
-                if(id==='rRetOut'){ const m=txt.match(/مرتجعات إجمالية\s*([^=]+)=/); foot=_n2({textContent:m?m[1]:''}); header='مرتجعات إجمالية';
-                  [...tb.querySelectorAll('tbody tr')].forEach(tr=>{ if(tr.children.length===8) sum=n2(sum+_n2(tr.children[5])); }); }
-                else { const m=txt.match(/= ختامي\s*([^ج]+)جنيه/); foot=_n2({textContent:m?m[1]:''}); header='ختامي';
-                  const ct=tables[tables.length-1];
-                  let salesSum=0;
-                  [...ct.querySelectorAll('tbody tr')].forEach(tr=>{ const c=[...tr.children];
-                    if(c.length===11 && (id==='rRtOut' || !/\u{1F6AB}/u.test(c[0].textContent))){ sum=n2(sum+_n2(c[10])); salesSum=n2(salesSum+_n2(c[4])); } });
-                  const sm=txt.match(/\\+ مبيعات\\s*([^−]+)−/);
-                  footChecks.push({id, head:[], dataRows:0, cols:[{col:4,header:'مبيعات',foot:_n2({textContent:sm?sm[1]:''}),sum:salesSum},{col:0,header,foot,sum}]});
-                  continue; }
-                footChecks.push({id, head:[], dataRows:0, cols:[{col:0,header,foot,sum}]});
-                continue;
+              const tables=[...t.querySelectorAll('table')];
+              if (!tables.length) { footChecks.push({id, error:'no table'}); continue; }
+              if (id==='rDlOut') {
+                const tb=tables[0], head=_heads(tb), f=tb.querySelector('tfoot tr');
+                if (!f) { footChecks.push({id, error:'no footer'}); continue; }
+                const { sums }=_sumByHead(tb,false), cols=[]; let pos=0;
+                [...f.children].forEach(td=>{
+                  const span=td.colSpan||1;
+                  if (span===1 && /[0-9\\u0660-\\u0669]/.test(td.textContent))
+                    cols.push({col:pos, header:head[pos]||('col'+pos), foot:_n(td), sum:sums[head[pos]]||0});
+                  pos+=span;
+                });
+                footChecks.push({id, head, dataRows:_rows(tb).length, cols});
+              } else if (id==='rRetOut') {
+                const tb=tables[0], { head, sums }=_sumByHead(tb,false);
+                const txt=t.textContent.replace(/\\s+/g,' ');
+                const m=txt.match(/مرتجعات إجمالية\\s*([^=]+)=\\s*مرتجعات مخصومة من الرصيد\\s*([^+]+)\\+\\s*مسترد نقدًا\\s*(\\S+)/);
+                if (!m) { footChecks.push({id, error:'no returns summary line'}); continue; }
+                footChecks.push({id, head, dataRows:_rows(tb).length, cols:[
+                  {col:0, header:'مرتجعات إجمالية', foot:_n(m[1]), sum:sums['مرتجعات إجمالية']||0},
+                  {col:1, header:'مخصومة من الرصيد', foot:_n(m[2]), sum:sums['مخصومة من الرصيد']||0},
+                  {col:2, header:'مسترد نقدًا', foot:_n(m[3]), sum:sums['مسترد نقدًا']||0},
+                ]});
+              } else if (id==='rRtOut') {
+                const { from, to }=_repPeriod('rRtFrom','rRtTo');
+                const dlId=acctId(_repVal('rRtDl')), route=_repVal('rRtRoute')||null;
+                const agg={};
+                acctDelegateLedger(_book,from,to).rows.forEach(r=>r.routes.forEach(rt=>{
+                  if (dlId!==null && !acctSameId(r.delegateId,dlId)) return;
+                  if (route && rt.route!==route) return;
+                  for (const k of ['sales','returnsGross','retDeducted','cashRefund','paid','movement','count'])
+                    agg[k]=n2((agg[k]||0)+n2(rt[k]));
+                }));
+                const led=acctClientLedger(_book,{from,to,delegateId:dlId,route,bl:'history'});
+                const shownClosing=n2(led.rows.filter(r=>r.docCount).reduce((a,r)=>a+n2(r.closing),0));
+                const routeTb=tables[0], clientTb=tables[tables.length-1];
+                const { head, sums }=_sumByHead(routeTb,false);
+                const clientSums=_sumByHead(clientTb,false).sums;
+                footChecks.push({id, head, dataRows:_rows(routeTb).length, cols:[
+                  {col:1, header:'فواتير', foot:agg.count||0, sum:sums['فواتير']||0},
+                  {col:2, header:'مبيعات', foot:agg.sales||0, sum:sums['مبيعات']||0},
+                  {col:3, header:'مرتجعات إجمالية', foot:agg.returnsGross||0, sum:sums['مرتجعات إجمالية']||0},
+                  {col:4, header:'مرتجعات مخصومة من الرصيد', foot:agg.retDeducted||0, sum:sums['مرتجعات مخصومة من الرصيد']||0},
+                  {col:5, header:'مسترد نقدًا', foot:agg.cashRefund||0, sum:sums['مسترد نقدًا']||0},
+                  {col:6, header:'تحصيلات', foot:agg.paid||0, sum:sums['تحصيلات']||0},
+                  {col:7, header:'حركة', foot:agg.movement||0, sum:sums['حركة']||0},
+                  {col:8, header:'ختامي', foot:shownClosing, sum:clientSums['ختامي']||0},
+                  {col:9, header:'هوية الصف', foot:0, sum:_identityDiff(clientTb)},
+                ]});
+              } else {
+                const pre=id==='rClOut'?'rCl':'rBal';
+                const { from, to }=_repPeriod(pre+'From',pre+'To');
+                const dlId=acctId(_repVal(pre+'Dl'));
+                const led=acctClientLedger(_book,{from,to,delegateId:dlId,bl:'current'});
+                const tb=tables[0], { head, sums }=_sumByHead(tb,true);
+                const F=[['افتتاحي','opening'],['مبيعات','sales'],['مرتجعات إجمالية','returnsGross'],
+                  ['مرتجعات مخصومة من الرصيد','retDeducted'],['مسترد نقدًا','cashRefund'],
+                  ['تحصيلات','paid'],['تسويات صافية','adjNet'],['ختامي','closing']];
+                const cols=F.map(([h,k],i)=>({col:i, header:h, foot:n2(led.total[k]), sum:sums[h]||0}));
+                cols.push({col:cols.length, header:'هوية الصف', foot:0, sum:_identityDiff(tb)});
+                footChecks.push({id, head, dataRows:_rows(tb).length, cols});
               }
-              const head=[...tb.querySelectorAll('thead th')].map(th=>th.textContent.trim());
-              const _n = el => { if(!el) return 0; const tx=String(el.textContent||'').replace(/[\u061c\u200e\u200f\u066c\s]/g,'')
-                .replace(/[\u0660-\u0669]/g, d => String('\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669'.indexOf(d)))
-                .replace(/\u066b/g,'.').replace(/[^0-9.\-]/g,''); const v=Number(tx); return isFinite(v)?v:0; };
-              const _hasNum = el => /[0-9\u0660-\u0669]/.test(String((el&&el.textContent)||''));
-              const rows=[...tb.querySelectorAll('tbody tr')].filter(tr=>{
-                const c=[...tr.children];
-                return c.length===head.length && c.every(x=>(x.colSpan||1)===1) && !/\u{1F6AB}/u.test(c[0].textContent);
-              });
-              const sums=new Array(head.length).fill(0);
-              rows.forEach(tr=>[...tr.children].forEach((td,i)=>{ sums[i]=n2(sums[i]+_n(td)); }));
-              const cols=[]; let pos=0;
-              [...f.children].forEach(td=>{
-                const span=td.colSpan||1;
-                if(span===1 && _hasNum(td)) cols.push({col:pos, header:head[pos]||('col'+pos), foot:_n(td), sum:sums[pos]});
-                pos+=span;
-              });
-              footChecks.push({id, head, dataRows:rows.length, cols});
             } catch(e) { footChecks.push({id, error:String(e.message||e)}); }
           }
-
           // kind E, out of the page: the exported CSV is written by the app, and read back from disk below
           window.__toasts.length = 0;
           await exportCSV('invoices');
@@ -1321,16 +1381,17 @@ export function printAndMoneyCases() {
         ctx.check('the own-formula readers are listed with an owner', by['own-formula:performance'] !== undefined && by['own-formula:overdue-alert'] !== undefined && by['own-formula:aging-buckets'] !== undefined, 'performance, overdue, aging buckets (asserted in T28)');
         // every footer column of every report, not just the total column. Each table states which of
         // its columns it totals, and the lists are pinned: a column cannot quietly leave a table.
+        const CLIENT_COLS = ['افتتاحي','مبيعات','مرتجعات إجمالية','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تحصيلات','تسويات صافية','ختامي','هوية الصف'];
         const EXPECT_COLS = {
-          rClOut:  ['مبيعات','ختامي'],
-          rBalOut: ['مبيعات','ختامي'],
-          rRtOut:  ['مبيعات','ختامي'],
-          rDlOut:  ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','إجمالي المسدد','نسبة العمولة','عمولة المندوب'],
-          rRetOut: ['مرتجعات إجمالية'],
+          rClOut:  CLIENT_COLS,
+          rBalOut: CLIENT_COLS,
+          rRtOut:  ['فواتير','مبيعات','مرتجعات إجمالية','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تحصيلات','حركة','ختامي','هوية الصف'],
+          rDlOut:  ['إجمالي المبيعات','إجمالي المرتجعات','إجمالي المسدد','عمولة المندوب'],
+          rRetOut: ['مرتجعات إجمالية','مخصومة من الرصيد','مسترد نقدًا'],
         };
-        const EXPECT_TOTAL = Object.values(EXPECT_COLS).reduce((n, l) => n + l.length, 0);   // 5 tables, 25 columns (21 + R-042's two + R-051's two)
+        const EXPECT_TOTAL = Object.values(EXPECT_COLS).reduce((n, l) => n + l.length, 0);   // 5 surfaces, 34 column comparisons
         const badFoot = (r.footChecks || []).filter(f => f.error).map(f => f.id + ': ' + f.error);
-        ctx.check('every report table has a footer to check', badFoot.length === 0, badFoot.join(' | '));
+        ctx.check('every report surface was read for its column sums', badFoot.length === 0, badFoot.join(' | '));
         const footBad = [];
         const compared = [];
         for (const f of (r.footChecks || [])) {
@@ -1343,9 +1404,9 @@ export function printAndMoneyCases() {
           const got = f.cols.map(c => c.header).join(',');
           if (got !== want) footBad.push(`${f.id}: compared [${got}], expected [${want}]`);
         }
-        ctx.check('every footer column equals the sum of its rows', footBad.length === 0, footBad.join(' | '));
+        ctx.check('every compared column equals the sum of its rows / ledger total', footBad.length === 0, footBad.join(' | '));
         // the counting rule, visible: 5 reports, 21 totalled columns
-        ctx.check('every footer column of every report was compared', compared.length === EXPECT_TOTAL, `${compared.length} of ${EXPECT_TOTAL} column comparisons: ${compared.join(', ')}`);
+        ctx.check('every column of every report surface was compared', compared.length === EXPECT_TOTAL, `${compared.length} of ${EXPECT_TOTAL} column comparisons: ${compared.join(', ')}`);
         // the clients list order, as a sequence from the fixture's own arithmetic: 650 > 500 > 375 > 0 > -60
         const seq = JSON.parse(value('list:clients-sorted') || '[]');
         const EXPECT_SEQ = ['عميل مطابقة', 'عميل قائمة سوداء', 'عميل حالي 1', 'عميل رصيد بلا فواتير', 'عميل حالي 2', 'عميل حالي 3'];
@@ -1386,7 +1447,7 @@ export function printAndMoneyCases() {
           const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());
           const iNum = head.indexOf('رقم المرتجع'), iTot = head.indexOf('مرتجعات إجمالية'),
-                iCash = head.indexOf('مسترد نقدًا'), iBal = head.indexOf('clientBalanceAfter');
+                iCash = head.indexOf('مسترد نقدًا'), iBal = head.findIndex(h => h === 'clientBalanceAfter' || h === 'حقل إضافي (clientBalanceAfter)');
           if (iNum < 0 || iTot < 0 || iCash < 0 || iBal < 0) throw new Error('the returns header is missing a column: ' + head.join(' | '));
           const line = rows.slice(1).find(x => String(x[iNum]).trim() === 'RET-' + r.retNum);
           if (!line) throw new Error('no RET-' + r.retNum + ' row in the returns export (' + (rows.length - 1) + ' rows)');
@@ -1399,6 +1460,9 @@ export function printAndMoneyCases() {
         // deleting a transaction: the balance must move and come back, and the surviving snapshots
         // must not move. Nothing asserted a delete before.
         const del = await ctx.app.run(`
+          // stock guard: deleting a return takes its units back out of stock,
+          // so the fixture product must actually hold stock to delete against
+          await idbPut('openings',{id:'open-t27-stock',openingType:'inventory',prodId:901,qty:1000,amount:0,date:'2026-01-01',createdAt:1});
           const before = clRemain(98805);
           document.getElementById('adjClId').value='98805';
           document.getElementById('adjClSearch').value='عميل مطابقة';
@@ -1487,7 +1551,7 @@ export function printAndMoneyCases() {
         // D1 (20 Dec): the invoice list stopped being a reader of the client balance - its «المتبقي» column now
         // prints the invoice's own remainder, so one clRemain call site is gone (35 -> 34) and two .remain reads
         // are new in that cell (31 -> 33). Changed for a stated reason, not to make a failing guard green.
-        const INVENTORY = { clRemain: 27, totalDebt: 1, totalCredit: 0, groupLedgerBy: 1, sumLedger: 1 };  // The ranged all-client statement now reads period movements through groupLedgerBy.
+        const INVENTORY = { clRemain: 25, totalDebt: 1, totalCredit: 0, groupLedgerBy: 1, sumLedger: 1 };  // clRemain 27 -> 25 in 1.3.6: two balance readers removed with the filler cards; groupLedgerBy: ranged all-client statement
         const drift = Object.entries(INVENTORY).map(([k, v]) => [k, calls(k), v]).filter(([, got, want]) => got !== want)
           .map(([k, got, want]) => `${k}: found ${got} call sites, inventory says ${want} (rule: matches of "${k}(" minus one declaration)`);
         ctx.check('no reader idiom appeared or disappeared since the inventory', drift.length === 0, drift.join(' | '));
@@ -1838,7 +1902,7 @@ export function printAndMoneyCases() {
         ctx.check('the closing figure is the cumulative balance, not the period movement (950)',
           Math.abs(n(a.cl) - 950) < 0.001, `shown ${a.cl}`);
         ctx.check('and it equals the balance the app reports for the customer', Math.abs(n(a.cl) - a.remain) < 0.001, `${a.cl} vs ${a.remain}`);
-        ctx.check('the final line names the cumulative figure it is showing', /ختامي كما في نهاية الفترة/.test(a.txt), a.txt.slice(-260));
+        ctx.check('the final line names the cumulative figure it is showing', /ختامي نهاية الفترة/.test(a.txt), a.txt.slice(-260));
         // empty period defaults to the current month: opening row carries the same 650
         ctx.check('with no period the default month still opens at 650', b.hasOpeningRow === true && Math.abs(n(b.op) - 650) < 0.001, `${b.op} ${b.txt.slice(0, 200)}`);
         ctx.check('and the closing figure is still the cumulative balance', Math.abs(n(b.cl) - b.remain) < 0.001, `${b.cl} vs ${b.remain}`);
@@ -1943,7 +2007,7 @@ export function printAndMoneyCases() {
           return { n0, n1, pid: inv && inv.items && inv.items[0] ? inv.items[0].prodId : null };
         `);
         ctx.check('a line typed by hand with no product code is refused', a.n1 === a.n0, `${a.n0} -> ${a.n1} invoices`);
-        ctx.check('and the message asks for a product from the list', /اختر الصنف من القائمة/.test(a.alert), a.alert.slice(0, 160));
+        ctx.check('and the message asks for a product from the list', /اختر الصنف من قائمة الأصناف المسجّلة/.test(a.alert), a.alert.slice(0, 160));
         ctx.check('a line picked from the list saves', b.n1 === b.n0 + 1, `${b.n0} -> ${b.n1} invoices`);
         ctx.check('and the saved line carries the product code', Number(b.pid) === Number(1) || Number(b.pid) > 0, `prodId ${b.pid}`);
         const c = await ctx.app.run(`
@@ -2152,6 +2216,8 @@ export function printAndMoneyCases() {
           pwLock();
           const n0=(await idbGetSettings()).profitPassHash||'';
           go('financiers',document.getElementById('sb-financiers'));
+          for(let i=0;i<100 && !document.getElementById('pwGateModal').classList.contains('open');i++)
+            await new Promise(r=>setTimeout(r,20));
           document.getElementById('pwGateAdmin').value='admin-pass';
           const opened=document.getElementById('pwGateModal').classList.contains('open');
           const modeIsSet=document.getElementById('pwGate2Row').style.display!=='none';
@@ -2161,6 +2227,9 @@ export function printAndMoneyCases() {
           // short
           document.getElementById('pwGate1').value='abc'; document.getElementById('pwGate2').value='abc';
           await pwGateSubmit(); const e2=document.getElementById('pwGateErr').textContent;
+          // letters, long enough but not digits (owner: 4 digits, digits only)
+          document.getElementById('pwGate1').value='abcdefgh'; document.getElementById('pwGate2').value='abcdefgh';
+          await pwGateSubmit(); const e2b=document.getElementById('pwGateErr').textContent;
           // mismatch
           document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261235';
           await pwGateSubmit(); const e3=document.getElementById('pwGateErr').textContent;
@@ -2169,13 +2238,14 @@ export function printAndMoneyCases() {
           document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           const stored=(await idbGetSettings()).profitPassHash||'';
-          return { n0, opened, modeIsSet, e1, e2, e3, storedAfterBad, stored,
+          return { n0, opened, modeIsSet, e1, e2, e2b, e3, storedAfterBad, stored,
                    modalOpen:document.getElementById('pwGateModal').classList.contains('open'),
                    plain: JSON.stringify((await idbGetSettings())).includes('20261234') };
         `);
         ctx.check('opening the profits page on an install with no password asks for one', r.opened === true && r.modeIsSet === true, JSON.stringify({opened:r.opened, modeIsSet:r.modeIsSet}));
         ctx.check('an empty password is refused', /اكتب كلمة مرور/.test(r.e1), r.e1);
         ctx.check('a short one is refused by the stated minimum', /أرقام على الأقل/.test(r.e2), r.e2);
+        ctx.check('a letters-only password is refused (digits only)', /أرقام فقط/.test(r.e2b), r.e2b);
         ctx.check('a mismatched confirmation is refused', /التأكيد لا يطابق/.test(r.e3), r.e3);
         ctx.check('nothing is stored while the input is refused', r.storedAfterBad === '', r.storedAfterBad);
         ctx.check('a valid pair is stored hashed, never in clear', /^pbkdf2-sha256\$/.test(String(r.stored)) && r.plain === false, `stored ${String(r.stored).slice(0,20)}… plain ${r.plain}`);
@@ -2492,7 +2562,7 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T48', group: 'T',
-      title: 'a local key outside the old whitelist survives a round trip through the backup',
+      title: 'every local key survives a round trip through the backup (export includes everything)',
       run: async ctx => {
         const r = await ctx.app.run(`
           localStorage.setItem('rikazNotify_v1','{"note":"مسموح"}');
@@ -2512,8 +2582,8 @@ export function printAndMoneyCases() {
                    c: localStorage.getItem('rizk_custom_outside'),
                    dropped: /مفاتيح محلية لن تُستعاد/.test(said.join(' ')) };
         `);
-        ctx.check('the file carries both allowlisted keys and not the outside one', r.inFile.a === true && r.inFile.b === true && r.inFile.c === false, JSON.stringify(r.inFile));
-        ctx.check('allowlisted keys come back; the non-allowlisted key does not travel', r.a === '{"note":"مسموح"}' && r.b === '[1,2,3]' && r.c === null, JSON.stringify({ a: r.a, b: r.b, c: r.c }));
+        ctx.check('the file carries all local keys, including the one outside the old whitelist', r.inFile.a === true && r.inFile.b === true && r.inFile.c === true, JSON.stringify(r.inFile));
+        ctx.check('all keys come back, including the non-allowlisted one', r.a === '{"note":"مسموح"}' && r.b === '[1,2,3]' && r.c === '{"note":"خارج القائمة"}' && r.dropped === false, JSON.stringify({ a: r.a, b: r.b, c: r.c, dropped: r.dropped }));
         return r;
       },
     },
@@ -2704,14 +2774,23 @@ export function printAndMoneyCases() {
           printClients();
           const ret=(await idbAll('returns'))[0];
           if(ret){ ret.items=[{prodId:pr.id,prodName:P,qty:1,price:1}]; await idbPut('returns',ret); }
-          document.getElementById('rRetDl').value=''; document.getElementById('rRetFrom').value=''; document.getElementById('rRetTo').value='';
+          document.getElementById('rRetDl').value=''; document.getElementById('rRetFrom').value='2000-01-01'; document.getElementById('rRetTo').value='2099-12-31';
+          // optional columns are unchecked by default: tick every one, so the
+          // items column (the joined product names) is actually rendered
+          {const rail=document.getElementById('rRetOut').parentElement.querySelector('.rep-cols');
+           if(rail) rail.querySelectorAll('input.repCol').forEach(e=>e.checked=true);}
           await genReturnsRep();
           cap.push(document.getElementById('rRetOut').innerHTML);
           window.prOpen=realOpen;
           const counts=cap.map(h=>{ const d=document.createElement('div'); d.innerHTML=h; return d.querySelectorAll('img,[onerror]').length; });
-          return { docs:cap.length, counts, delegate: !!dl };
+          const retHeads=[...document.querySelectorAll('#rRetOut thead th')].map(th=>th.textContent.trim());
+          const retTxt=String(document.getElementById('rRetOut').textContent||'');
+          return { docs:cap.length, counts, delegate: !!dl,
+                   retItemsShown:retHeads.includes('البنود (التصنيف)') && retTxt.includes('<img') };
         `);
         ctx.check('all three documents were produced', r.docs >= 2, String(r.docs));
+        ctx.check('the returns report renders its items column with the payload as text (all optional columns ticked)',
+          r.retItemsShown === true, JSON.stringify({ itemsShown: r.retItemsShown }));
         ctx.check('no document contains an injected element', r.counts.every(c => c === 0), JSON.stringify(r.counts));
         return r;
       },
@@ -3009,9 +3088,9 @@ export function printAndMoneyCases() {
           const lines=document.getElementById('finSettlePreview').innerHTML.split('<br>').map(x=>x.replace(/<[^>]*>/g,'').trim());
           const findLine=(needle)=>{ for(const l of lines){ if(l.indexOf(needle)>=0) return l; } return ''; };
           const profitLine=findLine('ربح هذه الفترة');
-          const paidLine=findLine('ربح ممول مصروف حتى نهاية الفترة');
-          const remLine=findLine('ربح الممول غير المدفوع');
-          const dueLine=findLine('الإجمالي المستحق للممول');
+          const paidLine=findLine('مصروف حتى نهاية الفترة');
+          const remLine=findLine('غير مدفوع');
+          const dueLine=findLine('إجمالي مستحق');
           const rc=window.confirm; window.confirm=()=>true;
           await confirmFinSettle();
           window.confirm=rc;
@@ -3029,7 +3108,7 @@ export function printAndMoneyCases() {
         ctx.check('the paid-to-date line prints all 11000 paid, with no date window', r.paid === 11000, JSON.stringify(r.lines.paidLine));
         ctx.check('the remaining profit prints 3000, not -7010.96', r.remaining === 3000, JSON.stringify(r.lines.remLine));
         ctx.check('the total due prints 103000 (balance 100000 + 3000)', r.totalDue === 103000, JSON.stringify(r.lines.dueLine));
-        ctx.check('the financiers list prints approved accrued 10000 (future second settlement not approved)', r.accruedPrinted === 10000, JSON.stringify({ accrued: r.accruedPrinted, tds: r.tds, stored: r.stored }));
+        ctx.check('the financiers list prints unpaid due 0 (approved accrued 10000 already paid 11000; future second settlement not approved)', r.accruedPrinted === 0, JSON.stringify({ accrued: r.accruedPrinted, tds: r.tds, stored: r.stored }));
         ctx.check('the future second settlement was not stored and the first is unchanged (due/net 10000)',
           r.stored.due === 10000 && r.stored.net === 10000, JSON.stringify(r.stored));
         return r;
@@ -3065,8 +3144,8 @@ export function printAndMoneyCases() {
             document.getElementById('finSettleMethod').value='manual';
             document.getElementById('finSettleManualVal').value='5000';
             calcFinSettlePreview();
-            return { unpaid:numIn(findLine('ربح الممول غير المدفوع')), total:numIn(findLine('الإجمالي المستحق للممول')),
-                     accrued:numIn(findLine('ربح الممول المستحق حتى نهاية الفترة')), text:document.getElementById('finSettlePreview').textContent.trim().slice(0,300) };
+            return { unpaid:numIn(findLine('غير مدفوع')), total:numIn(findLine('إجمالي مستحق')),
+                     accrued:numIn(findLine('مستحق حتى نهاية الفترة')), text:document.getElementById('finSettlePreview').textContent.trim().slice(0,300) };
           };
           const out={};
           await mk('finA','2025-12-31'); out.onEnd=await manual('finA');
@@ -3078,7 +3157,7 @@ export function printAndMoneyCases() {
           document.getElementById('finSettleMethod').value='manual';
           document.getElementById('finSettleManualVal').value='5000';
           calcFinSettlePreview();
-          out.atEndFrom={ unpaid:numIn(findLine('ربح الممول غير المدفوع')), total:numIn(findLine('الإجمالي المستحق للممول')),
+          out.atEndFrom={ unpaid:numIn(findLine('غير مدفوع')), total:numIn(findLine('إجمالي مستحق')),
                           text:document.getElementById('finSettlePreview').textContent.trim().slice(0,800) };
           openFinSettleModal('finA');
           document.getElementById('finSettleFrom').value='2025-06-01';
@@ -3121,7 +3200,7 @@ export function printAndMoneyCases() {
           const rc3=window.confirm; window.confirm=()=>true; await confirmFinSettle(); window.confirm=rc3;
           const cap3=[]; const ro3=window.prOpen; window.prOpen=(job)=>{cap3.push(String((job&&job.bodyHtml)||job));}; printFinStatement('finC'); window.prOpen=ro3;
           const blk3=(cap3.join('').split('🏁 تصفية بتاريخ').pop()||'');
-          const unpaid3=(blk3.match(/ربح الممول غير المدفوع وقتها: ([^<|]+)/)||[])[1]||'';
+          const unpaid3=(blk3.match(/غير مدفوع: ([^<|]+)/)||[])[1]||'';
           out.windowOutside={ unpaid:numIn(unpaid3), hasStatement:cap3.join('').length>0 };
           const stmt=cap.join('');
           const all=[...stmt.matchAll(/تصفية بتاريخ (?:<span dir=\"ltr\"[^>]*>)?(\\d{4}-\\d{2}-\\d{2})/g)].map(x=>x[1]);
@@ -3133,7 +3212,7 @@ export function printAndMoneyCases() {
           three.every(x=>x.unpaid===5000), JSON.stringify(three.map(x=>({unpaid:x.unpaid,accrued:x.accrued}))));
         ctx.check('all three payment dates print the same total due 105000', three.every(x=>x.total===105000), JSON.stringify(three.map(x=>x.total)));
         ctx.check('a typed period starting exactly at the last period end is accepted and prints the same figures',
-          r.atEndFrom.unpaid===5000 && r.atEndFrom.total===105000 && /ربح الممول غير المدفوع/.test(r.atEndFrom.text), JSON.stringify(r.atEndFrom));
+          r.atEndFrom.unpaid===5000 && r.atEndFrom.total===105000 && /غير مدفوع/.test(r.atEndFrom.text), JSON.stringify(r.atEndFrom));
         ctx.check('a typed period starting before the last period end is refused, names the last period, and saves nothing',
           /2025-01-01/.test(r.overlap.text) && /2025-12-31/.test(r.overlap.text) && r.overlap.after===r.overlap.before, JSON.stringify(r.overlap));
         ctx.check('a payment dated after the typed period is still deducted from the unpaid profit the settlement stores', r.windowOutside.unpaid===1000, JSON.stringify(r.windowOutside));
@@ -3195,8 +3274,8 @@ export function printAndMoneyCases() {
           document.getElementById('finSettleManualVal').value='3000';
           calcFinSettlePreview();
           return { book:inBook.map(x=>({profitDue:x.profitDue,accruedTotal:x.accruedTotal,derived:!!x.accruedDerived,from:x.periodFrom,to:x.periodTo})),
-                   accrued:numIn(findLine('ربح الممول المستحق حتى نهاية الفترة')), unpaid:numIn(findLine('ربح الممول غير المدفوع')),
-                   total:numIn(findLine('الإجمالي المستحق للممول')) };
+                   accrued:numIn(findLine('مستحق حتى نهاية الفترة')), unpaid:numIn(findLine('غير مدفوع')),
+                   total:numIn(findLine('إجمالي مستحق')) };
         `);
         ctx.check('the restore left one settlement in the book', p2.book.length === 1, JSON.stringify({ book: p2.book, imp: impInfo }));
         const sortedPeriods=[...p1.twoStored].sort((a,b)=>String(a.from).localeCompare(String(b.from)));
@@ -3281,12 +3360,12 @@ export function printAndMoneyCases() {
           const one=shot('finOne');
           const blockTwo=two.split('🏁 تصفية بتاريخ').pop()||'';
           const blockOne=one.split('🏁 تصفية بتاريخ').pop()||'';
-          const accTwo=(blockTwo.match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/)||[])[1]||'';
-          const paidTwo=(blockTwo.match(/ربح ممول مصروف حتى وقتها: ([^<|]+)/)||[])[1]||'';
-          const unpaidTwo=(blockTwo.match(/ربح الممول غير المدفوع وقتها: ([^<|]+)/)||[])[1]||'';
-          const accOne=(blockOne.match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/)||[])[1]||'';
-          const paidOne=(blockOne.match(/ربح ممول مصروف حتى وقتها: ([^<|]+)/)||[])[1]||'';
-          const unpaidOne=(blockOne.match(/ربح الممول غير المدفوع وقتها: ([^<|]+)/)||[])[1]||'';
+          const accTwo=(blockTwo.match(/مستحق متراكم: <b>([^<]+)/)||[])[1]||'';
+          const paidTwo=(blockTwo.match(/مصروف: ([^<|]+)/)||[])[1]||'';
+          const unpaidTwo=(blockTwo.match(/غير مدفوع: ([^<|]+)/)||[])[1]||'';
+          const accOne=(blockOne.match(/مستحق متراكم: <b>([^<]+)/)||[])[1]||'';
+          const paidOne=(blockOne.match(/مصروف: ([^<|]+)/)||[])[1]||'';
+          const unpaidOne=(blockOne.match(/غير مدفوع: ([^<|]+)/)||[])[1]||'';
           return { two:{accrued:parsePrint(accTwo),paid:parsePrint(paidTwo),unpaid:parsePrint(unpaidTwo),text:blockTwo.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,300)},
                    one:{accrued:parsePrint(accOne),paid:parsePrint(paidOne),unpaid:parsePrint(unpaidOne),text:blockOne.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,300)} };
         `);
@@ -3368,7 +3447,7 @@ export function printAndMoneyCases() {
           window.prOpen=ro;
           const doc=cap.join('');
           const block=doc.split('🏁 تصفية بتاريخ').pop()||'';
-          const acc=(block.match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/)||[])[1]||'';
+          const acc=(block.match(/مستحق متراكم: <b>([^<]+)/)||[])[1]||'';
           return { accruedPrinted:parsePrint(acc), accruedRaw:acc, text:block.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,220) };
         `);
         ctx.check('with the stored figure missing, the accrued line prints 15000 (10000 + 5000), not the period profit 5000',
@@ -3542,10 +3621,10 @@ export function printAndMoneyCases() {
           const blocks=doc.split('🏁 تصفية بتاريخ').slice(1);
           const parsePrint=(t)=>{ const map={'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
             return Number(String(t).replace(/[\\u061C\\u200E\\u200F\\u202A-\\u202E]/g,'').replace(/[٠-٩]/g,d=>map[d]).replace(/٫/g,'.').replace(/[^0-9.-]/g,'')); };
-          const accLast=(blocks[blocks.length-1]||'').match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/);
-          const accFirst=(blocks[0]||'').match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/);
-          const unpaidLast=(blocks[blocks.length-1]||'').match(/ربح الممول غير المدفوع وقتها: ([^<|]+)/);
-          const paidLast=(blocks[blocks.length-1]||'').match(/ربح ممول مصروف حتى وقتها: ([^<|]+)/);
+          const accLast=(blocks[blocks.length-1]||'').match(/مستحق متراكم: <b>([^<]+)/);
+          const accFirst=(blocks[0]||'').match(/مستحق متراكم: <b>([^<]+)/);
+          const unpaidLast=(blocks[blocks.length-1]||'').match(/غير مدفوع: ([^<|]+)/);
+          const paidLast=(blocks[blocks.length-1]||'').match(/مصروف: ([^<|]+)/);
           const headerDate=(blocks[blocks.length-1]||'').match(/^\\s*<span dir="ltr"[^>]*>([^<]+)<\\/span>/);
           const tableDate=(doc.match(/<td><span dir="ltr"[^>]*>([^<]+)<\\/span><\\/td>/g)||[]).slice(-1)[0]||'';
           return { printHtml, datesOutside, firstAccrued:accFirst?parsePrint(accFirst[1]):null,
@@ -3592,7 +3671,7 @@ export function printAndMoneyCases() {
           const blocks=doc.split('🏁 تصفية بتاريخ').slice(1);
           const parsePrint=(t)=>{ const map={'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
             return Number(String(t).replace(/[\\u061C\\u200E\\u200F\\u202A-\\u202E]/g,'').replace(/[٠-٩]/g,d=>map[d]).replace(/٫/g,'.').replace(/[^0-9.-]/g,'')); };
-          const accOf=(b)=>{ const m=(b||'').match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/); return m?parsePrint(m[1]):null; };
+          const accOf=(b)=>{ const m=(b||'').match(/مستحق متراكم: <b>([^<]+)/); return m?parsePrint(m[1]):null; };
           return { stored, first:accOf(blocks[0]), last:accOf(blocks[blocks.length-1]), blocks:blocks.length };
         `);
         ctx.check('the repair rewrote both derived figures to the running values 10000 and 18000',
@@ -3630,7 +3709,7 @@ export function printAndMoneyCases() {
           const blocks=cap.join('').split('🏁 تصفية بتاريخ').slice(1);
           const parsePrint=(t)=>{ const map={'٠':'0','١':'1','٢':'2','٣':'3','٤':'4','٥':'5','٦':'6','٧':'7','٨':'8','٩':'9'};
             return Number(String(t).replace(/[\\u061C\\u200E\\u200F\\u202A-\\u202E]/g,'').replace(/[٠-٩]/g,d=>map[d]).replace(/٫/g,'.').replace(/[^0-9.-]/g,'')); };
-          const accOf=(b)=>{ const m=(b||'').match(/ربح الممول المستحق حتى نهاية هذه التصفية[^:]*: <b>([^<]+)/); return m?parsePrint(m[1]):null; };
+          const accOf=(b)=>{ const m=(b||'').match(/مستحق متراكم: <b>([^<]+)/); return m?parsePrint(m[1]):null; };
           return { stored, first:accOf(blocks[0]), last:accOf(blocks[blocks.length-1]) };
         `);
         ctx.check('the captured row keeps its 10000 and the derived row becomes 10000 + 5000 = 15000, not 12000 + 5000',
@@ -4011,6 +4090,8 @@ export function printAndMoneyCases() {
           const setPeriod=(p)=>{ document.getElementById(p+'From').value='2026-12-01'; document.getElementById(p+'To').value='2026-12-31'; };
           const clearPeriod=(p)=>{ document.getElementById(p+'From').value=''; document.getElementById(p+'To').value=''; };
           go('reports');
+          document.getElementById('rBalOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
+          document.getElementById('rClOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
           setPeriod('rBal'); await genBalance();
           const balRow=rowOf('#rBalOut','عميل فترة الأرصدة');
           const balNov=rowOf('#rBalOut','عميل نوفمبر فقط');
@@ -4051,8 +4132,8 @@ export function printAndMoneyCases() {
         ctx.check('a client whose only invoice is before the window still appears, opening and closing at 250',
           r.balNov.opening === 250 && r.balNov.close === 250 && r.clNov.opening === 250 && r.clNov.close === 250,
           JSON.stringify({ bal: r.balNov, cl: r.clNov }));
-        ctx.check('the printed footer states the identity: opening plus movement equals the closing total',
-          /افتتاحي/.test(r.balFooter) && /ختامي/.test(r.balFooter),
+        ctx.check('no equation filler under the table; frozen excluded is named instead',
+          !/افتتاحي[^=]*\+[^=]*= ختامي/.test(r.balFooter) && /مجمّد مستثنى/.test(r.balFooter) && /ختامي/.test(r.balFooter),
           JSON.stringify(r.balFooter.slice(-200)));
         return r;
       },
@@ -4072,13 +4153,14 @@ export function printAndMoneyCases() {
             items:[{prodId:0,prodName:'صنف',itemType:'',qty:1,price:250,total:250}]});
           await rebuildClientBAL(9985);
           go('reports');
+          document.getElementById('rBalOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
           document.getElementById('rBalFrom').value='2026-12-01'; document.getElementById('rBalTo').value='2026-12-31';
           await genBalance();
           const rows=[...document.querySelectorAll('#rBalOut tbody tr')].map(tr=>[...tr.children].map(td=>td.textContent.trim()));
           const mine=rows.find(c=>c[0]&&c[0].indexOf('عميل جديد بلا سابق')>=0)||[];
           // R-051 added two columns to the balance report (cash refunded, gross adjustments), so collections
           // and closing moved; the figures asserted are the same ones.
-          return { opening:numTxt(mine[3]), sales:numTxt(mine[4]), paid:numTxt(mine[7]), close:numTxt(mine[10]), record:n2(clRemain(9985)) };
+          return { opening:numTxt(mine[3]), sales:numTxt(mine[4]), paid:numTxt(mine[8]), close:numTxt(mine[10]), record:n2(clRemain(9985)) };
         `);
         ctx.check('opening is zero for a client with nothing before the period', r.opening === 0, JSON.stringify(r));
         ctx.check('and the closing balance is his own movement, 150', r.close === 150 && r.record === 150, JSON.stringify(r));
@@ -4119,12 +4201,24 @@ export function printAndMoneyCases() {
           const seen=[];
           const realConfirm=window.confirm;
           window.confirm=(m)=>{ seen.push(String(m)); return false; };   // نقف عند أول تأكيد: لا يُمسح شيء
-          try{ await confirmClear(); } finally { window.confirm=realConfirm; }
-          return { seen, cleared:(await idbAll('invoices')).length };
+          let modalOpened=false, wrongErr='', wrongSeen=0;
+          try{
+            await confirmClear();
+            modalOpened=document.getElementById('wipePwModal').classList.contains('open');
+            document.getElementById('wipePw1').value='9999';
+            await wipePwSubmit();
+            wrongErr=(document.getElementById('wipePwErr')||{}).textContent||'';
+            wrongSeen=seen.length;
+            document.getElementById('wipePw1').value='1234';
+            await wipePwSubmit();
+          } finally { window.confirm=realConfirm; }
+          return { seen, modalOpened, wrongErr, wrongSeen, cleared:(await idbAll('invoices')).length };
         `);
         ctx.check('the first confirmation says financiers are wiped and only the license + one pre-wipe backup stay',
           r.seen.length >= 1 && /والممولين وحركاتهم وتسوياتهم/.test(r.seen[0]) && /يبقى فقط: التفعيل/.test(r.seen[0]),
           JSON.stringify(r.seen.slice(0, 1)));
+        ctx.check('wipe asks the program password in its modal first', r.modalOpened === true, JSON.stringify({ modalOpened: r.modalOpened }));
+        ctx.check('a wrong wipe password is refused and no confirmation is reached', /غير صحيحة/.test(r.wrongErr) && r.wrongSeen === 0, JSON.stringify({ wrongErr: r.wrongErr, wrongSeen: r.wrongSeen }));
         ctx.check('declining it clears nothing', r.cleared > 0, JSON.stringify({ invoices: r.cleared }));
         return r;
       },
@@ -4216,13 +4310,17 @@ export function printAndMoneyCases() {
           const rowsOf=()=>[...document.querySelectorAll('#rBalOut tbody tr')].map(tr=>[...tr.children].map(td=>td.textContent.trim()));
           const setP=(f,t)=>{ document.getElementById('rBalFrom').value=f; document.getElementById('rBalTo').value=t; };
           go('reports');
+          document.getElementById('rBalOut').parentElement.querySelectorAll('input.repCol').forEach(el=>{el.checked=true;});
           setP('2026-11-01','2026-11-30'); await genBalance();
           const nov=rowsOf(), novTxt=document.getElementById('rBalOut').textContent;
           const novA=nov.find(c=>c[0]&&c[0].indexOf('عميل نوفمبر وديسمبر')>=0)||[];
           const novB=nov.find(c=>c[0]&&c[0].indexOf('عميل ديسمبر فقط')>=0)||[];
-          const cardOpen=numTxt((novTxt.match(/افتتاحي\\s*([^\\s]+)\\s*\\+ مبيعات/)||[])[1]);
-          const cardClose=numTxt((novTxt.match(/= ختامي\\s*([^\\s]+)/)||[])[1]);
-          const novIdent=[cardOpen, (cardOpen!=null&&cardClose!=null)?n2(cardClose-cardOpen):null, cardClose];
+          // no equation card under the table any more: the identity is read off
+          // the rows themselves (opening + sales - retDeducted - paid - adjNet)
+          const sumCol=i=>n2(nov.reduce((a,c)=>a+(numTxt(c[i])||0),0));
+          const cardOpen=sumCol(3), cardClose=sumCol(10);
+          const cardMove=n2(sumCol(4)-sumCol(6)-sumCol(8)-sumCol(9));
+          const novIdent=[cardOpen, cardMove, cardClose];
           setP('2026-12-01','2026-12-31'); await genBalance();
           const dec=rowsOf().find(c=>c[0]&&c[0].indexOf('عميل نوفمبر وديسمبر')>=0)||[];
           setP('2026-01-01','2026-12-31'); await genBalance();
@@ -4240,8 +4338,8 @@ export function printAndMoneyCases() {
         `);
         ctx.check('the November report closes that client at 400, not at today balance 700',
           r.novA.opening === 0 && r.novA.sales === 400 && r.novA.close === 400, JSON.stringify(r.novA));
-        ctx.check('the November totals row carries the same 400 closing', r.novFootClose === 400, JSON.stringify({ foot: r.novFootClose }));
-        ctx.check('and the identity line under the November table agrees with it: 0 + 400 = 400',
+        ctx.check('the November rows sum to the same 400 closing (no totals card)', r.novFootClose === 400, JSON.stringify({ foot: r.novFootClose }));
+        ctx.check('and the row identity agrees with it: 0 + 400 = 400',
           r.novIdent[0] === 0 && r.novIdent[1] === 400 && r.novIdent[2] === 400, JSON.stringify(r.novIdent));
         ctx.check('a client with no November activity is listed at opening 0 closing 0 in November',
           r.novBPresent === true && r.novB.opening === 0 && r.novB.close === 0, JSON.stringify({ present: r.novBPresent, novB: r.novB }));
@@ -5545,19 +5643,21 @@ export function printAndMoneyCases() {
           document.getElementById('rSplitDiscount').value='0';
           await genSplitRep();
           const out=(document.getElementById('rSplitOut')||{}).textContent||'';
-          const tot=document.getElementById('splitFinalTotal');
-          return { txt:out.replace(/\\s+/g,' ').trim().slice(0,2500), final:(out.match(/= ختامي\s*([^ج]+)جنيه/)||[])[1]||null,
+          // bridge card removed (owner filler): the ledger row is the figure
+          const led=acctClientLedger(await acctLoadBook(),{from:'2026-12-05',to:'2026-12-05',bl:'history'});
+          const row=led.rows.find(x=>acctSameId(x.clientId,cl.id))||{};
+          return { txt:out.replace(/\s+/g,' ').trim().slice(0,2500), adjNet:row.adjNet, closing:row.closing, sales:row.sales,
                    parses:{ grouped:numStrict('1,050'), decimal:numStrict('1,5'), blank:numStrict(''), bad:numStrict('abc'),
                             twoCommas:numStrict('1,050.5,2'), negative:numStrict('-1,050'),
                             fmtBad:fmt('abc'), fmtBlank:fmt(''), fmtGrouped:fmt('1,050'), fmtDecimal:fmt('1,5'), acctGrouped:acctNumStrict('1,050'), acctNegative:acctNumStrict('-1,050') } };
         `);
         const t = String(r.txt || '');
-        ctx.check('«1,050» + «1,5» are read as 1050 + 1.5 and bridge as تسويات ١٬٠٥١٫٥٠', /تسويات صافية ١٬٠٥١٫٥٠/.test(t), JSON.stringify({ txt: t }));
+        ctx.check('«1,050» + «1,5» are read as 1050 + 1.5 in the ledger adjustments', r.adjNet === 1051.5 && r.sales === 100, JSON.stringify({ adjNet: r.adjNet, sales: r.sales, txt: t }));
         ctx.check('a blank amount prints ٠٫٠٠', (t.match(/٠٫٠٠/g) || []).length >= 1, JSON.stringify({ txt: t }));
         // the row's own amount cell must be «—»: a bare dash elsewhere on the page is not evidence
-        ctx.check('garbage amount is kept out of the bridge: تسويات stays ١٬٠٥١٫٥٠', /تسويات صافية ١٬٠٥١٫٥٠/.test(t) && /دائن ٩٥١٫٥٠/.test(t), JSON.stringify({ txt: t }));
+        ctx.check('garbage amount is kept out of the ledger: adjustments stay 1051.50', r.adjNet === 1051.5, JSON.stringify({ adjNet: r.adjNet, txt: t }));
         // 100 sold minus the readable credits (1050 + 1.5 + 0): the garbage row is named and adds nothing
-        ctx.check('and the unreadable row is kept out of the total: 100 - 1051.50 = -951.50', /٩٥١٫٥٠/.test(String(r.final)), JSON.stringify({ final: r.final }));
+        ctx.check('and the unreadable row is kept out of the closing: 100 - 1051.50 = -951.50', r.closing === -951.5, JSON.stringify({ closing: r.closing }));
         ctx.check('the parse itself: grouped 1050, decimal 1.5, blank 0, garbage null, two commas null, negative -1050',
           r.parses.grouped === 1050 && r.parses.decimal === 1.5 && r.parses.blank === 0 && r.parses.bad === null && r.parses.twoCommas === null && r.parses.negative === -1050 && r.parses.acctGrouped === 1050 && r.parses.acctNegative === -1050,
           JSON.stringify(r.parses));
@@ -5585,10 +5685,11 @@ export function printAndMoneyCases() {
           document.getElementById('rSplitDiscount').value='0';
           await genSplitRep();
           const out=(document.getElementById('rSplitOut')||{}).textContent||'';
-          const tot=document.getElementById('splitFinalTotal');
-          return { txt:out.replace(/\\s+/g,' ').trim().slice(0,1200), final:numTxt((out.match(/= ختامي\s*([^ج]+)جنيه/)||[])[1]) };
+          const led=acctClientLedger(await acctLoadBook(),{from:'2026-12-07',to:'2026-12-07',bl:'history'});
+          const row=led.rows.find(x=>acctSameId(x.clientId,cl.id))||{};
+          return { txt:out.replace(/\s+/g,' ').trim().slice(0,1200), adjNet:row.adjNet, final:row.closing };
         `);
-        ctx.check('the statement prints instead of the empty message', !/لا توجد فواتير أو مرتجعات/.test(String(r.txt)) && /تسويات صافية ٢٠٠/.test(String(r.txt)), JSON.stringify({ txt: r.txt }));
+        ctx.check('the statement prints instead of the empty message, and the ledger carries the 200 credit', !/لا توجد فواتير أو مرتجعات/.test(String(r.txt)) && /كشف حساب بالأصناف/.test(String(r.txt)) && r.adjNet === 200, JSON.stringify({ txt: r.txt, adjNet: r.adjNet }));
         ctx.check('and the credit alone makes the period -200.00', r.final === -200, JSON.stringify({ final: r.final, txt: r.txt }));
         return r;
       },
@@ -5667,11 +5768,28 @@ export function printAndMoneyCases() {
           go('reports');
           document.getElementById('rBalFrom').value=''; document.getElementById('rBalTo').value='';
           await genBalance();
-          const txt=(document.getElementById('rBalOut').textContent||'').replace(/\\s+/g,' ').trim();
-          const seg=txt.slice(txt.indexOf('صافي المبيعات'));
-          const m=seg.match(/مدين ([٠-٩٬٫]+) \\| دائن ([٠-٩٬٫]+)/);
-          const closeM=txt.match(/= ختامي\s*([^ج]+)جنيه/);
-          return { dash, balLine:seg.slice(0,300), bal:m?{debit:numTxt(m[1]),credit:numTxt(m[2]),net:numTxt(closeM&&closeM[1])}:null,
+          const txt=(document.getElementById('rBalOut').textContent||'').replace(/\s+/g,' ').trim();
+          // no مدين/دائن/ختامي card any more: sum the ختامي column by header
+          const tbl=document.querySelector('#rBalOut table');
+          const heads=[...tbl.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+          const ci=heads.indexOf('ختامي');
+          let debit=0, credit=0;
+          [...tbl.querySelectorAll('tbody tr')].forEach(tr=>{ const v=numTxt(tr.children[ci]&&tr.children[ci].textContent)||0;
+            if(v>0) debit=n2(debit+v); else credit=n2(credit-v); });
+          // the balance report itself prints no مدين/دائن total line any more
+          // (filler removed): the visible surface carrying the ledger credit
+          // total is the all-clients statement's مدين · دائن · الصافي line,
+          // so read the three figures there, not only by re-summing rows
+          go('statement');
+          document.getElementById('stmType').value='all';
+          {const e=document.getElementById('stmDl'); if(e)e.value='';}
+          document.getElementById('stmFrom').value=''; document.getElementById('stmTo').value='';
+          await showStatement();
+          const stmTxt=String(document.getElementById('stmContent').textContent||'').replace(/\\s+/g,' ').trim();
+          const sm=stmTxt.match(/مدين ([^·]+)· دائن ([^·]+)· الصافي ([^ ]+) جنيه/);
+          const stm=sm?{debit:numTxt(sm[1]),credit:numTxt(sm[2]),net:numTxt(sm[3])}:null;
+          return { dash, balLine:txt.slice(0,300), bal:ci>=0?{debit,credit,net:n2(debit-credit)}:null,
+                   stm, stmLine:stmTxt.slice(-300),
                    hasTotalLabel:(document.getElementById('s6')||{}).closest?true:true };
         `);
         ctx.check('dashboard privacy: no مدين/دائن/الصافي labels on home',
@@ -5681,6 +5799,9 @@ export function printAndMoneyCases() {
         ctx.check('and the report three figures are internally consistent: 350 - 170 = 180',
           r.bal && r.bal.debit - r.bal.credit === r.bal.net,
           JSON.stringify({ dash: r.dash, bal: r.bal }));
+        ctx.check('the all-clients statement prints مدين 350 / دائن 170 / الصافي 180 (credit is not the net)',
+          r.stm && r.stm.debit === 350 && r.stm.credit === 170 && r.stm.net === 180,
+          JSON.stringify({ stm: r.stm, line: r.stmLine }));
         return r;
       },
     },
@@ -6324,8 +6445,15 @@ export function printAndMoneyCases() {
           };
           const f='2026-10-01',t='2026-12-31';
           // explicit all-periods range: an empty range now defaults to the current
-          // month, which is not the all-periods sheet this case reconciles
-          return {range:await print('all',f,t,a),a:await print('detail',f,t,a),
+          // month, which is not the all-periods sheet this case reconciles.
+          // Owner rules: core columns only by default, the rest are optional
+          // checkboxes (opening among them), and no filler totals paragraph.
+          // Print the default sheet first, then check «افتتاحي» and print again
+          // so the opening balance is still reconciled on paper.
+          const rangeDefault=await print('all',f,t,a);
+          const openingBox=document.querySelector('#stmCols input.repCol[value="opening"]');
+          if(openingBox) openingBox.checked=true;
+          return {rangeDefault,range:await print('all',f,t,a),a:await print('detail',f,t,a),
             b:await print('detail',f,t,b),all:await print('all','2026-01-01','2027-12-31',a)};
         `);
         const printed=Object.fromEntries(Object.entries(docs).map(([k,html])=>[k,readPrinted(ctx,'statement-'+k,html)]));
@@ -6333,20 +6461,26 @@ export function printAndMoneyCases() {
         const nums=line=>[...String(line||'').matchAll(/[٠-٩]+(?:[٬][٠-٩]+)*(?:٫[٠-٩]+)?/g)].map(m=>Number(num(m[0])));
         const matching=(key,token)=>pdf[key].split('\n').find(line=>line.includes(token));
         const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
-        // A range row wraps over three text lines (closing above the name line), so
-        // read it by word coordinates: numeric words in the name's y-band, sorted
-        // right-to-left (RTL business order): opening, sales, returns gross,
-        // returns deducted, cash, collections, adjustments, closing.
-        const words=[...printed.range.coords.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)<\/word>/g)]
-          .map(w=>({x:Number(w[1]),y:Number(w[2]),text:w[3]}));
-        const row=name=>{
+        // Read a range row by word coordinates: numeric words on the name's own
+        // line (tight y-band — the compact core-column rows sit ~14pt apart, so
+        // a wide band merges the neighbouring client and the footer), sorted
+        // right-to-left (RTL business order). With «افتتاحي» checked that is
+        // opening, sales, collections, closing; by default sales, collections,
+        // closing.
+        const rowIn=(sheet,name)=>{
+          const words=[...sheet.coords.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)<\/word>/g)]
+            .map(w=>({x:Number(w[1]),y:Number(w[2]),text:w[3]}));
           const anchor=words.find(w=>w.text.includes(name));
           if(!anchor) return [];
-          const band=words.filter(w=>Math.abs(w.y-anchor.y)<20 && /^[٠-٩][٠-٩٬٫.,]*$/.test(w.text.trim()))
+          return words.filter(w=>Math.abs(w.y-anchor.y)<6 && /^[٠-٩][٠-٩٬٫.,]*$/.test(w.text.trim()))
             .sort((p,q)=>q.x-p.x).map(w=>Number(num(w.text)));
-          return band.length>=8 ? [band[0],band[1],band[5],band[band.length-1]] : band;
         };
-        const A=row('CLIENTA'),B=row('CLIENTB');
+        const A=rowIn(printed.range,'CLIENTA'),B=rowIn(printed.range,'CLIENTB');
+        const Adef=rowIn(printed.rangeDefault,'CLIENTA'),Bdef=rowIn(printed.rangeDefault,'CLIENTB');
+        ctx.check('opening is an optional column: hidden by default, printed when checked, core columns unchanged',
+          !pdf.rangeDefault.includes('افتتاحي')&&pdf.range.includes('افتتاحي')
+            &&same(Adef,[100,30,150])&&same(Bdef,[0,0,50]),
+          JSON.stringify({Adef,Bdef}));
         for(const [key,got,expected] of [['a',A,[80,100,30,150]],['b',B,[50,0,0,50]]]){
           // single-client sheet: «افتتاحي + X حركة = Y ختامي … Z» plus the totals
           // line «closing credits debits الإجماليات» (visual order)
@@ -6357,19 +6491,28 @@ export function printAndMoneyCases() {
           ctx.check('client '+key+' prints opening/debits/credits/closing, equal to raw fixture and single-client PDF',
             same(got,expected)&&same(single,expected)&&got[0]+got[1]-got[2]===got[3],JSON.stringify({got,expected,single,foot,totLine}));
         }
-        // totals paragraph, label-anchored across its wrapped lines (numbers only)
-        const flatAll=pdf.range.replace(/\s+/g,' ');
-        const flat=flatAll.slice(Math.max(0,flatAll.indexOf('جمالي (بدون')));
-        const after=(label)=>{ const i=flat.indexOf(label); return i<0?null:nums(flat.slice(i+label.length))[0]; };
-        const totals=[after('افتتاحي +'),after('مبيعات −'),after('تحصيالت')??after('تحصيلات'),after('ختامي')];
-        ctx.check('the printed totals reconcile to 130 + 100 - 30 = 200',same(totals,[130,100,30,200]),JSON.stringify(totals));
+        // No filler totals paragraph any more (owner rule): the sheet foots by
+        // its rows plus the short footer «مدين X · دائن Y · الصافي Z جنيه».
+        // Column sums of the printed rows must reconcile 130 + 100 - 30 = 200
+        // and agree with that printed footer.
+        const totals=[A[0]+B[0],A[1]+B[1],A[2]+B[2],A[3]+B[3]];
+        const footLine=pdf.range.split('\n').find(l=>l.includes('الصافي')&&l.includes('جنيه'))||'';
+        const after=(label)=>{ const i=footLine.indexOf(label); return i<0?null:nums(footLine.slice(i+label.length))[0]; };
+        const footer=[after('مدين'),after('دائن'),after('الصافي')];
+        ctx.check('the printed rows foot to 130 + 100 - 30 = 200 and the printed footer agrees (مدين 200, دائن 0, الصافي 200)',
+          same(totals,[130,100,30,200])&&totals[0]+totals[1]-totals[2]===totals[3]
+            &&same(footer,[200,0,200])&&footer[0]-footer[1]===footer[2]&&footer[2]===totals[3],
+          JSON.stringify({totals,footer,footLine}));
+        ctx.check('no filler totals paragraph on the all-client sheet',
+          !pdf.range.includes('بدون مجمّد')&&!pdf.rangeDefault.includes('بدون مجمّد'),
+          pdf.range.slice(0,400));
         // owner: no period-end phrase on the all-customers statement — numbers only
         ctx.check('the ranged print carries its cutoff date endpoint',
           pdf.range.includes('2026-12-31'),pdf.range.slice(0,400));
         const triple=nums(matching('all','الصافي'));
         ctx.check('all periods retain F16 350 debit, 170 credit, 180 net',
           same([...triple].sort((a,b)=>a-b),[170,180,350]),JSON.stringify({triple, line:matching('all','الصافي')}));
-        return { A,B,totals,triple,printed:pdf };
+        return { A,B,Adef,Bdef,totals,footer,triple,printed:pdf };
       },
     },
     {

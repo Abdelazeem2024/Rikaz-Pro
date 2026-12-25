@@ -78,7 +78,7 @@ export function settlementCases() {
         ctx.check('the line names the approved profit, the current calculation and the difference: 9,863.01, 4,931.51, 4,931.50',
           r.nums.length >= 3 && Math.abs(r.nums[0] - 9863.01) < 0.01 && Math.abs(r.nums[1] - 4931.51) < 0.02 && Math.abs(r.nums[2] - 4931.50) < 0.02,
           JSON.stringify({ line: r.line, nums: r.nums }));
-        ctx.check('and says the current calculation is lower than the approved one', /أقل من المعتمد/.test(r.driftText), r.line);
+        ctx.check('and says the current calculation is lower than the approved one (negative difference)', r.nums.length>=3 && r.nums[1] < r.nums[0] && /الفرق -/.test(r.line), r.line);
         return { preview: r.previewProfit, stored: r.storedProfit, nums: r.nums, line: r.line };
       },
     },
@@ -105,7 +105,7 @@ export function settlementCases() {
                    period:(prev.match(/ربح هذه الفترة: ([0-9.,]+)/)||[])[1]||'',
                    // RV2 re-pointed for R-016: the label now names the period end before the amount, so the
                    // read takes the figure after the label's colon instead of the first number in the line
-                   due:(prev.match(/الإجمالي المستحق للممول[^:]*: *([0-9.,]+)/)||[])[1]||'' };
+                   due:(prev.match(/إجمالي مستحق: *([0-9.,]+)/)||[])[1]||'' };
         `);
         ctx.check('the financier really carries a numeric id', r.found === true, String(r.found));
         ctx.check('the modal names the financier instead of opening blank', /ممول رقمي/.test(r.info), r.info);
@@ -139,7 +139,7 @@ export function settlementCases() {
           const html=cap.join(' ');
           out.stmtHasFin=/F9101/.test(html);
           const plain=ascii(html.replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ');
-          out.stmtProfit=num((plain.match(/الربح المستحق[^0-9]*([0-9][0-9.,]*)/)||[])[1]||'');
+          out.stmtProfit=num((plain.match(/ربح التصفية: *([0-9][0-9.,]*)/)||[])[1]||'');
           out.stmtSnippet=plain.slice(0,400);
           out.stmtTx=/إيداع/.test(html);
           // idempotent: two more loads move nothing and leave one row under the string key
@@ -323,7 +323,7 @@ export function settlementCases() {
           const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printFinStatement(String(fid)); window.prOpen=ro;
           const plain=ascii(cap.join(' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ');
           out.printLater=/حركات بعد الفترة/.test(plain);
-          out.printDue=num((plain.match(/الإجمالي المستحق وقتها[^0-9]*([0-9][0-9.,]*)/)||[])[1]||'');
+          out.printDue=num((plain.match(/إجمالي مستحق: *([0-9][0-9.,]*)/)||[])[1]||'');
           await idbPut('finSettlements',{id:'f9202-old',finId:fid,date:'2026-03-31',method:'manual',companyProfitPct:0,
             profitDue:1000,accruedTotal:1000,previouslyPaidProfit:0,netProfitRemaining:1000,totalDue:101000,createdAt:4000});
           await finLoadAll();

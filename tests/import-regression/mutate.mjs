@@ -75,10 +75,17 @@ function policyVariant(id, from, to) {
 function rustVariant(id, file, from, to) {
   const rel = file === 'cargo' ? 'Cargo.toml' : file === 'readme' ? 'README.md' : path.join('src', 'main.rs');
   const src = fs.readFileSync(file === 'readme' ? path.join(APP_DIR, 'README.md') : path.join(APP_DIR, 'src-tauri', rel), 'utf8').replace(/\r\n/g,'\n');
-  const n = src.split(from).length - 1;
-  if (n !== 1) throw new Error(`rust mutation anchor found ${n} times, expected 1: ${from.slice(0, 60)}`);
+  // from/to may be [[from,to],...] when one defect is guarded in several places
+  // (each anchor still exact-once); a single pair keeps the old shape.
+  const pairs = Array.isArray(from) ? from : [[from, to]];
+  let out = src;
+  for (const [f, t] of pairs) {
+    const n = out.split(f).length - 1;
+    if (n !== 1) throw new Error(`rust mutation anchor found ${n} times, expected 1: ${f.slice(0, 60)}`);
+    out = out.replace(f, () => t);
+  }
   const p = path.join(WORK, 'rust-' + id + '-' + path.basename(rel));
-  fs.writeFileSync(p, src.replace(from, () => to));
+  fs.writeFileSync(p, out);
   return p;
 }
 // every occurrence, for a defect that exists in two places (the same line written twice in one function's
@@ -4065,6 +4072,131 @@ for (const r of RETIRED_123) {
   MUTATIONS.splice(ix, 1);
   RETIRED_MUTATIONS.push(r);
 }
+// ── 1.3.6 mutation-anchor audit ─────────────────────────────────────────────
+// CI shards: ANCHOR_THREW / UNPARSEABLE / PASS rows repointed to the current
+// equivalent guard (exactly one occurrence, script-verified) or strengthened
+// by composing removal of the second validation layer. No mutation removed.
+const REPOINTED_136 = {
+  "M3": { transform: replaceOnce("(curRaw[st]||[]).forEach(r=>{ if(!keep.has(String(r.id))&&!_knownCounter(r)) ops.push({op:'delete',store:st,key:r.id}); });", "/* mutation: deletes dropped */") },
+  "M4": { name: "the staged atomic write is replaced by row-by-row writes (the naive backend mode no longer reaches the import path)", guard: "every data store is byte-identical to before the import", transform: replaceOnce("  const token=await invoke('kv_atomic_begin',{});", "  for(const o of ops){ if(o.op==='put') await invoke('kv_put',{store:o.store,id:String(o.key!==undefined?o.key:o.data.id),data:JSON.stringify(o.data)}); else await invoke('kv_delete',{store:o.store,id:String(o.key)}); } _bumpData(ops.map(o=>o.store)); _bookCachePatch(ops); return; /* mutation: row-by-row, no transaction */\n  const token=await invoke('kv_atomic_begin',{});") },
+  "M5": { name: "balance rebuild ignores customer adjustments (SQL aggregate path and the fallback alike)", transform: compose(
+      replaceOnce("adjustments:n2(r.adjustments),cashRefunded:n2(r.cashRefunded)", "adjustments:0,cashRefunded:n2(r.cashRefunded)"),
+      replaceOnce("    b.adjustments=n2(b.adjustments+adjNet(a)); });", "    /* mutation: adjustments ignored */ });")) },
+  // M6/M377 (1.3.6 survivor fix): a duplicated invoice row is refused by EVERY
+  // layer at once — b1ValidateBackup (id, document number, financier code),
+  // the staged pre-write checks in importText (number, reversal, id), the
+  // book check (duplicate id / duplicate reversal naming) and the staged
+  // atomic write itself (duplicate key in the transaction). Removing only
+  // the id layers left the number layers refusing the C8 file by name, so
+  // the guard passed and the mutation survived. The compose below removes
+  // ALL of them; the staged-write dedupe (last wins) is what a backend
+  // that trusts a repeated key would do. NOTE: REPOINTED_123 also carries
+  // M6/M377 keys — this later override wins, so this is the effective one.
+  "M6": { transform: compose(
+      replaceOnce("      const k=String(r.id); if(seen.has(k)) err('معرّف مكرر ('+k+') في '+st); seen.add(k);", "      const k=String(r.id); seen.add(k); /* mutation: duplicate ids allowed (validator) */"),
+      replaceOnce("      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); if(nums.has(key)) err('رقم مستند مكرر ('+n+') في '+st); nums.add(key); }", "      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); nums.add(key); } /* mutation: duplicate numbers allowed (validator) */"),
+      replaceOnce("    if(c){ if(finCodes.has(c)) err('كود ممول مكرر: '+c); finCodes.add(c); } });", "    if(c){ finCodes.add(c); } }); /* mutation: duplicate financier codes allowed (validator) */"),
+      replaceOnce("        if(seenNum.has(n)) throw new Error('الملف يحمل رقم مستند مكرر ('+n+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "        /* mutation: duplicate numbers allowed (staged check) */"),
+      replaceOnce("          if(seenRevOf.has(k)) throw new Error('الملف يحمل مستندًا عكسيًا مكررًا لنفس الأصل ('+k+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "          /* mutation: duplicate reversals allowed (staged check) */"),
+      replaceOnce("        if(seen.has(k)) throw new Error('يوجد معرّف مكرر ('+k+') في بيانات \"'+lbl(st)+'\" — الملف تالف');", "        /* mutation: duplicate ids allowed (staged check) */"),
+      replaceOnce("      for(const k of dup) out.push('معرّف مكرر ('+k+') في '+st+' — سجلان بنفس المعرّف يُدمجان في الأسطح، صحّح أحدهما');", "      /* mutation: duplicate ids not named (book check) */"),
+      replaceOnce("      if(revCount.get(k)>1)\n        out.push(label+': مستند عكسي مكرر لنفس الأصل ('+String(r.reversalOf)+') — الأصل أُلغي أكثر من مرة، احذف التكرار يدويًا من النسخة');", "      /* mutation: duplicate reversals not named (book check) */"),
+      replaceOnce("async function idbAtomic(ops) {\n  _dbWritable();", "async function idbAtomic(ops) {\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the transaction trusted, last wins */\n  _dbWritable();"),
+      replaceOnce("async function idbAtomicSingle(ops,label){\n  if(!ops.length) return;", "async function idbAtomicSingle(ops,label){\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the staged write trusted, last wins */\n  if(!ops.length) return;")) },
+  "M10": { name: "both atomic writes stop being atomic (row-by-row instead of one transaction, incl. the staged import path)", transform: compose(
+      replaceOnce("  await invoke('kv_atomic', { ops: rustOps });", "  for (const o of rustOps) { if (o.op === 'put') await invoke('kv_put', { store: o.store, id: o.id, data: o.data }); else await invoke('kv_delete', { store: o.store, id: o.id }); }"),
+      replaceOnce("  const token=await invoke('kv_atomic_begin',{});", "  for(const o of ops){ if(o.op==='put') await invoke('kv_put',{store:o.store,id:String(o.key!==undefined?o.key:o.data.id),data:JSON.stringify(o.data)}); else await invoke('kv_delete',{store:o.store,id:String(o.key)}); } _bumpData(ops.map(o=>o.store)); _bookCachePatch(ops); return; /* mutation: row-by-row, no transaction */\n  const token=await invoke('kv_atomic_begin',{});")) },
+  "M18": { transform: compose(
+      replaceOnce("        if(typeof v!=='string'){ dropped.push(k+' (نوع غير صالح)'); continue; }", "        /* mutation: non-string local values trusted */"),
+      replaceOnce("        if(B1_LOCAL_KEYS.includes(k)){", "        if(false){ /* mutation: known-key shape check removed */")) },
+  "M28": { name: "the export is recorded as done without checking the streamed finish or the digest shape", transform: compose(
+      replaceOnce("    if(!res||Number(res.bytes)!==offset||String(res.sha256||'').toLowerCase()!==sha)", "    if(false) /* mutation: streamed finish not verified at all */"),
+      replaceOnce("      if(!/^[0-9a-f]{64}$/.test(sha)){", "      if(false){ /* mutation: hash shape not checked */")) },
+  "M42": { name: "an existing backup file is overwritten again (all three no-overwrite guards removed)", rustBreak: ['main', [["    if final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", filename));\n    }\n", ""], ["    if no_overwrite && final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", final_path.display()));\n    }\n", ""], ["    if sess.no_overwrite && sess.final_path.exists() {\n        return Err(fail(&sess, format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", sess.final_path.display())));\n    }\n", ""]]] },
+  "M63": { transform: replaceOnce("    const saved=await saveDialogStreamed(filename,payload,null);", "    const saved={path:'x',sha256:'0'.repeat(64)}; /* mutation: no export before delete */") },
+  "M64": { transform: replaceOnce("  try{ for(const st of storesToClear) rowsByStore[st]=await _rawRowsStrict(st); }", "  try{ for(const st of storesToClear) rowsByStore[st]=(await idbAll(st)).map(r=>({id:r.id})); } /* mutation: parsed rows only */") },
+  "M78": { name: "the last-invoice column is labelled as a manual invoice number again", transform: replaceOnce("+'<table><thead><tr><th>العميل</th>'+(_lc.has('route')?'<th>خط السير</th>':'')+'<th>آخر فاتورة</th>'", "+'<table><thead><tr><th>العميل</th>'+(_lc.has('route')?'<th>خط السير</th>':'')+'<th>رقم الفاتورة (يدوي)</th>'") },
+  "M90": { transform: compose(
+      replaceOnce("  if(n2(cashRaw)>total) return showAlert('retAlert','ae','❌ المبلغ المسترد نقدًا ('+fmt(n2(cashRaw))+') أكبر من إجمالي المرتجع ('+fmt(total)+') — صحّح الرقم أولاً');", "  /* mutation: cash above the return total allowed */"),
+      replaceOnce("  if(n2(cashRaw)>n2(_refundCap))", "  if(false) /* mutation: refund cap removed */"),
+      replaceOnce("    if(!isRev&&cash>n2(ret.total)+0.004) problems.push(label+': النقد المردود أكبر من إجمالي المرتجع');", "    /* mutation: consumption cash cap removed */"),
+      replaceOnce("    else if(!isRev&&n2(outBefore+cash)>n2(paidCap)+0.004)", "    else if(false) /* mutation: paid cap removed */")) },
+  "M102": { transform: replaceOnce("      +'</tbody><tfoot><tr><td>الرصيد الختامي</td><td colspan=\"2\"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'", "      +'</tbody><tfoot><tr><td>الرصيد الختامي</td><td colspan=\"2\"><b>'+fmt(row.netSales)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'") },
+  "M105": { transform: replaceOnce("      retObj.clientBalanceAfter=n2(acctClientBalanceAsOf(_bookB,clId,date)-retNet(retObj));", "      retObj.clientBalanceAfter=0; /* mutation: zero snapshot */") },
+  "M106": { name: "the client rows table adds one pound to every sales cell (the report has no footer total any more)", guard: "every reader of the current balance agrees with clRemain", transform: replaceOnce("    +(show('opening')?'<td>'+fmt(r.opening)+'</td>':'')+'<td>'+fmt(r.sales)+'</td>'", "    +(show('opening')?'<td>'+fmt(r.opening)+'</td>':'')+'<td>'+fmt(n2(r.sales+1))+'</td>'") },
+  "M118": { transform: replaceOnce("    +'<td>'+fmt(shown.paid)+'</td><td></td><td><b>'+fmt(shown.comm)+'</b></td></tr></tfoot></table>'", "    +'<td>'+fmt(shown.paid)+'</td><td></td><td><b>'+fmt(n2(shown.comm+1))+'</b></td></tr></tfoot></table>'") },
+  "M121": { transform: replaceOnce("  if(typeof window.__printClose==='function') window.__printClose();\n  await rebuildClientBAL(ret.clientId);", "  if(typeof window.__printClose==='function') window.__printClose();\n  /* mutation: balance not rebuilt after return delete */") },
+  "M134": { transform: replaceOnce("    +' = ختامي نهاية الفترة: <span id=\"stmClose\">'", "    +' = صافي حركة الفترة: <span id=\"stmClose\">'") },
+  "M143": { transform: replaceOnce("<div class=\"fg\"><label>كلمة المرور</label><input inputmode=\"numeric\" class=\"fc\" type=\"password\" id=\"pwGate1\"></div>", "<div class=\"fg\"><label>كلمة المرور الافتراضية: 1234</label><input inputmode=\"numeric\" class=\"fc\" type=\"password\" id=\"pwGate1\"></div>") },
+  "M157": { name: "local keys outside the old whitelist neither travel nor restore (owner: everything travels)", guard: "a local key outside the old whitelist survives a round trip through the backup", transform: compose(
+      replaceOnce("      data.localState[k]=v; }", "      if(B1_LOCAL_KEYS.includes(k)) data.localState[k]=v; } /* mutation: whitelist only */"),
+      replaceOnce("        apply.push([k,v]);", "        if(B1_LOCAL_KEYS.includes(k)) apply.push([k,v]); /* mutation: whitelist only */")) },
+  "M168": { transform: replaceOnce("      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')", "      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>it.prodName+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')") },
+  "M187": { transform: replaceOnce("        مستحق متراكم: <b>${fmt(st.accruedTotal!==undefined?st.accruedTotal:accruedBySettle.get(st.id))}</b> جنيه |", "") },
+  "M190": { transform: replaceOnce("<div class=\"iti\" id=\"overpaidBox\" style=\"display:none\"><div class=\"lbl\">رصيد دائن</div>", "<div class=\"iti\" id=\"overpaidBox\" style=\"display:none\"><div class=\"lbl\">زيادة محتفظ بها على هذه الفاتورة</div>") },
+  "M266": { transform: replaceOnce("  document.getElementById('rMonthOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير الشهري — '+periodTxt(from,to)+'</div>'", "  document.getElementById('rMonthOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير الشهري — '+periodTxt(from,to)+'</div>'\n    +'<div>بطاقات الفترة: الافتتاحي + المبيعات − المرتجعات − التحصيلات − التسويات</div>'") },
+  "M271": { transform: replaceOnce("    +_clientRowsTable(led.rows,true,_repCols('rClOut'))", "    +_clientRowsTable(led.rows.filter(r=>r.closing!==0||r.movement!==0),true,_repCols('rClOut'))") },
+  "M272": { transform: replaceOnce("  const show=k=>!cols||cols.has(k);", "  const show=k=>(k==='cashRefund'||k==='adjNet')?false:(!cols||cols.has(k)); /* mutation: cash/adjustment columns removed */") },
+  "M274": { transform: replaceOnce("  await rebuildClientBAL(inv.clientId);\n  // the print frame that was showing this invoice stays on screen after the delete, over a page whose print\n  // button then refuses a new document. Deleting closes it.\n  if(typeof window.__printClose==='function') window.__printClose();", "  await rebuildClientBAL(inv.clientId);\n  /* mutation: print frame left on screen after delete */") },
+  "M278": { transform: replaceOnce("    +(show('retDeducted')?'<th>مرتجعات مخصومة من الرصيد</th>':'')+(show('cashRefund')?'<th>مسترد نقدًا</th>':'')", "    +(show('retDeducted')?'<th>المرتجعات</th>':'')+(show('cashRefund')?'<th>مسترد نقدًا</th>':'')") },
+  "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+dTxt(r.oldestDate)+'</td><td>'+r.oldestAge+'</td>'+(_oc.has('lastActivity')?'<td>'+dTxt(r.lastActivity)+'</td>':'')+'</tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>'+'—'+'</td><td>'+r.oldestAge+'</td>'+(_oc.has('lastActivity')?'<td>'+dTxt(r.lastActivity)+'</td>':'')+'</tr>').join('')") },
+  "M337": { transform: replaceOnce("      +'<td>'+dTxt(r.date)+'</td><td>'+esc(clientName(r.clientId))+'</td>'", "      +'<td>'+String(r.date).replace(/^(\\d{4})-(\\d{2})-(\\d{2})$/,'$3-$2-$1')+'</td><td>'+esc(clientName(r.clientId))+'</td>'") },
+  // M377: same all-layers compose as M6 above (validator id/number/code,
+  // staged number/reversal/id, book-check naming, staged-write duplicate
+  // key) — the document-number defect must not be masked by any other
+  // duplicate-rejection layer still standing. Later override wins over
+  // the REPOINTED_123 M377 key.
+  "M377": { transform: compose(
+      replaceOnce("      const k=String(r.id); if(seen.has(k)) err('معرّف مكرر ('+k+') في '+st); seen.add(k);", "      const k=String(r.id); seen.add(k); /* mutation: duplicate ids allowed (validator) */"),
+      replaceOnce("      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); if(nums.has(key)) err('رقم مستند مكرر ('+n+') في '+st); nums.add(key); }", "      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); nums.add(key); } /* mutation: duplicate numbers allowed (validator) */"),
+      replaceOnce("    if(c){ if(finCodes.has(c)) err('كود ممول مكرر: '+c); finCodes.add(c); } });", "    if(c){ finCodes.add(c); } }); /* mutation: duplicate financier codes allowed (validator) */"),
+      replaceOnce("        if(seenNum.has(n)) throw new Error('الملف يحمل رقم مستند مكرر ('+n+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "        /* mutation: duplicate numbers allowed (staged check) */"),
+      replaceOnce("          if(seenRevOf.has(k)) throw new Error('الملف يحمل مستندًا عكسيًا مكررًا لنفس الأصل ('+k+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "          /* mutation: duplicate reversals allowed (staged check) */"),
+      replaceOnce("        if(seen.has(k)) throw new Error('يوجد معرّف مكرر ('+k+') في بيانات \"'+lbl(st)+'\" — الملف تالف');", "        /* mutation: duplicate ids allowed (staged check) */"),
+      replaceOnce("      for(const k of dup) out.push('معرّف مكرر ('+k+') في '+st+' — سجلان بنفس المعرّف يُدمجان في الأسطح، صحّح أحدهما');", "      /* mutation: duplicate ids not named (book check) */"),
+      replaceOnce("      if(revCount.get(k)>1)\n        out.push(label+': مستند عكسي مكرر لنفس الأصل ('+String(r.reversalOf)+') — الأصل أُلغي أكثر من مرة، احذف التكرار يدويًا من النسخة');", "      /* mutation: duplicate reversals not named (book check) */"),
+      replaceOnce("async function idbAtomic(ops) {\n  _dbWritable();", "async function idbAtomic(ops) {\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the transaction trusted, last wins */\n  _dbWritable();"),
+      replaceOnce("async function idbAtomicSingle(ops,label){\n  if(!ops.length) return;", "async function idbAtomicSingle(ops,label){\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the staged write trusted, last wins */\n  if(!ops.length) return;")) },
+  "M403": { transform: replaceOnce("async function genPerfRep(){\n  // note14 (owner 2026-12-24): تقييم الأداء opens with NO password — no pwGuard here.", "async function genPerfRep(){\n  if(!pwGuard(genPerfRep)) return; /* mutation: password gate returns */\n  // note14 (owner 2026-12-24): تقييم الأداء opens with NO password — no pwGuard here.") },
+  "MR6": { transform: compose(
+      replaceOnce("            else if(!isRev&&n2(beforeL+q)>n2(line.qty)+0.0004){", "            else if(false){ /* mutation: invoice-line cap removed, product cap only */"),
+      replaceOnce("            if(!isRev&&n2(b2+q)>n2(lx.qty)+0.0004){ _lineCapNamed.add(acctKey(it.prodId));", "            if(false){ _lineCapNamed.add(acctKey(it.prodId)); /* mutation: invoice-line cap removed */")) },
+  "MR8": { transform: compose(
+      replaceOnce("  if(n2(cashRaw)>total) return showAlert('retAlert','ae','❌ المبلغ المسترد نقدًا ('+fmt(n2(cashRaw))+') أكبر من إجمالي المرتجع ('+fmt(total)+') — صحّح الرقم أولاً');", "  /* mutation: cash above the return total allowed */"),
+      replaceOnce("  if(n2(cashRaw)>n2(_refundCap))", "  if(false) /* mutation: refund cap removed */"),
+      replaceOnce("    if(!isRev&&cash>n2(ret.total)+0.004) problems.push(label+': النقد المردود أكبر من إجمالي المرتجع');", "    /* mutation: consumption cash cap removed */"),
+      replaceOnce("    else if(!isRev&&n2(outBefore+cash)>n2(paidCap)+0.004)", "    else if(false) /* mutation: paid cap removed */")) },
+  "MR9": { transform: compose(
+      replaceOnce("  if(_above.length||(_candidate&&_candidate._priceProbs)){ if(!_above.length) _above.push(..._candidate._priceProbs);", "  if(false){ /* mutation: no written reason asked */"),
+      replaceOnce("      priceExceptionReason: _priceReason||'',", "      priceExceptionReason: 'سبب', /* mutation: reason invented */")) },
+  "MR69": { name: "the delegates sheet labels its commission column as the client balance again", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد</th><th>نسبة العمولة</th><th>الرصيد القائم (المتبقي)</th></tr></thead><tbody>'") },
+  // _ledgerCards is stubbed to '' (filler removed), so its title argument is
+  // invisible: repointed to the daily report's visible title, the only
+  // daily-specific label left; ST5 asserts it and bans «الرصيد القائم».
+  "MR70": { name: "the daily report labels its period figures as the client balance again", guard: "the daily and monthly reports carry their own titles and never label the period figure «الرصيد القائم»", transform: replaceOnce("  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير اليومي — '+dTxt(date)+'</div>'", "  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">الرصيد القائم — '+dTxt(date)+'</div>'") },
+  "MR72": { transform: compose(
+      replaceOnce("    const route=src.route?String(src.route)", "    const route=false?String(src.route)"),
+      replaceOnce("    const {did,fb}=over||attr(doc); const r=ensure(did); const d=isoDate(doc.date); if(!d) return;\n    const route=(over&&over.route)||(doc.route?String(doc.route):((clients.get(acctKey(doc.clientId))||{}).route||'بلا خط'));", "    const {did,fb}=over||attr(doc); const r=ensure(did); const d=isoDate(doc.date); if(!d) return;\n    const route=((clients.get(acctKey(doc.clientId))||{}).route||'بلا خط'); /* mutation: client route today */"),
+      replaceOnce("    const {did}=over||attr(doc); const r=ensure(did);\n    const route=(over&&over.route)||(doc.route?String(doc.route):((clients.get(acctKey(doc.clientId))||{}).route||'بلا خط'));", "    const {did}=over||attr(doc); const r=ensure(did);\n    const route=((clients.get(acctKey(doc.clientId))||{}).route||'بلا خط'); /* mutation: client route today */")) },
+  "MR74": { transform: replaceOnce("      const retained=keptCap>=0?Math.max(0,Math.min(n2(collected-cash),n2(keptCap+_overExcess)))\n        :Math.min(0,Math.max(n2(collected-cash),keptCap));", "      const retained=keptCap>=0?Math.max(0,Math.min(collected,n2(keptCap+_overExcess+cash)))\n        :Math.min(0,Math.max(collected,keptCap)); /* mutation: cash refunded never subtracted */") },
+  "MR75": { transform: compose(
+      replaceOnce("        let rate=part.rate;", "        let rate=null; /* mutation: stored rate ignored */"),
+      replaceOnce("        if(rate===null&&part.src==='inv'&&n2(colRateAmt.get(k)||0)>0)", "        if(false) /* mutation: collection rate ignored too */")) },
+  "MR76": { name: "the delegates sheet drops the commission column label", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد</th><th>نسبة العمولة</th></tr></thead><tbody>'") },
+  "MR83": { transform: replaceOnce("    +_clientRowsTable(led.rows,true,_repCols('rBalOut'))", "    +_clientRowsTable(led.rows.filter(r=>r.closing!==0||r.movement!==0),true,_repCols('rBalOut'))") },
+  "MR84": { name: "the client rows table prints gross adjustment movement in the net-adjustments column", transform: replaceOnce("        +(show('adjNet')?'<td>'+fmt(r.adjNet)+'</td>':'')+'<td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td></tr>';", "        +(show('adjNet')?'<td>'+fmt(n2((r.adjIncrease||0)+(r.adjDeduct||0)))+'</td>':'')+'<td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td></tr>';") },
+  // _ledgerCards(row) on the client card is stubbed to '' (filler removed),
+  // so zeroing its adjustments was invisible: repointed to the visible
+  // تسويات صافية cell ST14 now reads (all optional columns ticked there).
+  "MR88": { name: "the balance explanation drops the adjustments again, so the balance cannot be explained", guard: "the header shows the 30 adjustment and a 270 balance", transform: replaceOnce("        +(show('adjNet')?'<td>'+fmt(r.adjNet)+'</td>':'')+'<td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td></tr>';", "        +(show('adjNet')?'<td>'+fmt(0)+'</td>':'')+'<td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td></tr>';") },
+  "MR89": { transform: replaceOnce("  const rets=(book.returns||[]).filter(r=>acctSameId(r.clientId,clId))\n    .sort((a,b)=>acctDocSort(b,a));", "  const rets=(book.returns||[]).filter(r=>acctSameId(r.clientId,clId)); /* mutation: storage order */") },
+};
+for (const [id, patch] of Object.entries(REPOINTED_136)) {
+  const m = MUTATIONS.find(x => x.id === id);
+  if (!m) throw new Error('REPOINTED_136: no such mutation ' + id);
+  for (const k of ['transform','rustBreak','licenseBreak','fileBreak','policyBreak']) delete m[k];
+  Object.assign(m, patch);
+}
 async function runCase(caseId, html, backendOpts = {}, runOpts = {}) {
   const c = CASES.find(x => x.id === caseId);
   if (!c) throw new Error('no such case ' + caseId);
@@ -4122,6 +4254,25 @@ if (_liveMutations.length !== MUTATIONS.length) console.log('parked-target mutat
 let list = ONLY ? _liveMutations.filter(m => ONLY.includes(String(m.id).toUpperCase())) : _liveMutations;
 if (SHARD) list = list.filter((m, ix) => ix % SHARD.n === SHARD.i);
 const EXPECTED_ROWS = list.length;
+// 1.3.6 preventive: --anchors-only proves every live mutation anchor still
+// matches the shipped tree exactly once (and mutated inline script parses)
+// in seconds, before any case runs. CI runs this first; a stale anchor can
+// never again surface as 100+ MISS rows after an hour of shards.
+if (args['anchors-only']) {
+  const bad = [];
+  for (const m of list) {
+    try {
+      if (m.policyBreak) policyVariant(m.id, m.policyBreak[0], m.policyBreak[1]);
+      else if (m.fileBreak) appVariant(m.fileBreak[0], m.fileBreak[1], m.fileBreak[2]);
+      else if (m.licenseBreak) licenseWith(m.licenseBreak[0], m.licenseBreak[1]);
+      else if (m.rustBreak) rustVariant(m.id, m.rustBreak[0], m.rustBreak[1], m.rustBreak[2]);
+      else if (m.transform) { const h = htmlWith(m.transform); const pp = parseProblem(h); if (pp) bad.push(m.id + ': ' + pp); }
+    } catch (e) { bad.push(m.id + ': ' + String((e && e.message) || e)); }
+  }
+  if (bad.length) { console.error('ANCHORS BROKEN ' + bad.length + '/' + list.length + '\n' + bad.join('\n')); process.exit(1); }
+  console.log('anchors OK: ' + list.length + ' live mutations, every anchor matches exactly once and parses');
+  process.exit(0);
+}
 // Resumable chunks: a chunk cut by the shell limit costs that chunk, not the run. The part file is written
 // after every row (rule 3), so re-running the same command skips the rows already recorded there.
 if (TAG) {

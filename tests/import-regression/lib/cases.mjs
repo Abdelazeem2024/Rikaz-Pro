@@ -33,6 +33,9 @@ import { returnDateCases } from './cases-r012.mjs';
 // 1.3.4: auto/pre-import backups are encrypted with the program password
 // (fixture password '1234'). Cases that inspect a written copy decrypt it
 // through the app's own opener — the file on disk must be an envelope.
+// Owner 1.3.5: wipe requires the program password every time; confirmClear
+// only opens wipePwModal. Seed password is '1234' (fixtures).
+const WIPE_JS = `await confirmClear(); document.getElementById('wipePw1').value='1234'; await wipePwSubmit();`;
 async function decryptWrittenBackup(ctx, file) {
   const env = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
   if (!env || env.encrypted !== true) return env;
@@ -353,7 +356,12 @@ function invalidCases() {
         ctx.check('existing data is untouched', unchanged, unchanged ? '' : diffSummary(before, after));
         ctx.check('the user is told nothing changed', /لم يتغيّر شيء/.test(last), last);
       }
-      if (expectFragment) ctx.check('error names the actual problem', last.includes(expectFragment), last);
+      // expectFragment may be a list: every fragment must be named (C8: the
+      // duplicated row repeats both the id and the document number, and the
+      // refusal must name both — naming only the number would let a build
+      // that dropped the duplicate-id rejection pass this case).
+      for (const frag of [].concat(expectFragment || []))
+        ctx.check('error names the actual problem: ' + frag, last.includes(frag), last);
       return { toasts: res.toasts, dialogs: res.dialogs.map(d => d.msg.slice(0, 120)), unchanged };
     },
   });
@@ -395,7 +403,7 @@ function invalidCases() {
       const bad = JSON.parse(JSON.stringify(cur));
       bad.invoices.push(JSON.parse(JSON.stringify(bad.invoices[0])));
       return JSON.stringify(seal(bad));
-    }, 'مستند مكرر'),
+    }, ['معرّف مكرر', 'مستند مكرر']),
     mk('C9', 'binary garbage instead of JSON', () => Buffer.from([0x00, 0xff, 0xfe, 0x00, 0x81, 0x7f, 0x00]).toString('latin1'), 'JSON'),
     {
       id: 'C8D', group: 'C',
@@ -726,22 +734,31 @@ function staticRustCases() {
       id: 'R027D', group: 'R',
       title: 'R-027: an import file carrying two invoices with the same number is refused and the numbers are named',
       run: async ctx => {
+        // Strengthened (1.3.6 survivor M377): the old fixture replaced the
+        // book with two hand-made invoices that had no items array and a
+        // stale counts envelope, so the file was refused for those defects
+        // (naming the number in passing) even with every duplicate-number
+        // layer removed — the guard passed on a refusal it never tested.
+        // Now the file is the program's own backup plus ONE extra row: a
+        // valid copy of an existing invoice under a new id, carrying the
+        // same document number. Counts and integrity are resealed, so the
+        // duplicated number is the only defect in the file.
         const r = await ctx.app.run(`
-          const cl=(C.clients||[])[0];
           const built=await buildBackupData();
           const file=built.data;
-          const inv={id:'r027-a',num:5001,date:'2026-12-01',clientId:cl.id,delegateId:null,route:'',
-            lines:[],total:100,paid:0,net:100,paidIn:0,remain:100,refNum:'A',createdAt:1};
-          file.invoices=[Object.assign({},inv,{id:'r027-a'}),
-                         Object.assign({},inv,{id:'r027-b'})];
+          const dup=JSON.parse(JSON.stringify(file.invoices[0]));
+          dup.id='r027-dup';
+          file.invoices.push(dup);
+          if(file.counts&&typeof file.counts==='object') file.counts.invoices=file.invoices.length;
           file.integrity=backupIntegrity(file);
           const said=[]; const rc=window.confirm; window.confirm=(m)=>{ said.push(String(m)); return true; };
           let err=''; try{ await importText(JSON.stringify(file)); }catch(e){ err=String(e&&e.message||e); }
           window.confirm=rc;
           const landed=(await idbAll('invoices')).filter(x=>String(x.id).indexOf('r027-')===0);
-          return { err, said:said.join(' ').slice(0,300), toasts:(window.__toasts||[]).join(' | ').slice(0,200), landed:landed.length, nums:landed.map(x=>x.num) };`);
-        ctx.check('the import does not write two invoices with the same number', r.landed < 2, JSON.stringify(r));
-        ctx.check('and it says so where the shop reads it, naming the number', /5001/.test(String(r.err + ' ' + r.said + ' ' + r.toasts)), JSON.stringify(r));
+          return { err, dupNum:dup.num, said:said.join(' ').slice(0,1000), toasts:(window.__toasts||[]).join(' | ').slice(-600), landed:landed.length, nums:landed.map(x=>x.num) };`);
+        ctx.check('the import does not write the second invoice with the same number', r.landed === 0, JSON.stringify(r));
+        ctx.check('and it says so where the shop reads it, naming the duplicated number',
+          new RegExp(String(r.dupNum)).test(String(r.err + ' ' + r.said + ' ' + r.toasts)) && /مكرر/.test(String(r.err + ' ' + r.said + ' ' + r.toasts)), JSON.stringify(r));
         return r;
       },
     },
@@ -1037,7 +1054,7 @@ function staticRustCases() {
             if (stopped || res.writableEnded || res.destroyed) return;
             if (sent >= 5 * 1024 * 1024) { res.end(); return; }
             res.write(chunk); sent += chunk.length;
-            setTimeout(pump, 5);
+            setTimeout(pump, 25);
           };
           pump();
         });
@@ -1050,8 +1067,12 @@ function staticRustCases() {
             UPD.manifest={version:'9.9.9', url:${JSON.stringify(url)}, size:50*1024*1024, sha256:'a'.repeat(64)};
             UPD.consent=true;
             const p=updateAgree();
+            // updateAgree first writes the pre-update encrypted backup, so poll
+            // for the progress item instead of assuming a fixed delay
+            let prog=null;
+            for(let i=0;i<400 && !prog;i++){ prog=NOTIFY_LIST.find(n=>n.key==='update-progress');
+              if(!prog) await new Promise(r=>setTimeout(r,25)); }
             await new Promise(r=>setTimeout(r,150));
-            const prog=NOTIFY_LIST.find(n=>n.key==='update-progress');
             const target=prog&&prog.target?prog.target:null;
             const cancelled=(typeof updateCancel==='function')?await updateCancel():null;
             const res=await p;
@@ -1131,11 +1152,23 @@ function staticRustCases() {
             UPD.manifest={version:'9.9.9', url:${JSON.stringify(url)}, size:50*1024*1024, sha256:'a'.repeat(64)};
             UPD.consent=true;
             const p=updateAgree();
-            await new Promise(r=>setTimeout(r,150));
+            // Strengthened (1.3.6 survivor M384): UPD.state flips to
+            // 'downloading' BEFORE the request is even sent, so cancelling
+            // on that alone could land before the read loop started — the
+            // loop's own UPD.cancel check then returned 'cancelled' with
+            // no abort signal involved, and a signal-less request passed.
+            // Wait until the first chunk is consumed (bytes>0), then let
+            // the loop park inside the next reader.read() on the hung
+            // stream; only the abort signal can release it from there.
+            for(let i=0;i<400 && !(UPD.state==='downloading' && UPD.bytes>0);i++) await new Promise(r=>setTimeout(r,25));
+            await new Promise(r=>setTimeout(r,500));
+            const parked={state:UPD.state, bytes:UPD.bytes};
             const stopped=await updateCancel();
             const raced=await Promise.race([p.then(v=>({done:true,status:v&&v.status})),
                                             new Promise(r=>setTimeout(()=>r({done:false}),3000))]);
-            return { stopped, raced };`);
+            return { parked, stopped, raced };`);
+          ctx.check('the download really is hung mid-stream when it is stopped (first chunk consumed, reader parked)',
+            r.parked && r.parked.state === 'downloading' && r.parked.bytes > 0, JSON.stringify(r));
           ctx.check('stopping a hung download returns at once, because the request is aborted and not left reading',
             r.raced && r.raced.done === true && r.raced.status === 'cancelled', JSON.stringify(r));
           return r;
@@ -1703,7 +1736,7 @@ function staticRustCases() {
         const r = await ctx.app.run(`
           await idbPut('counters',{id:'nextInvNum',value:4321});
           const rc=window.confirm; window.confirm=()=>true;
-          let thrown=''; try{ await confirmClear(); }catch(e){ thrown=String(e&&e.message||e); }
+          let thrown=''; try{ ${WIPE_JS} }catch(e){ thrown=String(e&&e.message||e); }
           window.confirm=rc;
           C.settings=await idbGetSettings();
           await counterLoad();
@@ -1938,7 +1971,7 @@ function staticRustCases() {
           const foreign=await ask(f=>{ f.integritySig='f'.repeat(64); });
           return { unsigned, foreign };`);
         ctx.check('an unsigned file is named as unsigned, before anything is replaced', /بلا توقيع/.test(String(r.unsigned.said)), JSON.stringify({ said: String(r.unsigned.said).slice(-240) }));
-        ctx.check('a file signed by another device is named as such', /مفتاح جهاز آخر/.test(String(r.foreign.said)), JSON.stringify({ said: String(r.foreign.said).slice(-240) }));
+        ctx.check('a file signed by another device is named as such', /ملف موقّع لجهاز آخر/.test(String(r.foreign.said)) && /لا تحقق منه هنا/.test(String(r.foreign.said)), JSON.stringify({ said: String(r.foreign.said).slice(-240) }));
         ctx.check('the restore still proceeds in both cases, as the shop asked it to', r.unsigned.landed === true && r.foreign.landed === true, JSON.stringify({ u: r.unsigned.landed, f: r.foreign.landed }));
         return r;
       },
@@ -2035,11 +2068,11 @@ function staticRustCases() {
           const profitAfterOk=String(C.settings.profitPassHash||'');
           return { adminAfterShort, shortToast, adminAfterOk, profitAfterShort, profitErr, profitAfterOk };`);
         ctx.check('the settings form refuses a three-character password and writes no hash',
-          r.adminAfterShort === '' && /قصير|أقصر/.test(r.shortToast), JSON.stringify({ hash: r.adminAfterShort, toast: r.shortToast }));
+          r.adminAfterShort === '' && /4 أرقام على الأقل/.test(r.shortToast), JSON.stringify({ hash: r.adminAfterShort, toast: r.shortToast }));
         ctx.check('the same form accepts a four-character password, so the refusal is the length and not the form',
           /^pbkdf2-sha256\$/.test(r.adminAfterOk), String(r.adminAfterOk).slice(0, 20));
         ctx.check('the profit-password gate refuses three characters, names the length, and writes no hash',
-          r.profitAfterShort === '' && /قصير|أقصر/.test(r.profitErr), JSON.stringify({ hash: r.profitAfterShort, err: r.profitErr }));
+          r.profitAfterShort === '' && /4 أرقام على الأقل/.test(r.profitErr), JSON.stringify({ hash: r.profitAfterShort, err: r.profitErr }));
         ctx.check('and the gate accepts four, so the refusal is the length there too',
           /^pbkdf2-sha256\$/.test(r.profitAfterOk), String(r.profitAfterOk).slice(0, 20));
         return r;
@@ -2519,7 +2552,7 @@ function staticRustCases() {
           const d = (p.extraStores || {}).drafts; draftIn.push(Array.isArray(d) ? d.length : 0); } catch (e) { draftIn.push(-1); } }
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
-          let thrown=''; try{ await confirmClear(); }catch(e){ thrown=String(e&&e.message||e); }
+          let thrown=''; try{ ${WIPE_JS} }catch(e){ thrown=String(e&&e.message||e); }
           window.confirm=rc;
           return { thrown, draftAfter:(await _rawRows(DRAFT_STORE)).length };`);
         ctx.check('the book held nothing but a running draft', pre.biz.invoices === 0 && pre.draftBefore === 1, JSON.stringify(pre));
@@ -2553,7 +2586,7 @@ function staticRustCases() {
         // and the clear itself, on the same book
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
-          let thrown=''; try{ await confirmClear(); }catch(e){ thrown=String(e&&e.message||e); }
+          let thrown=''; try{ ${WIPE_JS} }catch(e){ thrown=String(e&&e.message||e); }
           window.confirm=rc;
           return { thrown, phAfter:(await _rawRows('priceHistory')).length };`);
         ctx.check('the book held rows only in an extra store', pre.biz.invoices === 0 && pre.phBefore >= 1, JSON.stringify(pre));
@@ -2870,11 +2903,14 @@ function masterSaveCases() {
           const _other=C.delegates.find(d=>String(d.id)!==String(${JSON.stringify(String(existing.delegateId ?? ''))}))||C.delegates[0];
           document.getElementById('clDl').value=String(_other.id); document.getElementById('clRoute').value='خط الاختبار';
           await saveClient();
-          return document.getElementById('clDupAlert').innerHTML;`);
+          const _btn=document.querySelector('#clDupAlert button');
+          return { html:document.getElementById('clDupAlert').innerHTML,
+                   fn:_btn?_btn.getAttribute('data-fn-click'):null,
+                   args:_btn?_btn.getAttribute('data-args-click'):null };`);
         const toasts = [...ctx.app.win.__toasts];
         ctx.check('the new client is NOT created (similar name rejected, any delegate)', ctx.be.count('clients') === before, before + ' -> ' + ctx.be.count('clients'));
         ctx.check('the user is told this name belongs to another client', toasts.some(x => /يوجد لعميل آخر/.test(x)), toasts.join(' | ').slice(0, 160));
-        ctx.check('the message is clickable and opens the other client', /data-fn-click="editClient"/.test(alertHtml) && alertHtml.includes('فتح العميل الآخر') && alertHtml.includes(JSON.stringify(String(existing.id))), String(alertHtml).slice(0, 200));
+        ctx.check('the message is clickable and opens the other client', alertHtml.fn === 'editClient' && alertHtml.html.includes('فتح العميل الآخر') && alertHtml.args === JSON.stringify([String(existing.id)]), JSON.stringify(alertHtml).slice(0, 200));
         const rows = ctx.be.rows('clients').filter(c => c.name === existing.name);
         ctx.check('only the original record exists', rows.length === 1 && String(rows[0].id) === String(existing.id), JSON.stringify(rows.map(r => r.id)));
         return { toasts, ids: rows.map(r => r.id) };
@@ -2976,7 +3012,7 @@ function phase2SafetyCases() {
         ctx.check('a draft exists before the clear', ctx.be.rows('drafts').length === 1, String(ctx.be.rows('drafts').length));
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(true, true);
-        await ctx.app.run('await confirmClear(); return null;');
+        await ctx.app.run(WIPE_JS + ' return null;');
         ctx.check('the draft row is gone after the clear', ctx.be.rows('drafts').length === 0, String(ctx.be.rows('drafts').length));
         const ls = await ctx.app.run(`return localStorage.getItem('rosettaDraft');`);
         ctx.check('the local mirror of the draft is gone too', !ls, String(ls).slice(0, 60));
@@ -3152,7 +3188,7 @@ function repairAndScopeCases() {
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(true, true);
         ctx.app.win.__toasts.length = 0;
-        await ctx.app.run('await confirmClear(); return null;');
+        await ctx.app.run(WIPE_JS + ' return null;');
         ctx.check('the price-history store is empty, unreadable row included', ctx.be.cmd_kv_raw_rows({ store: 'priceHistory' }).length === 0, JSON.stringify(ctx.be.cmd_kv_raw_rows({ store: 'priceHistory' })).slice(0, 160));
         ctx.check('the business store is empty, unreadable row included', ctx.be.cmd_kv_raw_rows({ store: 'invoices' }).length === 0, JSON.stringify(ctx.be.cmd_kv_raw_rows({ store: 'invoices' })).slice(0, 160));
         const toasts = [...ctx.app.win.__toasts];
@@ -3170,7 +3206,7 @@ function repairAndScopeCases() {
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(false);   // decline at the first question
         ctx.app.win.__dialogs.length = 0;
-        await ctx.app.run('await confirmClear(); return null;');
+        await ctx.app.run(WIPE_JS + ' return null;');
         const first = (ctx.app.win.__dialogs[0] || {}).msg || '';
         ctx.check('the question names the unknown store', /futureStoreZ3/.test(first), first.slice(0, 200));
         ctx.check('nothing was cleared when declined', ctx.be.cmd_kv_raw_rows({ store: 'futureStoreZ3' }).length === before, before + ' -> ' + ctx.be.cmd_kv_raw_rows({ store: 'futureStoreZ3' }).length);
@@ -3188,7 +3224,7 @@ function repairAndScopeCases() {
         ctx.app.win.__confirmQueue.push(true, true);
         await ctx.app.run(`
           _lastSavedInv={id:'x',num:1}; _editInvId='x'; _lastSavedRet={id:'y'}; _retEditId='y';
-          await confirmClear();
+          ${WIPE_JS}
           return null;`);
         const st = await ctx.app.run(`return { inv:_lastSavedInv, editInv:_editInvId, ret:_lastSavedRet, editRet:_retEditId };`);
         ctx.check('the last saved invoice is cleared', !st.inv, JSON.stringify(st.inv));
@@ -3264,7 +3300,7 @@ function moneyPathCases() {
           const row=tbl?tbl.querySelector('tbody tr'):null;
           const cells=row?[...row.querySelectorAll('td')].map(td=>td.textContent.trim()):[];
           const col=name=>{ const i=heads.indexOf(name); return i>=0&&i<cells.length?num(cells[i]):null; };
-          const warn=(document.getElementById('rDlOut').textContent||'').match(/عمولة مجمّد مستبعدة:\s*([0-9.,٠-٩٫]+)/);
+          const warn=(document.getElementById('rDlOut').textContent||'').match(/عمولة مجمّد مستبعدة:\\s*([0-9.,٠-٩٫٬]+)/);
           return {
             html: document.getElementById('rDlOut').innerHTML,
             heads, cells,
@@ -3272,7 +3308,7 @@ function moneyPathCases() {
             commShown: col('عمولة المندوب'),
             frozenExcludedShown: warn?num(warn[1]):null,
             accruedShown: col('عمولة المندوب'),
-            payableShown: num((document.getElementById('rDlOut').textContent||'').match(/المتبقي:\s*([0-9.,٠-٩٫-]+)/)?.[1]||'')
+            payableShown: num((document.getElementById('rDlOut').textContent||'').match(/المتبقي:\\s*([0-9.,٠-٩٫٬-]+)/)?.[1]||'')
           };`);
         const html = String((res && res.html) || '');
         ctx.check('the commission shown is zero when every debt is frozen',
@@ -3309,8 +3345,8 @@ function moneyPathCases() {
         // acctDelegateLedger names the rows «بلا مندوب» (no delegate) and «مندوب يتيم (id)»
         // (delegate deleted) separately; the unassigned row is always present.
         const unassigned = (res.rows || []).find(r => r[0] === 'بلا مندوب');
-        const salesIdx = (res.heads || []).indexOf('مبيعات');
-        const paidIdx = (res.heads || []).indexOf('تحصيلات');
+        const salesIdx = (res.heads || []).indexOf('إجمالي المبيعات');
+        const paidIdx = (res.heads || []).indexOf('إجمالي المسدد');
         ctx.check('the unassigned row is present', !!unassigned, h.slice(0, 200));
         ctx.check('the unassigned invoice is in that row with its exact sales and collections',
           !!unassigned && salesIdx >= 0 && num(unassigned[salesIdx]) === 700 && paidIdx >= 0 && num(unassigned[paidIdx]) === 100,
@@ -3366,7 +3402,7 @@ function clearScopeCases() {
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(true, true);
         ctx.app.win.__toasts.length = 0;
-        await ctx.app.run(`await confirmClear(); return null;`);
+        await ctx.app.run(WIPE_JS + ' return null;');
         const afterCounts = await ctx.app.pageState();
         for (const st of ['invoices', 'clients', 'products', 'delegates', 'returns', 'adjustments']) {
           ctx.check('business store is empty after the clear: ' + st, ctx.be.count(st) === 0, String(ctx.be.count(st)));
@@ -3419,8 +3455,9 @@ function restoreCases() {
         const made = await ctx.app.run(`return await autoBackupRun(true);`);
         const file = path.join(made.dir, made.filename);
         const raw = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
+        ctx.check('the auto-backup on disk is an encrypted envelope', JSON.parse(raw).encrypted === true, raw.slice(0, 80));
         // change real content after it was sealed: the digest no longer matches
-        const tampered = JSON.parse(raw);
+        const tampered = await decryptWrittenBackup(ctx, file);
         const target = (tampered.clients && tampered.clients[0]) || (tampered.invoices && tampered.invoices[0]);
         target.name = 'اسم متلاعب فيه';
         fs.writeFileSync(file, JSON.stringify(tampered), 'utf8');
@@ -3646,8 +3683,14 @@ function autoBackupScheduleCases() {
         const daily = await ctx.app.run(`return await autoBackupRun(false);`);
         ctx.check('the daily copy is written', daily.status === 'ok', stable(daily));
         await ctx.app.run(`scheduleAutoBackup(0); return null;`);
-        await new Promise(r => setTimeout(r, 300));
-        const files = fs.readdirSync(ctx.be.defaultBackupDir).sort();
+        // the scheduled copy is encrypted + chunk-written; wait until the timed
+        // file has landed and no .tmp remains (bounded), instead of a fixed sleep
+        let files = [];
+        for (let i = 0; i < 200; i++) {
+          files = fs.readdirSync(ctx.be.defaultBackupDir).sort();
+          if (files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f)) && !files.some(f => f.endsWith('.tmp'))) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
         const timed = files.filter(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f));
         ctx.check('a second, time-named copy exists', timed.length === 1, files.join(','));
         ctx.check('the daily copy is still there', files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}\.json$/.test(f)), files.join(','));
@@ -3685,7 +3728,8 @@ function logoCases() {
         const files = fs.readdirSync(r.dir).filter(f => /^rikaz_auto_backup_/.test(f)).sort();
         const file = path.join(r.dir, files[files.length - 1]);
         const raw = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
-        const parsed = JSON.parse(raw);
+        ctx.check('the auto-backup on disk is an encrypted envelope', JSON.parse(raw).encrypted === true, raw.slice(0, 80));
+        const parsed = await decryptWrittenBackup(ctx, file);
         ctx.check('the backup carries the logo', parsed.settings && parsed.settings.logo === bigLogo, String((parsed.settings || {}).logo || '').slice(0, 40));
         ctx.check('the backup file holds the full image', Buffer.byteLength(raw, 'utf8') > bigLogo.length, String(Buffer.byteLength(raw, 'utf8')));
         // simulate a new machine: no logo locally, then restore the backup
@@ -3812,16 +3856,19 @@ function robustReadCases() {
 function localStateCases() {
   return [
     {
-      id: 'K1', group: 'K', title: 'import with garbage or oversized localState: nothing from it is written',
+      id: 'K1', group: 'K', title: 'import with garbage localState: malformed known keys and non-strings are dropped, plain unknown keys restore (owner: everything)',
       run: async ctx => {
         const bad = JSON.parse(JSON.stringify(currentExport()));
-        bad.localState = { rosettaHCLog_v3: 'not json at all', rosettaDraft: 'x'.repeat(300000), evilKey: 'boom' };
+        bad.localState = { rosettaHCLog_v3: 'not json at all', rosettaDraft: 'x'.repeat(300000), evilKey: 'boom', evilNum: 42 };
         await ctx.app.importText(JSON.stringify(seal(bad)), { confirm: [true] });
-        const ls = await ctx.app.run(`return { hc: localStorage.getItem('rosettaHCLog_v3'), draft: localStorage.getItem('rosettaDraft'), evil: localStorage.getItem('evilKey') };`);
+        const ls = await ctx.app.run(`return { hc: localStorage.getItem('rosettaHCLog_v3'), draft: localStorage.getItem('rosettaDraft'), evil: localStorage.getItem('evilKey'), evilNum: localStorage.getItem('evilNum') };`);
         const hcOk = (() => { try { return JSON.parse(ls.hc) !== 'not json at all'; } catch (e) { return false; } })();
         ctx.check('invalid log JSON is not written (the app keeps its own valid log)', hcOk && ls.hc !== 'not json at all', String(ls.hc).slice(0, 60));
         ctx.check('oversized draft is not written', ls.draft === null, String(ls.draft).slice(0, 20));
-        ctx.check('an unknown key is not written', ls.evil === null, String(ls.evil));
+        // owner 2026-12-24: every local key travels/restores (no whitelist), so a
+        // plain-text unknown key IS restored exactly; a non-string value is not.
+        ctx.check('an unknown plain-text key is restored exactly (owner: everything travels)', ls.evil === 'boom', String(ls.evil));
+        ctx.check('a non-string local value is not written', ls.evilNum === null, String(ls.evilNum));
         const st = await ctx.app.pageState();
         ctx.check('the import itself still succeeded', st.counts.invoices === 40, String(st.counts.invoices));
         return ls;
@@ -3979,7 +4026,7 @@ function atomicWriteCases() {
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(true, true);
         ctx.app.win.__toasts.length = 0;
-        await ctx.app.run('await confirmClear(); return null;');
+        await ctx.app.run(WIPE_JS + ' return null;');
         ctx.be.hooks.atomicFailAfterOps = null;
         const after = storeRows(ctx.be, DATA_STORES);
         ctx.check('every data store is byte-identical', stable(before) === stable(after), diffSummary(
@@ -3999,7 +4046,7 @@ function atomicWriteCases() {
         ctx.app.win.__confirmQueue.length = 0;
         ctx.app.win.__confirmQueue.push(true, true);
         ctx.app.win.__toasts.length = 0;
-        await ctx.app.run('await confirmClear(); return null;');
+        await ctx.app.run(WIPE_JS + ' return null;');
         const st = await ctx.app.pageState();
         for (const store of DATA_STORES) ctx.check(`store ${store} is empty`, st.counts[store] === 0, String(st.counts[store]));
         ctx.check('invoice counter reset to 1001', st.settings.nextInvNum === 1001, String(st.settings.nextInvNum));
@@ -4133,7 +4180,9 @@ function backupCases() {
         const files = fs.readdirSync(dir);
         ctx.check('exactly one auto-backup file, no .tmp left behind', files.length === 1 && /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}(_\d{6})?\.json$/.test(files[0]), files.join(','));
         const raw = fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n');
-        const parsed = JSON.parse(raw);
+        const env = JSON.parse(raw);
+        ctx.check('the auto-backup on disk is an encrypted envelope, not plain data', env.encrypted === true && !Array.isArray(env.invoices), Object.keys(env).join(','));
+        const parsed = await decryptWrittenBackup(ctx, path.join(dir, files[0]));
         ctx.check('file parses and carries every store', BACKUP_STORES.every(s => Array.isArray(parsed[s])), Object.keys(parsed).join(','));
         const invCount = ctx.be.count('invoices');
         ctx.check('file invoice count equals the database', (parsed.invoices || []).length === invCount, `${(parsed.invoices || []).length} vs ${invCount}`);
@@ -4151,7 +4200,7 @@ function backupCases() {
         const autoFiles = fs.readdirSync(r.dir).filter(f => /^rikaz_auto_backup_/.test(f)).sort();
         const file = path.join(r.dir, autoFiles[autoFiles.length - 1]);
         const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
-        const backup = JSON.parse(text);
+        const backup = await decryptWrittenBackup(ctx, file);
         // damage the live data with the app's own write functions
         const firstInv = backup.invoices[0].id;
         await ctx.app.run(`

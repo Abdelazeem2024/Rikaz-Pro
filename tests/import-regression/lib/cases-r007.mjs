@@ -55,10 +55,19 @@ export function itemsStatementCases() {
             document.getElementById('rSplitDiscount').value='';
             await genSplitRep();
             const pageText=String((document.getElementById('rSplitOut')||{}).textContent||'').replace(/\\s+/g,' ').trim();
-            // current sheet: adjustments live in the ledger bridge (closing), items net is its own line
-            const closing=numTxt((pageText.match(/= ختامي ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
+            // owner short-labels: split sheet prints items net only (no ledger
+            // cards/bridge); closing + adjustment sign are read on the summary
+            // statement for the same client/period, same ledger.
             const itemsNet=numTxt((pageText.match(/صافي مبيعات الفترة بعد خصم افتراضي [٠-٩0-9]+% على المغذي فقط = ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
-            return { total: closing, itemsNet, blockText: pageText, pageText };
+            go('statement');
+            document.getElementById('stmType').value='summary';
+            document.getElementById('stmClId').value=String(cl.id);
+            document.getElementById('stmFrom').value='2026-12-01';
+            document.getElementById('stmTo').value='2026-12-31';
+            await showStatement();
+            const stmText=String((document.getElementById('stmContent')||{}).textContent||'').replace(/\\s+/g,' ').trim();
+            const closing=numTxt((stmText.match(/الرصيد الختامي\s*([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
+            return { total: closing, itemsNet, blockText: pageText, pageText, stmText };
           };
           await saleAndReturn(clA);
           await saleAndReturn(clB);
@@ -83,10 +92,10 @@ export function itemsStatementCases() {
         ctx.check('the two kinds are 100.00 apart on the same period, twice the 50 adjustment',
           r.inc.total !== null && r.dec.total !== null && (r.inc.total - r.dec.total) === 100,
           JSON.stringify({ inc: r.inc.total, dec: r.dec.total }));
-        ctx.check('the bridge names the increase of 50 as a negative net adjustment (subtracting it adds)',
-          /تسويات صافية [^٠-٩]*٥٠٫٠٠ \(زيادة ٥٠٫٠٠ \/ خصم ٠٫٠٠\)/.test(r.inc.pageText) && r.inc.total===1050, r.inc.pageText.slice(0, 400));
-        ctx.check('the bridge names the deduction of 50 as a positive net adjustment',
-          /تسويات صافية ٥٠٫٠٠ \(زيادة ٠٫٠٠ \/ خصم ٥٠٫٠٠\)/.test(r.dec.pageText), r.dec.pageText.slice(0, 400));
+        ctx.check('the summary statement names the increase of 50 as a debit-side زيادات تسوية line',
+          /زيادات تسوية.*٥٠٫٠٠/.test(r.inc.stmText) && r.inc.total===1050, r.inc.stmText.slice(0, 400));
+        ctx.check('and the deduction of 50 as a credit-side خصومات تسوية line',
+          /خصومات تسوية.*٥٠٫٠٠/.test(r.dec.stmText) && r.dec.total===950, r.dec.stmText.slice(0, 400));
         ctx.check('the items figure is named a hypothetical period net after discount only, not a balance',
           /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /\(غير مُرحَّل\)/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
         ctx.check('and it is not called «الإجمالي النهائي» any more',

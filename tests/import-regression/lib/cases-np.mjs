@@ -429,13 +429,17 @@ export function notificationPasswordUpdateCases() {
           const buttons=[...el.querySelectorAll('button')].map(b=>b.textContent.trim());
           el.querySelector('.ns-btn').click();
           const panel=document.getElementById('notifyPanel');
+          const opened=panel.classList.contains('open');
+          document.body.click();   // a genuine outside click still closes it
           return {buttons, goButtons:el.querySelectorAll('.ns-go').length,
-                  panelOpen:panel.classList.contains('open'), panelText:panel.textContent,
+                  panelOpen:opened, panelText:panel.textContent,
+                  panelAfterOutside:panel.classList.contains('open'),
                   read:NOTIFY_LIST[0].read};`);
         ctx.check('no action button is rendered when there is no destination', r.goButtons === 0, JSON.stringify(r.buttons));
         ctx.check('the only controls are the detail route and the close', r.buttons.length === 2 && r.buttons.includes('✕'), JSON.stringify(r.buttons));
         ctx.check('the details control still opens the panel with the text', r.panelOpen === true && r.panelText.includes('تفصيل بلا وجهة'), String(r.panelText).slice(0, 80));
         ctx.check('opening the details marks it read', r.read === true, String(r.read));
+        ctx.check('a genuine outside click still closes the panel', r.panelAfterOutside === false, String(r.panelAfterOutside));
         return r;
       },
     },
@@ -866,12 +870,12 @@ export function notificationPasswordUpdateCases() {
           document.getElementById('loginPass').value='1234'; doLogin();
           const oldWorks=document.getElementById('loginScreen').style.display==='none';
           if(oldWorks) doLogout();
-          document.getElementById('loginPass').value='shop-2026'; doLogin();
+          document.getElementById('loginPass').value='20261234'; doLogin();
           const newWorks=document.getElementById('loginScreen').style.display==='none';
           return {before,afterShort,afterLong,toasts:window.__toasts.slice(),oldWorks,newWorks,min:PW_MIN_LEN,
                   field:document.getElementById('setPass').value};`);
         ctx.check('the minimum length is stated and is four (owner note 9)', r.min === 4, String(r.min));
-        ctx.check('a three-character password is refused with a reason', r.afterShort === r.before && r.toasts.some(t => t.includes('قصيرة')), JSON.stringify(r.toasts));
+        ctx.check('a three-character password is refused with a reason', r.afterShort === r.before && r.toasts.some(t => t.includes('4 أرقام على الأقل')), JSON.stringify(r.toasts));
         ctx.check('a longer password is accepted', r.afterLong !== r.before && String(r.afterLong).length > 20, String(r.afterLong).slice(0, 24));
         ctx.check('the old password stops working', r.oldWorks === false, String(r.oldWorks));
         ctx.check('the new password works', r.newWorks === true, String(r.newWorks));
