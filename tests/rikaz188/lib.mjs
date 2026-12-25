@@ -10,7 +10,7 @@ export const C=new Function('n2','isoDate','retNet','adjNet',
   +';return {acctId,acctSameId,acctKey,acctNormRec,acctBookNorm,acctDocSort,acctLastSale,'
   +'acctConsumptionProblems,acctCommission,acctCollectionAllocationProblems,acctPeriodLedger,'
   +'acctExpensesReport,acctSupplierLedger,acctInventory,acctCashLedger,acctClientLedger,'
-  +'acctDelegateLedger,acctProductLedger,acctAging,acctFifoOpen,acctReversalDoc,acctSplitExact,'
+  +'acctDelegateLedger,acctPerfLedger,acctProductLedger,acctAging,acctFifoOpen,acctReversalDoc,acctSplitExact,'
   +'acctCsvSafe,acctCollectionReceiptBalances,acctBookProblems,acctValidateDoc,acctFreezeLegacyCommRates,'
   +'acctNumStrict,acctCleanName,acctEditStale,acctDashSeries,ACCT_MAX_AMOUNT,acctEditGuardProblems};')
   (n2,isoDate,retNet,adjNet);

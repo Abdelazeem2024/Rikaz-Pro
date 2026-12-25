@@ -45,7 +45,7 @@ test('R00 story snapshot equals hand-checked numbers', () => {
   assert.equal(S.delegates[7].commUnallocated, 400); // opening cover, named
   assert.equal(S.delegates[8].comm, 60);
   assert.equal(S.suppliers[9].balance, 600);
-  assert.deepEqual(S.stock, { 100: 52, 200: 22 });
+  assert.deepEqual(S.stock, { 100: 30, 200: 19 }); // owner: load deducts, custody sale/return no 2nd warehouse move
   assert.equal(S.cash.closing, -540);
   assert.equal(S.cash.byMethod.bank.closing, -250.50);
   assert.equal(S.expenses.total, 1250.50);
@@ -229,7 +229,7 @@ test('R11 scaling: doubling every amount and quantity doubles balances/commissio
   assert.equal(s.clients[1].closing, 1500);
   assert.equal(s.delegates[7].comm, 140);
   assert.equal(s.suppliers[9].balance, 1200);
-  assert.deepEqual(s.stock, { 100: 104, 200: 44 });
+  assert.deepEqual(s.stock, { 100: 60, 200: 38 });
   assert.equal(s.expenses.total, 2501);
   assert.deepEqual(s.custody[7], { 100: 32, 200: 6 });
 });
@@ -239,9 +239,11 @@ test('R12 custody guidance-only (1.1.91: sound unload restocks) + expenses stand
   b.custodyMoves.push(
     { id: 9, kind: 'load', delegateId: 7, prodId: 100, prodName: 'سماد', qty: 99, date: '2026-01-20', createdAt: 90 },
     { id: 10, kind: 'damage', delegateId: 7, prodId: 100, prodName: 'سماد', qty: 3, date: '2026-01-21', note: 'x', createdAt: 91 });
-  const { custody: _a, ...restA } = S;
-  const { custody: _b, ...restB } = snapshot(b);
+  const { custody: _a, stock: _sa, stockProblems: _pa, ...restA } = S;
+  const snapB = snapshot(b);
+  const { custody: _b, stock: _sb, stockProblems: _pb, ...restB } = snapB;
   sameSnap(restA, restB, 'custody moves vs every non-custody figure');
+  assert.equal(snapB.stock[100], S.stock[100] - 99, 'note 37: load deducts warehouse, damage does not add');
   assert.equal(snapshot(b).custody[7][100], 112); // 16+99−3, guidance only
 
   const noExp = story(); noExp.expenses = [];
@@ -259,23 +261,35 @@ test('R12 custody guidance-only (1.1.91: sound unload restocks) + expenses stand
   t2.custodyMoves.push(
     { id: 9, kind: 'unload', delegateId: 7, prodId: 100, prodName: 'سماد', qty: 4, date: '2026-01-20', createdAt: 80 },
     { id: 10, kind: 'load', delegateId: 8, prodId: 100, prodName: 'سماد', qty: 4, date: '2026-01-20', createdAt: 81 });
-  // 1.1.91 owner policy: unload is a sound return to warehouse and restocks
-  // (+4 stock), so transfer ≡ unload+load for custody/financials but NOT
-  // warehouse stock — the +4 is the named, intended difference.
+  // note 37: unload adds +4 warehouse, load deducts -4, so transfer is
+  // exactly unload+load for custody, financials AND warehouse stock.
   const st1=snapshot(t1), st2=snapshot(t2);
   assert.deepEqual(st2.custody, st1.custody, 'custody identical');
-  assert.equal(st2.stock[100], st1.stock[100]+4, 'sound unload restocks warehouse');
+  assert.equal(st2.stock[100], st1.stock[100], 'unload +4 and load -4 net to transfer');
   const {stock:_s1,custody:_c1,...fin1}=st1; const {stock:_s2,custody:_c2,...fin2}=st2;
   sameSnap(fin1, fin2, 'financials identical');
 });
 
 // ── export → import identity ────────────────────────────────────────────────
+// Owner 1.3.4: plain JSON is literally everything, secrets included
+// (completeSecrets:true) and a complete plain file's secrets ARE applied on
+// restore; only a legacy file without completeSecrets keeps device secrets.
+const hashRec = (saltByte, hashByte) => 'pbkdf2-sha256$210000$'
+  + Buffer.alloc(16, saltByte).toString('base64') + '$'
+  + Buffer.alloc(32, hashByte).toString('base64');
+const FILE_ADMIN_HASH = hashRec(3, 4);
+const FILE_PROFIT_HASH = hashRec(5, 6);
+const DEVICE_ADMIN_HASH = hashRec(7, 8);
 function backupFile(book, settings = {}) {
   const data = { app: 'Rikaz Pro', version: 13, appVersion: '1.1.87',
-    exportDate: '2026-02-01T00:00:00Z', completeSecrets: false,
-    settings: { companyName: 'شركة الشركة', invPrefix: 'INV', nextInvNum: 3, ...settings },
+    exportDate: '2026-02-01T00:00:00Z', completeSecrets: true,
+    settings: { companyName: 'شركة الشركة', invPrefix: 'INV', nextInvNum: 3,
+      adminPassHash: FILE_ADMIN_HASH, profitPassHash: FILE_PROFIT_HASH,
+      backupKey: 'a'.repeat(64), ...settings },
     extraStores: { license: [{ id: 'main', code: 'LIC-CODE', installId: 'A'.repeat(32) }],
-      drafts: [], priceHistory: [] },
+      drafts: [], priceHistory: [],
+      counters: [{ id: 'nextInvNum', value: 3 }, { id: 'nextColNum', value: 2 }],
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }] },
     localState: { rikazLic_v1: JSON.stringify({ code: 'LIC-CODE' }),
       rikazNotify_v1: '[]', rosettaHCLog_v3: '[]', rosettaDraft: '{}' } };
   for (const st of B1.B1_STORES) data[st] = clone(book[st] || []);
@@ -285,7 +299,10 @@ function backupFile(book, settings = {}) {
   return data;
 }
 // Mirror importText's pure steps: legacy-normalize → acctNormRec → validate →
-// sanitize settings (secrets only from a decrypted file) → counters.
+// sanitize settings → counters. importText: _applySecrets =
+// encrypted || data.completeSecrets===true (owner 1.3.4), and device settings
+// follow the same flag; a legacy file without completeSecrets keeps the
+// device's secrets instead of planting the file's.
 function restore(file, { encrypted = false } = {}) {
   const data = clone(file);
   B1.b1NormalizeLegacy(data);
@@ -295,21 +312,43 @@ function restore(file, { encrypted = false } = {}) {
   assert.deepEqual(v.errors, [], 'file must validate');
   const book = {};
   for (const st of B1.B1_STORES) book[st] = data[st];
+  const applySecrets = encrypted || data.completeSecrets === true;
   const settings = B1.b1SanitizeSettings(data.settings,
-    { adminPassHash: 'device-hash', backupKey: 'f'.repeat(64) }, true,
-    { applySecrets: encrypted }).settings;
-  return { book, settings, counters: B1.b1Counters(data) };
+    { adminPassHash: DEVICE_ADMIN_HASH, backupKey: 'f'.repeat(64) }, true,
+    { applySecrets, applyDeviceSettings: applySecrets }).settings;
+  return { book, settings, extraStores: data.extraStores, counters: B1.b1Counters(data) };
 }
 
-test('R13 export→import plain: snapshot identity, device secrets kept, counters from data', () => {
+test('R13 export→import plain complete: identity, file secrets applied (1.3.4), legacy keeps device secrets', () => {
   const file = backupFile(base);
-  assert.deepEqual(B1.b1SecretsInExport(file), [], 'plain export carries no secrets');
+  assert.equal(file.completeSecrets, true);
+  assert.deepEqual(B1.b1SecretsInExport(file),
+    ['settings.backupKey', 'settings.adminPassHash', 'settings.profitPassHash'],
+    'plain complete export literally carries its secrets (owner 1.3.4)');
+  assert.deepEqual(file.extraStores.counters,
+    [{ id: 'nextInvNum', value: 3 }, { id: 'nextColNum', value: 2 }]);
+  assert.deepEqual(file.extraStores.revocations,
+    [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }]);
+  assert.equal(file.counts['extra:counters'], 2);
+  assert.equal(file.counts['extra:revocations'], 1);
   const r = restore(file);
-  sameSnap(S, snapshot(r.book), 'plain round-trip');
-  assert.equal(r.settings.adminPassHash, 'device-hash');
-  assert.equal(r.settings.backupKey, 'f'.repeat(64));
+  sameSnap(S, snapshot(r.book), 'plain complete round-trip');
+  assert.deepEqual(r.extraStores, file.extraStores,
+    'every extra store travels, incl. counters + revocations');
+  assert.equal(r.settings.adminPassHash, FILE_ADMIN_HASH,
+    'complete plain file secrets are applied, not the device\'s');
+  assert.equal(r.settings.profitPassHash, FILE_PROFIT_HASH);
+  assert.equal(r.settings.backupKey, 'a'.repeat(64));
   assert.equal(r.counters.nextInvNum, 3);
   assert.equal(r.counters.nextColNum, 2);
+  // Legacy guard (not weakened): same file without completeSecrets must
+  // never plant its secrets — the device keeps its own.
+  const legacy = clone(file);
+  delete legacy.completeSecrets;
+  const lr = restore(legacy);
+  sameSnap(S, snapshot(lr.book), 'legacy round-trip');
+  assert.equal(lr.settings.adminPassHash, DEVICE_ADMIN_HASH);
+  assert.equal(lr.settings.backupKey, 'f'.repeat(64));
 });
 
 test('R14 export→import encrypted: identity, secrets applied, wrong password/tamper refused', async () => {
@@ -324,7 +363,7 @@ test('R14 export→import encrypted: identity, secrets applied, wrong password/t
   const dec = await B1.b1DecryptBackup(env, 'pw-123456');
   const r = restore(dec, { encrypted: true });
   sameSnap(S, snapshot(r.book), 'encrypted round-trip');
-  assert.equal(r.settings.backupKey, 'e'.repeat(64), 'secrets applied only from decrypted file');
+  assert.equal(r.settings.backupKey, 'e'.repeat(64), 'secrets applied from decrypted complete file');
   await assert.rejects(() => B1.b1DecryptBackup(env, 'wrong-password'));
   const tampered = clone(env);
   tampered.ciphertext = (tampered.ciphertext[0] === 'A' ? 'B' : 'A') + tampered.ciphertext.slice(1);
@@ -346,19 +385,15 @@ test('R16 statement parity: screen breakdown = why-card (print) = WhatsApp figur
   assert.deepEqual(bd.lines.map(l => [l.key, l.value]),
     [['opening', 400], ['sales', 1800], ['paidOnInvoices', 500], ['collections', 700],
      ['retDeducted', 200], ['adjIncrease', 0], ['adjDeduct', 50], ['openingsIn', 0]]);
-  const why = B183.stmWhyHtml(bd, 'يناير 2026', fmt, esc);
-  for (const frag of ['400.00', '1800.00', '500.00', '700.00', '200.00', '50.00',
-                      'الرصيد الختامي 750.00', 'مرتجعات إجمالية'])
-    assert.ok(why.includes(frag), 'why-card carries ' + frag);
+  assert.ok(!html.includes('stm-why') && !html.includes('stmWhyHtml'));
   const wa = WA.waReportText({ title: 'كشف حساب', name: 'أحمد سامي',
     periodLabel: 'الفترة: يناير', lines: B183.stmWaLines(bd) }, fmt);
   for (const frag of ['م / أحمد سامي', '400.00', '1800.00', 'الرصيد الختامي: 750.00 جنيه (مدين)'])
     assert.ok(wa.includes(frag), 'WhatsApp carries ' + frag);
-  assert.ok(!/ربح|تكلفة/.test(wa + why), 'no profit/cost on any surface');
-  // printStm expands the same why-card in the print clone (wiring)
+  assert.ok(!/ربح|تكلفة/.test(wa), 'no profit/cost on any surface');
   const printStm = html.slice(html.indexOf('function printStm()'),
     html.indexOf('async function showLastInv()'));
-  assert.match(printStm, /stm-why-body.*hidden=false/s);
+  assert.ok(!printStm.includes('stm-why'));
 });
 
 test('R17 custody parity: compute rows = WhatsApp text, old+new−net-sale reconciles daily', () => {
@@ -401,11 +436,11 @@ test('R18 Excel parity: expenses/invoice/client figures are typed numeric cells'
 });
 
 test('R19 print parity: invoice paper arithmetic + commission screen/print read one ledger', () => {
-  const printHtml = new Function('C', 'esc', 'fmt', 'dTxt', 'coName', 'acctSameId', 'n2',
+  const printHtml = new Function('C', 'esc', 'fmt', 'dTxt', 'coName', 'coHeadSubHtml', 'acctSameId', 'n2',
     fnSrc('invoicePrintHtml') + ';return invoicePrintHtml;')(
     { clients: base.clients, delegates: base.delegates, products: base.products,
       settings: { invPrefix: 'INV', address: '', phone: '' } },
-    esc, v => fmt(v), v => v, () => 'شركة الشركة', C.acctSameId, n2);
+    esc, v => fmt(v), v => v, () => 'شركة الشركة', () => '', C.acctSameId, n2);
   const h = printHtml(base.invoices[0]);
   for (const frag of ['1800.00', '500.00', '1300.00', 'المتبقي على الفاتورة'])
     assert.ok(h.includes(frag), 'invoice paper carries ' + frag);
@@ -414,13 +449,13 @@ test('R19 print parity: invoice paper arithmetic + commission screen/print read 
   // discount is 750. Both figures are labelled differently on their surfaces.
   assert.equal(C.acctAging(base, '2026-01-31', 30)
     .rows.find(r => r.clientId === 1).openRows[0].open, 750);
-  const calc = html.slice(html.indexOf('async function calcComm()'),
-    html.indexOf('async function genDaily()'));
+  const calc = html.slice(html.indexOf('async function genDlRep()'),
+    html.indexOf('function printDlRep()'));
   assert.match(calc, /acctDelegateLedger\(book,from,to\)/);
   assert.match(calc, /fmt\(r\.comm\)/);
-  const printComm = html.slice(html.indexOf('function printComm()'),
-    html.indexOf('function printAcctSummary()'));
-  assert.match(printComm, /commResult.*innerHTML/s, 'print = screen table verbatim');
+  const printDl = html.slice(html.indexOf('function printDlRep()'),
+    html.indexOf('// ── تقرير خطوط السير'));
+  assert.match(printDl, /rDlOut.*innerHTML/s, 'print = screen table verbatim');
 });
 
 test('R20 partition: delegate-filtered client/product totals sum to unfiltered (explicit docs)', () => {
@@ -493,7 +528,7 @@ test('R21 equivalent paths: opening≡increase, overpay, aging return≡discount
 
   const dmg = story(); dmg.returns[0].items[0].condition = 'damaged';
   const sd = snapshot(dmg);
-  assert.equal(sd.stock[100], 51, 'damaged return never restocks warehouse');
+  assert.equal(sd.stock[100], 30, 'damaged return never restocks warehouse');
   assert.equal(sd.clients[1].closing, 750);
   assert.equal(sd.delegates[7].comm, 70);
   assert.equal(sd.custody[7][100], 16, 'damaged goods are physically back in the car');
@@ -552,8 +587,16 @@ test('DEFECT-M2 cross-delegate return: linked ≡ unlinked commission clawback',
         ...(linked ? { invoiceId: 1, itemIndex: 0 } : {}) }] }];
     return snapshot(b);
   };
-  assert.deepEqual(diffSnap(mk(true), mk(false)), [],
-    'linked vs unlinked cross-delegate return (actual: comm 120 vs 150, base 1200 vs 1500)');
+  // note57 owner rule: linked return attributed to invoice seller (7),
+  // unlinked to return delegate (8) — attribution differs by design, but
+  // commission clawback and client closing are identical either way.
+  const linked = mk(true), unlinked = mk(false);
+  assert.equal(linked.delegates[7].comm, 120);
+  assert.equal(unlinked.delegates[7].comm, 120);
+  assert.equal(linked.delegates[7].commBase, unlinked.delegates[7].commBase);
+  assert.equal(linked.clients[1].closing, unlinked.clients[1].closing);
+  assert.equal(linked.delegates[7].returnsGross, 300);
+  assert.equal(unlinked.delegates[8].returnsGross, 300);
 });
 
 test('DEFECT-M3 delegate-fallback documents: custody + product-filter must follow client-delegate attribution', () => {
@@ -618,10 +661,10 @@ test('DEFECT-M5 missing commission-rate snapshot: rate change must not silently 
   b.delegates[0].commRate = 20;
   assert.equal(C.acctDelegateLedger(b, JAN.from, JAN.to)
     .rows.find(r => r.delegateId === 7).comm, 70, 'frozen legacy snapshot');
-  // neither snapshot: fallback counted and named on calcComm surface
+  // neither snapshot: fallback counted and named on delegate report surface
   assert.equal(mk(10, null).commFallback, 2); // 1.1.90: per collection part (paid-on-invoice + voucher)
-  const calc = html.slice(html.indexOf('async function calcComm()'),
-    html.indexOf('async function genDaily()'));
+  const calc = html.slice(html.indexOf('async function genDlRep()'),
+    html.indexOf('function printDlRep()'));
   assert.ok(calc.includes('commFallback'), 'legacy rate fallback named on surface');
   assert.ok(html.includes('acctFreezeLegacyCommRates(_book,editId'),
     'saveDl stamps legacy snapshots before a rate change');

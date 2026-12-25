@@ -210,7 +210,7 @@ add('P-d', 'password', 'an install holding a clear password is migrated at boot 
           actual:'adminPass='+String(clear)+' hash='+String(hash&&hash.slice(0,12))+' loggedIn='+loggedIn};
 `);
 
-add('P-a', 'password', 'the exported backup carries no password, hash or salt', `
+add('P-a', 'password', 'owner 2026-12-24: the plain exported backup carries the password HASH (complete) but never a clear password or salt', `
   const t=[]; const orig=window.showToast; window.showToast=m=>{t.push(String(m));};
   await exportData(); await new Promise(x=>setTimeout(x,300));
   window.showToast=orig;
@@ -219,6 +219,7 @@ add('P-a', 'password', 'the exported backup carries no password, hash or salt', 
 
 add('P-c', 'password', "an old backup's clear password is ignored on import", `
   const {data}=await buildBackupData();
+  delete data.completeSecrets;   // a LEGACY plain file (pre-1.3.4): its secrets are still ignored
   data.settings=Object.assign({},data.settings,{adminPass:'evil'});
   delete data.settings.adminPassHash;
   data.integrity=backupIntegrity(data);
@@ -268,9 +269,9 @@ for (const d of DETECTORS) {
       else {
         const text = fs.readFileSync(path.join(ddir, json), 'utf8').replace(/\r\n/g,'\n');
         const found = ['adminPass', 'adminPassHash', 'passSalt'].filter(k => text.includes('"' + k + '"'));
-        extra.ok = found.length === 0;
-        extra.expected = 'none of adminPass / adminPassHash / passSalt in the file';
-        extra.actual = found.length ? 'found: ' + found.join(', ') : 'none present';
+        extra.ok = found.includes('adminPassHash') && !found.includes('adminPass') && !found.includes('passSalt');
+        extra.expected = 'adminPassHash present (complete plain, owner 2026-12-24); no clear adminPass / passSalt';
+        extra.actual = 'found: ' + (found.join(', ') || 'none');
       }
     }
     rec.expected = String(extra.expected === undefined ? '' : extra.expected);

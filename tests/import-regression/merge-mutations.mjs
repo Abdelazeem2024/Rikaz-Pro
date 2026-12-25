@@ -35,6 +35,42 @@ for (const name of ['RETIRED_123', 'RETIRED_MUTATIONS']) {
   for (const m of src.slice(st, en).matchAll(/id: ['\"]([A-Z]+[0-9]+)['\"]/g)) retiredIds.add(m[1]);
 }
 const definedOrder = order.filter(id => !retiredIds.has(id));
+// note57: a duplicated defined id would silently shrink the sweep — refuse.
+{
+  const seen = new Set(), dupDefined = [];
+  for (const id of order) { if (seen.has(id)) dupDefined.push(id); seen.add(id); }
+  if (dupDefined.length) {
+    console.error('duplicate mutation ids defined in mutate.mjs: ' + [...new Set(dupDefined)].join(', '));
+    process.exit(1);
+  }
+}
+// note57: excluded_parked is computed from SOURCE, never trusted from shard
+// meta: parked case ids from lib/cases*.mjs (_PROFIT_PARKED/_AUDIT_PARKED
+// lists + parkedSkip entries), mutation targets from the MUTATIONS literal.
+const sourceExcludedParked = (() => {
+  const parked = new Set();
+  const libDir = path.join(HERE, 'lib');
+  for (const f of fs.readdirSync(libDir).filter(n => /^cases.*\.mjs$/.test(n))) {
+    const text = fs.readFileSync(path.join(libDir, f), 'utf8').replace(/\r\n/g, '\n');
+    for (const m of text.matchAll(/_(?:PROFIT|AUDIT)_PARKED\s*=\s*(?:new Set\()?\[([^\]]*)\]/g))
+      for (const id of m[1].matchAll(/['"]([A-Z]+[0-9]+[A-Z]?)['"]/g)) parked.add(id[1]);
+    for (const m of text.matchAll(/parkedSkip:\s*true/g)) {
+      const before = text.slice(Math.max(0, m.index - 400), m.index);
+      if (before.slice(-80).includes('{ ...c,')) continue; // dynamic map, lists above cover it
+      const ids = [...before.matchAll(/id:\s*'([A-Z]+[0-9]+[A-Z]?)'/g)];
+      if (ids.length) parked.add(ids[ids.length - 1][1]);
+    }
+  }
+  const arr = src.slice(arrStart, arrEnd);
+  const starts = [...arr.matchAll(/id: '([A-Z]+[0-9]+)'/g)];
+  const targetOf = new Map();
+  starts.forEach((m, ix) => {
+    const seg = arr.slice(m.index, ix + 1 < starts.length ? starts[ix + 1].index : arr.length);
+    const t = seg.slice(0, 700).match(/target:\s*'([A-Za-z0-9]+)'/);
+    if (t) targetOf.set(m[1], t[1]);
+  });
+  return definedOrder.filter(id => parked.has(targetOf.get(id)));
+})();
 
 const rows = [];
 const metas = [];
@@ -73,16 +109,73 @@ if (NP) {
   }
   metas.push({ version: npVersion, np_complete: npComplete });
 }
+const shardMetas = [];
 for (const p of parts) {
   const f = path.join(OUT, 'mutations.' + p + '.json');
   const mf = path.join(OUT, 'mutations.' + p + '.meta.json');
   if (!fs.existsSync(f)) { console.error('missing part: ' + f); process.exit(1); }
-  for (const r of JSON.parse(fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n'))) rows.push({ ...r, suite: 'money' });
-  if (fs.existsSync(mf)) metas.push(JSON.parse(fs.readFileSync(mf, 'utf8').replace(/\r\n/g,'\n')));
+  // note57: every part must carry its meta — a missing meta used to merge
+  // as if that shard had simply declared nothing.
+  if (!fs.existsSync(mf)) { console.error('missing part meta: ' + mf); process.exit(1); }
+  const partRows = JSON.parse(fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n'));
+  for (const r of partRows) rows.push({ ...r, suite: 'money' });
+  const meta = JSON.parse(fs.readFileSync(mf, 'utf8').replace(/\r\n/g,'\n'));
+  metas.push(meta);
+  shardMetas.push({ part: p, meta, rowCount: partRows.length,
+    killed: partRows.filter(r => r.ok).length });
 }
-// Parked-target mutations are excluded from the live sweep by name in
-// mutate.mjs meta; the merge must not demand rows that were never meant to run.
-const excludedParked = new Set(metas.flatMap(m => m.excluded_parked || []));
+// note57: shard meta validation — all 8 shards present, one version/tree,
+// defined/excluded counts matching source, each shard complete and its
+// meta counts matching the rows it actually carries.
+{
+  const problems = [];
+  const shardParts = parts.filter(p => /^shard-\d+$/.test(p));
+  if (shardParts.length) {
+    const want = Array.from({ length: 8 }, (_, i) => 'shard-' + i);
+    if (parts.length !== 8 || want.some(w => !parts.includes(w)))
+      problems.push('shard merge needs exactly shard-0..shard-7, got: ' + parts.join(','));
+  }
+  const treeVersion = (fs.readFileSync(path.join(HERE, '..', '..', 'index.html'), 'utf8')
+    .replace(/\r\n/g,'\n').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1];
+  const sameSet = (a, b) => Array.isArray(a) && a.length === b.length
+    && [...a].sort().join(',') === [...b].sort().join(',');
+  for (const { part, meta, rowCount, killed } of shardMetas) {
+    const at = part + ': ';
+    if (meta.tag !== part) problems.push(at + 'meta tag is ' + JSON.stringify(meta.tag));
+    const sm = part.match(/^shard-(\d+)$/);
+    if (sm && (!meta.shard || meta.shard.i !== Number(sm[1]) || meta.shard.n !== parts.length))
+      problems.push(at + 'meta shard is ' + JSON.stringify(meta.shard) + ', want {i:' + sm[1] + ',n:' + parts.length + '}');
+    if (meta.version !== treeVersion)
+      problems.push(at + 'meta version ' + meta.version + ' != tree ' + treeVersion);
+    if (!String(meta.tree || '').includes('@' + treeVersion + '#'))
+      problems.push(at + 'meta tree ' + JSON.stringify(meta.tree) + ' is not this tree/version');
+    if (meta.mutations_defined !== definedOrder.length)
+      problems.push(at + 'mutations_defined ' + meta.mutations_defined + ' != source ' + definedOrder.length);
+    if (!sameSet(meta.excluded_parked, sourceExcludedParked))
+      problems.push(at + 'excluded_parked ' + JSON.stringify(meta.excluded_parked)
+        + ' != source ' + JSON.stringify(sourceExcludedParked));
+    if (meta.rows_written !== rowCount)
+      problems.push(at + 'rows_written ' + meta.rows_written + ' != rows carried ' + rowCount);
+    if (meta.mutations_in_run !== rowCount)
+      problems.push(at + 'mutations_in_run ' + meta.mutations_in_run + ' != rows carried ' + rowCount);
+    if (meta.killed !== killed)
+      problems.push(at + 'killed ' + meta.killed + ' != ok rows ' + killed);
+    if (meta.complete !== true || !meta.finished_at)
+      problems.push(at + 'shard record is not complete (complete=' + meta.complete + ')');
+  }
+  const versions = [...new Set(shardMetas.map(x => x.meta.version))];
+  const treesMeta = [...new Set(shardMetas.map(x => x.meta.tree))];
+  if (versions.length > 1) problems.push('shard versions disagree: ' + versions.join(','));
+  if (treesMeta.length > 1) problems.push('shard trees disagree: ' + treesMeta.join(','));
+  if (problems.length) {
+    console.error('shard meta validation failed:\n- ' + problems.join('\n- '));
+    process.exit(1);
+  }
+}
+// Parked-target mutations are excluded from the live sweep by name; the
+// merge must not demand rows that were never meant to run. Source-computed
+// above and validated against every shard meta.
+const excludedParked = new Set(sourceExcludedParked);
 const liveOrder = definedOrder.filter(id => !excludedParked.has(id));
 const by = new Map();
 const dupes = [];

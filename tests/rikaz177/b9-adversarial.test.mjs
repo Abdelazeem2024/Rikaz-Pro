@@ -132,11 +132,11 @@ test('B9 accounting: commission cannot double-count or claw back another client'
   const paid = inv(1, 5, '2026-01-01', [line(9, 10, 100, 50)], 1000, { delegateId: 3, commRate: 10 });
   const other = ret(9, 99, '2026-01-05', [line(9, 5, 100, 50)], 500, { delegateId: 3 });
   assert.equal(C.acctCommission([paid], [other], [], { id: 3, commRate: 10 }, null, null, []).comm, 100);
-  // overpayment still excluded; payable after payment
+  // owner 2026-12-25: overpayment earns commission; payable after payment
   const over = inv(1, 5, '2026-01-01', [line(9, 1, 100, 50)], 1200, { delegateId: 3, commRate: 10 });
   const oc = C.acctCommission([over], [], [], { id: 3, commRate: 10 }, null, null,
     [{ id: 1, delegateId: 3, date: '2026-01-02', amount: 4 }]);
-  assert.equal(oc.comm, 10); assert.equal(oc.payable, 6);
+  assert.equal(oc.comm, 120); assert.equal(oc.payable, 116);
 });
 
 test('B9 accounting: supplier cash-back + period opening, P&L legacy discount, inventory negative named', () => {
@@ -237,17 +237,18 @@ test('B9 full-workday simulation: linked numbers across every page', () => {
   eq('returns gross', ledAll.total.returnsGross, 600);
   eq('net sales 2500-600', ledAll.total.netSales, 1900);
   const comm = C.acctCommission(book.invoices, book.returns, book.collections,
-    { id: 3, commRate: 10 }, null, null, book.commissionPayments);
-  eq('commission base 900+640+200', comm.base, 1740);
-  eq('commission 10%', comm.comm, 174);
-  eq('commission payable 174-50', comm.payable, 124);
+    { id: 3, commRate: 10 }, null, null, book.commissionPayments, book.clients,
+    { openings: book.openings, adjustments: book.adjustments });
+  eq('commission base paid1640, collection covers opening', comm.base, 1640);
+  eq('commission 10%', comm.comm, 164);
+  eq('commission payable 164-50', comm.payable, 114);
   eq('expenses total only', C.acctExpensesReport(book, '2026-03-01', '2026-03-31', null).total, 350);
   const cash = C.acctCashLedger(book, '2026-03-01', '2026-03-31');
   eq('cash drawer', cash.balance, 6040);
   const sup = C.acctSupplierLedger(7, book, null, null);
   eq('supplier balance 2400-0-900-700', sup.balance, 800);
   const invState = C.acctInventory(book, null);
-  eq('P9 qty 20-7+2-1', invState.byProduct.get('9').qty, 14);
+  eq('P9 qty 20-7-1, return to car', invState.byProduct.get('9').qty, 12);
   eq('P9 no value field', 'value' in invState.byProduct.get('9'), false);
   eq('P8 qty 10-4', invState.byProduct.get('8').qty, 6);
   const per = C.acctPeriodLedger(book, '2026-03-01', '2026-03-31');
@@ -360,10 +361,13 @@ function seededBackup() {
     commissionPayments: [{ id: 'cpay-b9', delegateId: 3, date: '2026-12-06', amount: 10, method: 'cash' }],
     openings: [{ id: 'open-b9', openingType: 'client', clientId: 7, date: '2026-11-30', amount: -250 }],
     custodyMoves: [{ id: 'cust-b9', kind: 'load', delegateId: 3, prodId: 9, prodName: 'صنف B9', qty: 20, date: '2026-12-03', note: 'تحميل عهدة B9' }],
+    reminders: [{ id: 'rem-seed', text: 'تذكير بذرة', at: 1798761600000, done: false, firedAt: null, createdAt: 123 }],
     extraStores: {
       license: [{ id: 'main', installId: 'A'.repeat(32), code: 'B9-LICENCE-CODE', activatedAt: 123, trialStart: 100 }],
       drafts: [{ id: 'current', clName: 'مسودة B9', items: [{ prodName: 'x' }] }],
-      priceHistory: [{ id: 'ph-b9', prodId: 9, price: 300 }] },
+      priceHistory: [{ id: 'ph-b9', prodId: 9, price: 300 }],
+      counters: [{ id: 'nextInvNum', value: 1002 }],
+      revocations: [{ id: 'main', entries: [] }] },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'B9-LICENCE-CODE', installId: 'A'.repeat(32) }),
       rikazNotify_v1: JSON.stringify([{ key: 'b9-notify', title: 'تنبيه B9' }]),
@@ -376,7 +380,7 @@ function seededBackup() {
   return d;
 }
 
-test('B9 backup: complete round-trip incl image/license/credit rows; secrets stay on device', () => {
+test('B9 backup: complete round-trip incl image/license/credit rows; legacy file keeps device secrets', () => {
   const file = seededBackup();
   assert.deepEqual(B1.b1ValidateBackup(clone(file)).errors, [],
     'own complete file (paid>net credit, credit opening, purchase advance) must validate');
@@ -396,9 +400,9 @@ test('B9 backup: complete round-trip incl image/license/credit rows; secrets sta
   assert.equal(file.extraStores.license[0].code, 'B9-LICENCE-CODE', 'licence travels and applies');
   for (const st of B1.B1_STORES) assert.deepEqual(B1.b1Diff(file[st], clone(file[st]), st), [], st);
   assert.ok(B1.B1_DEVICE_SETTINGS.includes('updateHighestSeen'));
-  // export allowlist static: unknown localStorage keys named+left behind, never exported
-  assert.ok(html.includes('B1_LOCAL_KEYS.includes(k)') && html.includes('localStateSkipped.push'),
-    'export writes allowlisted local keys only');
+  // owner 2026-12-24: EVERY localStorage key travels, whatever its name
+  assert.ok(html.includes('EVERY outside-DB key travels'),
+    'export writes every local key');
 });
 
 test('B9 backup: corrupt/partial/old/planted cannot wipe or plant', () => {
@@ -420,7 +424,7 @@ test('B9 backup: corrupt/partial/old/planted cannot wipe or plant', () => {
     'svg logo': d => { d.settings.logo = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='; },
     'counts mismatch': d => { d.counts.clients = 99; },
     'unknown extra store': d => { d.extraStores.evil = [{ id: 1 }]; },
-    'counters planted': d => { d.extraStores.counters = [{ id: 'nextInvNum', value: 1 }]; },
+    'counters duplicate id': d => { d.extraStores.counters.push({ id: 'nextInvNum', value: 1 }); d.counts['extra:counters'] = 2; },
   };
   for (const [name, mutate] of Object.entries(cases)) {
     const d = seededBackup(); mutate(d);

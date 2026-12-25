@@ -16,9 +16,9 @@ const A=new Function(b8+';return{asstAnswer};')();
 
 test('EXT-15 labels: company/distributor delegate, supplier separate, no shop leakage',()=>{
   assert.match(html,/إدارة مندوبي الشركة\/الموزّع/);
-  assert.match(html,/عمولات مندوبي الشركة\/الموزّع/);
+  assert.ok(!html.includes('page-commissions'),'note57 commissions page deleted');
   assert.match(html,/تقرير مندوبي الشركة\/الموزّع/);
-  assert.match(html,/المندوب: مندوب الشركة\/الموزّع، مبيعات بعمولة — المورد منفصل/);
+  assert.match(html,/المندوب: مندوب الشركة\/الموزّع/);
   assert.match(html,/المحاسبة والموردون/);
   assert.ok(!html.includes('دين على المحل'),'no Agri Plus shop debt label');
   assert.ok(!html.includes('مساعد المحل')&&!html.includes('بيانات المحل'),'assistant speaks company/distributor');
@@ -27,9 +27,9 @@ test('EXT-15 labels: company/distributor delegate, supplier separate, no shop le
 });
 test('EXT-15 assistant explains delegate vs supplier',()=>{
   const d=A.asstAnswer('مين المندوب هنا؟',{});
-  assert.match(d,/مندوب هذه الشركة أو هذا الموزّع/); assert.match(d,/المورد كيان منفصل/);
+  assert.match(d,/مندوب الشركة\/الموزّع/); assert.match(d,/المورد كيان منفصل/);
   const s=A.asstAnswer('والمورد؟',{});
-  assert.match(s,/منفصل عن المندوب/); assert.match(s,/المحاسبة والموردون/);
+  assert.match(s,/المورد كيان منفصل/); assert.match(s,/المحاسبة والموردون/);
   assert.match(A.asstAnswer('السلام عليكم',{}),/وعليكم السلام/);
 });
 test('EXT-15 delegate account simulation: sales/collections/returns/commission/balance',()=>{

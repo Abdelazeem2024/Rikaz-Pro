@@ -135,7 +135,7 @@ test('workday: client/delegate/product/aging/cash/expenses surfaces agree', () =
   // 1.1.90: collection400 covers client1 opening300 first, 100 to invoice;
   // parts paid600+100-cash200 = base500 x 10% (cap 1500-600-50+100=950)
   assert.equal(d10.comm, 50, 'retained collected 500 x 10%');
-  assert.equal(d10.commFrozenExcluded, 20, 'frozen creditor commission named/excluded');
+  assert.equal(d10.commFrozenExcluded, 50, 'frozen creditor incl. overpayment named/excluded');
   assert.equal(d10.paidCommission, 20); assert.equal(d10.payable, 30);
   assert.ok(dl.rows.some(r => r.orphan && C.acctSameId(r.delegateId, 888)), 'orphan delegate row');
   assert.ok(dl.rows.some(r => r.delegateId === null), 'no-delegate row always present');
@@ -173,7 +173,7 @@ test('workday: client/delegate/product/aging/cash/expenses surfaces agree', () =
   assert.equal(C.acctSupplierLedger(20, book, null, null).balance, 1050);
   assert.equal(C.acctSupplierLedger(999, book, null, null).balance, 400, 'orphan supplier debt named');
   const invState = C.acctInventory(book, null);
-  assert.equal(invState.byProduct.get('100').qty, 20 - 2 - 12 + 2);
+  assert.equal(invState.byProduct.get('100').qty, 20 - 2 - 12); // sound return to car, not warehouse
   assert.equal('value' in invState.byProduct.get('100'), false);
 });
 
@@ -358,7 +358,7 @@ test('static wiring: matrix surfaces, triple naming, standalone expenses, no bar
   for (const gen of ['showStatement', 'showLastInv', 'genDaily', 'genMonthly', 'genClRep',
                      'genDlRep', 'genRouteRep', 'genLastInvRep', 'genBs', 'genPerfRep',
                      'genOverdue', 'genClientSettleRep', 'genBalance', 'genReturnsRep',
-                     'genSplitRep', 'refreshDash', 'checkOverdueAlert', 'calcComm'])
+                     'genSplitRep', 'refreshDash', 'checkOverdueAlert'])
     assert.ok(html.includes('function ' + gen) || html.includes('async function ' + gen), gen);
   assert.match(html, /id="page-expenses"/);
   assert.match(html, /id="sb-expenses"/);

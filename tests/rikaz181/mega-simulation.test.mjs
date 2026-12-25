@@ -76,12 +76,12 @@ test('SIM reversal doc cancels original in period ledger',()=>{
  assert.equal(C.acctPeriodLedger(b,'2026-01-01','2026-01-31').closing,0);
 });
 // ── delegate / supplier / inventory ──
-test('SIM delegate commission: snapshot rate, frozen excluded, overpay no commission',()=>{
+test('SIM delegate commission: snapshot rate, frozen excluded, overpay earns',()=>{
  const dl={id:7,commRate:10};
  const c=C.acctCommission([inv(1,{paid:1500,commRate:5})],[],[],dl,null,null,[]);
  assert.equal(c.comm,75); // snapshot 5% of 1500, not current 10%
  const c2=C.acctCommission([inv(1,{paid:99999})],[],[],dl,null,null,[]);
- assert.equal(c2.base,1500); assert.equal(c2.comm,150);
+ assert.equal(c2.base,99999); assert.equal(c2.comm,9999.9); // owner: overpayment earns
 });
 test('SIM supplier: opening stock debt, purchase, return cash vs credit, payments, credit balance',()=>{
  const b=book0();
@@ -101,7 +101,7 @@ test('SIM inventory: opening+purchase-sale+sound return-damaged-purchaseReturn; 
             {id:2,clientId:1,date:'2026-01-06',total:300,items:[{prodId:100,qty:1,price:300,total:300,condition:'damaged'}]}];
  b.purchaseReturns=[{id:1,supplierId:9,date:'2026-01-07',total:400,items:[{prodId:100,qty:2,price:200,total:400}]}];
  const invn=C.acctInventory(b,null);
- assert.equal(invn.byProduct.get('100').qty,15); // 10+10-5+2-2
+ assert.equal(invn.byProduct.get('100').qty,13); // warehouse 10+10-5-2; sound return 2 to car
  const neg=C.acctInventory({...book0(),invoices:[inv(1)]},null);
  assert.equal(neg.byProduct.get('100').qty,-5); assert.ok(neg.problems.length>0);
 });
@@ -207,7 +207,7 @@ test('SIM WhatsApp phones Egypt variants, landline/invalid, text totals, no prof
 test('SIM assistant greetings all forms + delegate/supplier/profit/expenses',()=>{
  for(const q of ['السلام عليكم','صباح الخير','مساء النور','أخبارك إيه','إزيك','أهلًا','شكرًا'])
   assert.ok(A.asstAnswer(q,{}).length>3,q);
- assert.match(A.asstAnswer('المندوب مين؟',{}),/مندوب هذه الشركة/);
+ assert.match(A.asstAnswer('المندوب مين؟',{}),/مندوب الشركة/);
  assert.match(A.asstAnswer('الأرباح كام؟',{}),/بلا صفحة أرباح/);
  assert.match(A.asstAnswer('المصروفات فين؟',{}),/إضافة صنف/);
 });

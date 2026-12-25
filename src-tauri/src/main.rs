@@ -18,10 +18,19 @@ struct DbState(Mutex<Connection>);
 // reported to diagnostics via startup_status.
 struct StartupState(Mutex<StartupInfo>);
 #[derive(Clone, serde::Serialize)]
-struct StartupInfo { ready: bool, error: String, timings: Vec<(String, u128)> }
+struct StartupInfo { ready: bool, frontend_ready: bool, error: String, timings: Vec<(String, u128)> }
 #[tauri::command]
 fn startup_status(state: State<StartupState>) -> StartupInfo {
-    state.0.lock().map(|g| g.clone()).unwrap_or(StartupInfo{ready:false,error:String::new(),timings:vec![]})
+    state.0.lock().map(|g| g.clone()).unwrap_or(StartupInfo{ready:false,frontend_ready:false,error:String::new(),timings:vec![]})
+}
+// 1.3.5 white-screen fix: the main window is shown only after the frontend
+// signals its splash is parsed/painted (frontend_ready), so the owner never
+// sees an unpainted white main window. The worker thread waits for this flag
+// after heavy_startup, with a bounded watchdog so a dead frontend can never
+// leave the program stuck on the loading window.
+#[tauri::command]
+fn frontend_ready(state: State<StartupState>) {
+    if let Ok(mut g) = state.0.lock() { g.frontend_ready = true; }
 }
 
 // E38: مجلد النسخ يُحدَّد في Rust فقط — الافتراضي المحسوب هنا أو اللي اختاره المستخدم من نافذة النظام
@@ -30,6 +39,8 @@ struct BackupDir(Mutex<Option<std::path::PathBuf>>);
 // مجلد التحديثات يُشتق مرة واحدة في setup من نفس مجلد بيانات التطبيق،
 // فلا يوجد نداء ثانٍ لمجلد البيانات ولا مصدر ثانٍ للمسار.
 struct UpdatesDir(std::path::PathBuf);
+// note57: app data dir, derived once in heavy_startup (wipe_app_files).
+struct AppDir(std::path::PathBuf);
 
 // الملف الذي تحقّقت منه الواجهة في هذه الجلسة: (المسار القانوني، البصمة). التثبيت لا يُشغّل
 // إلا ملفًا مطابقًا لهذا السجل.
@@ -60,6 +71,22 @@ struct FileWriteResult {
     sha256: String,
 }
 
+#[derive(serde::Serialize)]
+struct RawRowsPage { rows: Vec<RawRow>, next_after: Option<String>, done: bool }
+#[derive(serde::Serialize)]
+struct StreamBegin { token: String, path: String }
+#[derive(serde::Serialize)]
+struct BackupStat { bytes: u64, sha256: String }
+#[derive(serde::Serialize)]
+struct FileChunk { content: String, bytes: u64, total: u64, eof: bool }
+struct StreamSession { tmp: std::path::PathBuf, final_path: std::path::PathBuf, bytes: u64, hasher: Sha256, no_overwrite: bool }
+struct StreamWriteState(Mutex<std::collections::HashMap<String, StreamSession>>);
+static STREAM_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+fn stream_token() -> String {
+    let n = STREAM_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{}-{}", t, n)
+}
 fn sha256_file(path: &std::path::Path) -> Result<String, String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).map_err(|e| format!("تعذّر قراءة الملف للتحقق: {}", e))?;
@@ -182,7 +209,7 @@ fn check_chunk(seq: u64, exists: bool, existing: u64, new_len: u64) -> Result<()
 // B1/R-005+NEW-D2: exact store allowlist. Case variants and __proto__ are refused, not planted.
 const ALLOWED_STORES: &[&str] = &["clients","products","delegates","invoices","returns","adjustments",
     "financiers","finTransactions","finSettlements","suppliers","purchases","purchaseReturns",
-    "expenses","expenseItems","collections","supplierPayments","commissionPayments","openings","custodyMoves",
+    "expenses","expenseItems","collections","supplierPayments","commissionPayments","openings","custodyMoves","reminders",
     "settings","license","drafts","counters","priceHistory","revocations"];
 
 fn check_store(store: &str) -> Result<(), String> {
@@ -1274,6 +1301,61 @@ async fn open_whatsapp(url: String) -> Result<(), String> {
         .map_err(|e| format!("تعذّر فتح واتساب: {}", e))?
 }
 
+// Owner note 10: WhatsApp reports travel as a real PDF file. wa.me cannot
+// attach files, so after saving the PDF the owner attaches it in WhatsApp;
+// reveal_saved_file opens Explorer with that exact file selected so it can
+// be dragged/attached without hunting for it. PDF files only.
+fn reveal_path_allowed(path: &str) -> Result<(), String> {
+    let p = std::path::Path::new(path);
+    let is_pdf = p.extension().map(|e| e.eq_ignore_ascii_case("pdf")).unwrap_or(false);
+    if !is_pdf || path.chars().any(|c| (c as u32) < 0x20 || c == '"') {
+        return Err("فتح مكان الملف لملفات PDF المحفوظة فقط".to_string());
+    }
+    if !p.is_file() {
+        return Err("الملف المحفوظ غير موجود — احفظ ملف PDF مرة أخرى".to_string());
+    }
+    Ok(())
+}
+#[tauri::command]
+fn reveal_saved_file(path: String) -> Result<(), String> {
+    reveal_path_allowed(&path)?;
+    #[cfg(not(windows))]
+    {
+        return Err("فتح مكان الملف متاح على ويندوز فقط".to_string());
+    }
+    #[cfg(windows)]
+    {
+        // Argument, never a shell string. Explorer often exits non-zero
+        // even when it opened the folder, so spawn success is the proof
+        // available here; the UI never claims more than that.
+        std::process::Command::new("explorer.exe")
+            .arg(format!("/select,{}", path))
+            .spawn()
+            .map_err(|e| format!("تعذّر فتح مكان الملف: {}", e))?;
+        Ok(())
+    }
+}
+// Binary save kinds (note 10 adds PDF beside Excel): extension and magic
+// must agree, so a renamed file can never be written as the other kind.
+fn binary_save_kind(filename: &str, bytes: &[u8]) -> Result<&'static str, String> {
+    let lower = filename.to_lowercase();
+    if lower.ends_with(".xlsx") {
+        if bytes.len() < 4 || &bytes[0..2] != b"PK" {
+            return Err("محتوى Excel غير صالح — لم يُكتب شيء".to_string());
+        }
+        return Ok("xlsx");
+    }
+    if lower.ends_with(".pdf") {
+        let tail_start = bytes.len().saturating_sub(1024);
+        let has_eof = bytes[tail_start..].windows(5).any(|w| w == b"%%EOF");
+        if bytes.len() < 8 || &bytes[0..5] != b"%PDF-" || !has_eof {
+            return Err("محتوى PDF غير صالح — لم يُكتب شيء".to_string());
+        }
+        return Ok("pdf");
+    }
+    Err("الحفظ الثنائي لملفات Excel ‏(.xlsx) أو PDF ‏(.pdf) فقط".to_string())
+}
+
 #[tauri::command]
 fn kv_put(state: State<DbState>, gate: State<LicGateState>, store: String, id: String, data: String) -> Result<(), String> {
     check_store(&store)?;
@@ -1390,6 +1472,416 @@ fn kv_count(state: State<DbState>, store: String) -> Result<i64, String> {
     .map_err(|e| e.to_string())
 }
 
+// ══ note55: large-book performance ══
+// The book stays one kv_store of JSON documents (import/export/backup and the
+// accounting engine are untouched). What changes is only HOW list/search/
+// balance reads reach it: SQLite extracts the few fields a list needs and
+// returns one page, instead of shipping every invoice (with its items) over
+// IPC for the frontend to parse, filter, sort and then show 20 rows.
+// Expression indexes are additive and created idempotently at open; an older
+// build simply ignores them, so there is no schema-version bump and no
+// downgrade lock-out. Every expression is json_valid-guarded: one corrupt
+// row must never make index creation (and therefore startup) fail.
+fn jx(field: &str) -> String {
+    format!("(CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END)", field)
+}
+fn jn(field: &str) -> String {
+    format!("(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.{}') AS REAL) END)", field)
+}
+fn jt(field: &str) -> String {
+    format!("(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.{}') AS TEXT) END)", field)
+}
+fn ensure_perf_indexes(conn: &Connection) -> Result<(), String> {
+    // Derived generated columns: rebuildable access paths over the canonical
+    // JSON, never a second source of truth and never exported. VIRTUAL, so
+    // no data is duplicated except in the indexes below; an older build
+    // ignores them (PRAGMA table_info still shows store/id/data only).
+    let existing: Vec<String> = {
+        let mut st = conn.prepare("PRAGMA table_xinfo(kv_store)").map_err(|e| e.to_string())?;
+        let rows = st.query_map([], |r| r.get::<_, String>(1)).map_err(|e| e.to_string())?;
+        let mut v = Vec::new();
+        for r in rows { v.push(r.map_err(|e| e.to_string())?); }
+        v
+    };
+    let gen_cols: &[(&str, &str, &str)] = &[
+        ("doc_valid", "INTEGER", "json_valid(data)"),
+        ("doc_num", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.num') AS REAL) END"),
+        ("doc_docnum", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.docNum') AS REAL) END"),
+        ("doc_date", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.date') AS TEXT) END"),
+        ("doc_client", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientId') AS TEXT) END"),
+        ("doc_delegate", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.delegateId') AS TEXT) END"),
+        ("doc_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.refNum') AS TEXT) END"),
+        ("doc_client_name", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientName') AS TEXT) END"),
+        ("doc_prefix", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.prefix') AS TEXT) END"),
+        ("doc_route", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.route') AS TEXT) END"),
+        ("doc_net", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.net') AS REAL) END"),
+        ("doc_paid", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.paid') AS REAL) END"),
+        ("doc_remain", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.remain') AS REAL) END"),
+        ("doc_total", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.total') AS REAL) END"),
+        ("doc_cash", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.cashRefunded') AS REAL) END"),
+        ("doc_reason", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.reason') AS TEXT) END"),
+        ("doc_manual_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.manualInvoiceRef') AS TEXT) END"),
+        ("doc_created", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.createdAt') AS REAL) END")
+    ];
+    for (name, ty, expr) in gen_cols {
+        if !existing.iter().any(|c| c == name) {
+            conn.execute(
+                &format!("ALTER TABLE kv_store ADD COLUMN {} {} GENERATED ALWAYS AS ({}) VIRTUAL", name, ty, expr),
+                [],
+            )
+            .map_err(|e| format!("فشل إضافة عمود الأداء {}: {}", name, e))?;
+        }
+    }
+    let idx: &[(&str, &str)] = &[
+        ("idx_doc_inv_num3", "store, doc_valid, doc_num DESC"),
+        ("idx_doc_inv_client3", "store, doc_valid, doc_client, doc_num DESC"),
+        ("idx_doc_inv_date3", "store, doc_valid, doc_date, doc_num DESC"),
+        ("idx_doc_inv_ref3", "store, doc_valid, doc_ref COLLATE NOCASE"),
+        ("idx_doc_inv_search3", "store, doc_valid, doc_ref, doc_client_name, doc_prefix, doc_num, doc_client, doc_date, doc_delegate, doc_route, doc_net, doc_paid, doc_remain"),
+        ("idx_doc_ret_date4", "store, doc_valid, doc_date DESC, doc_created DESC, doc_num DESC"),
+        ("idx_doc_ret_client3", "store, doc_valid, doc_client, doc_date DESC"),
+        ("idx_doc_ret_delegate3", "store, doc_valid, doc_delegate, doc_date DESC"),
+        ("idx_doc_ret_search3", "store, doc_valid, doc_reason, doc_manual_ref, doc_num, doc_client, doc_delegate, doc_date, doc_route, doc_total, doc_cash"),
+        ("idx_doc_num3", "store, doc_valid, doc_num"),
+        ("idx_doc_docnum3", "store, doc_valid, doc_docnum"),
+    ];
+    for (name, cols) in idx {
+        conn.execute(
+            &format!("CREATE INDEX IF NOT EXISTS {} ON kv_store({})", name, cols),
+            [],
+        )
+        .map_err(|e| format!("فشل إنشاء فهرس الأداء {}: {}", name, e))?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DocPageReq {
+    store: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    from: String,
+    #[serde(default)]
+    to: String,
+    #[serde(default)]
+    client_ids: Vec<String>,
+    #[serde(default)]
+    delegate_id: Option<String>,
+    #[serde(default)]
+    exact_ref: Option<String>,
+    #[serde(default)]
+    prefix: String,
+    #[serde(default = "doc_page_default_limit")]
+    limit: i64,
+    #[serde(default)]
+    offset: i64,
+}
+fn doc_page_default_limit() -> i64 { 20 }
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DocPage {
+    rows: Vec<serde_json::Value>,
+    total: i64,
+    sum_total: f64,
+}
+
+fn like_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
+// One page of invoice/return list fields + the filtered total (and, for
+// returns, the filtered money total) in a single SQLite pass.
+fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, String> {
+    if req.store != "invoices" && req.store != "returns" {
+        return Err("استعلام الصفحات للمستندات فقط (فواتير/مرتجعات)".to_string());
+    }
+    if req.query.chars().count() > 200 || req.client_ids.len() > 10_000 {
+        return Err("طلب بحث أكبر من الحد المسموح".to_string());
+    }
+    let limit = req.limit.clamp(1, 500);
+    let offset = req.offset.max(0);
+    let mut where_sql = vec!["store = ?".to_string(), "doc_valid = 1".to_string()];
+    let mut args: Vec<rusqlite::types::Value> = vec![req.store.clone().into()];
+    if !req.from.is_empty() {
+        where_sql.push("doc_date >= ?".to_string());
+        args.push(req.from.clone().into());
+    }
+    if !req.to.is_empty() {
+        where_sql.push("doc_date <= ?".to_string());
+        args.push(req.to.clone().into());
+    }
+    if let Some(d) = &req.delegate_id {
+        if !d.is_empty() {
+            where_sql.push("doc_delegate = ?".to_string());
+            args.push(d.clone().into());
+        }
+    }
+    if let Some(r) = &req.exact_ref {
+        where_sql.push("TRIM(COALESCE(doc_ref,'')) = ?".to_string());
+        args.push(r.trim().to_string().into());
+    }
+    let q = req.query.trim().to_lowercase();
+    if !q.is_empty() {
+        let pat = format!("%{}%", like_escape(&q));
+        let mut ors: Vec<String> = Vec::new();
+        if req.store == "invoices" {
+            ors.push("(COALESCE(NULLIF(doc_prefix,''),?) || '-' || COALESCE(CAST(doc_num AS TEXT),'')) LIKE ? ESCAPE '\\'".to_string());
+            args.push(if req.prefix.is_empty() { "INV".to_string() } else { req.prefix.clone() }.into());
+            args.push(pat.clone().into());
+            ors.push("doc_ref LIKE ? ESCAPE '\\'".to_string());
+            args.push(pat.clone().into());
+            // snapshot name on the invoice itself (deleted-client invoices
+            // were searchable by it in the old filter; keep that exact reach)
+            ors.push("doc_client_name LIKE ? ESCAPE '\\'".to_string());
+            args.push(pat.clone().into());
+        } else {
+            ors.push("COALESCE(CAST(doc_num AS TEXT),'') LIKE ? ESCAPE '\\'".to_string());
+            args.push(pat.clone().into());
+            ors.push("doc_reason LIKE ? ESCAPE '\\'".to_string());
+            args.push(pat.clone().into());
+            let qn: String = q.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+            ors.push("REPLACE(REPLACE(COALESCE(doc_manual_ref,''), ' ', ''), '-', '') LIKE ? ESCAPE '\\'".to_string());
+            args.push(format!("%{}%", like_escape(&qn)).into());
+        }
+        if !req.client_ids.is_empty() {
+            let marks = vec!["?"; req.client_ids.len()].join(",");
+            ors.push(format!("doc_client IN ({})", marks));
+            for id in &req.client_ids {
+                args.push(id.clone().into());
+            }
+        }
+        where_sql.push(format!("({})", ors.join(" OR ")));
+    } else if !req.client_ids.is_empty() {
+        let marks = vec!["?"; req.client_ids.len()].join(",");
+        where_sql.push(format!("doc_client IN ({})", marks));
+        for id in &req.client_ids {
+            args.push(id.clone().into());
+        }
+    }
+    let fields: Vec<(&str, &str)> = if req.store == "invoices" {
+        vec![
+            ("num", "doc_num"), ("refNum", "doc_ref"), ("date", "doc_date"),
+            ("clientId", "doc_client"), ("delegateId", "doc_delegate"),
+            ("route", "doc_route"), ("prefix", "doc_prefix"),
+            ("net", "doc_net"), ("paid", "doc_paid"), ("remain", "doc_remain"),
+        ]
+    } else {
+        vec![
+            ("num", "doc_num"), ("date", "doc_date"),
+            ("clientId", "doc_client"), ("delegateId", "doc_delegate"),
+            ("route", "doc_route"), ("total", "doc_total"),
+            ("cashRefunded", "doc_cash"), ("reason", "doc_reason"),
+            ("manualInvoiceRef", "doc_manual_ref"),
+        ]
+    };
+    let select_fields = fields
+        .iter()
+        .map(|(name, expr)| format!("{} AS {}", expr, name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Count/sum and page are separate queries: a window COUNT(*) OVER ()
+    // forced field extraction for every matched row before LIMIT, which
+    // made a 20-row page scan the whole book. The count rides the narrowest
+    // index; the page rides the ordering index and extracts 20 rows.
+    // Pin the index that matches the strongest filter, so the planner never
+    // walks the ordering index across the whole book to find one client.
+    let indexed_by = if req.exact_ref.is_some() {
+        " INDEXED BY idx_doc_inv_ref3"
+    } else if !q.is_empty() {
+        // substring search scans the covering search index, never the data
+        if req.store == "invoices" { " INDEXED BY idx_doc_inv_search3" } else { " INDEXED BY idx_doc_ret_search3" }
+    } else if req.client_ids.len() == 1 && req.store == "invoices" {
+        " INDEXED BY idx_doc_inv_client3"
+    } else if req.client_ids.len() == 1 {
+        " INDEXED BY idx_doc_ret_client3"
+    } else if req.delegate_id.as_deref().map(|d| !d.is_empty()).unwrap_or(false) && req.store == "returns" {
+        " INDEXED BY idx_doc_ret_delegate3"
+    } else if !req.from.is_empty() || !req.to.is_empty() {
+        if req.store == "invoices" { " INDEXED BY idx_doc_inv_date3" } else { " INDEXED BY idx_doc_ret_date4" }
+    } else if req.store == "invoices" {
+        " INDEXED BY idx_doc_inv_num3"
+    } else {
+        " INDEXED BY idx_doc_ret_date4"
+    };
+    let sum_col = if req.store == "returns" {
+        "COALESCE(SUM(COALESCE(doc_total,0)),0)".to_string()
+    } else {
+        "0".to_string()
+    };
+    let count_sql = format!(
+        "SELECT COUNT(*), {} FROM kv_store{} WHERE {}",
+        sum_col,
+        indexed_by,
+        where_sql.join(" AND ")
+    );
+    let (total, sum_total): (i64, f64) = conn
+        .query_row(&count_sql, rusqlite::params_from_iter(args.iter()), |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    let order = if req.store == "invoices" {
+        "doc_num DESC, id DESC"
+    } else {
+        "doc_date DESC, doc_created DESC, doc_num DESC, id DESC"
+    };
+    let sql = format!(
+        "SELECT id, {} FROM kv_store{} WHERE {} ORDER BY {} LIMIT ? OFFSET ?",
+        select_fields,
+        indexed_by,
+        where_sql.join(" AND "),
+        order
+    );
+    args.push(limit.into());
+    args.push(offset.into());
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let col_names: Vec<String> = stmt.column_names().iter().map(|s| s.to_string()).collect();
+    let mut rows_iter = stmt
+        .query(rusqlite::params_from_iter(args.iter()))
+        .map_err(|e| e.to_string())?;
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    while let Some(row) = rows_iter.next().map_err(|e| e.to_string())? {
+        let mut obj = serde_json::Map::new();
+        for (i, name) in col_names.iter().enumerate() {
+            let v: rusqlite::types::Value = row.get(i).map_err(|e| e.to_string())?;
+            let jv = match v {
+                rusqlite::types::Value::Null => serde_json::Value::Null,
+                rusqlite::types::Value::Integer(n) => serde_json::json!(n),
+                rusqlite::types::Value::Real(f) => serde_json::json!(f),
+                rusqlite::types::Value::Text(s) => serde_json::json!(s),
+                rusqlite::types::Value::Blob(_) => serde_json::Value::Null,
+            };
+            obj.insert(name.clone(), jv);
+        }
+        rows.push(serde_json::Value::Object(obj));
+    }
+    Ok(DocPage { rows, total, sum_total })
+}
+
+#[tauri::command]
+fn kv_doc_page(state: State<DbState>, req: DocPageReq) -> Result<DocPage, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_doc_page_conn(&conn, &req)
+}
+
+// Highest document number in a store, from the index — the free-number check
+// used to load every document just to find the top number.
+#[tauri::command]
+fn kv_doc_max(state: State<DbState>, store: String, field: String) -> Result<f64, String> {
+    check_store(&store)?;
+    if field != "num" && field != "docNum" {
+        return Err("حقل رقم مستند غير مسموح".to_string());
+    }
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    let col = if field == "num" { "doc_num" } else { "doc_docnum" };
+    let sql = format!(
+        "SELECT COALESCE(MAX({}),0) FROM kv_store WHERE store = ?1 AND doc_valid = 1",
+        col
+    );
+    conn.query_row(&sql, params![store], |r| r.get::<_, f64>(0))
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BalanceRow {
+    client_id: String,
+    sales: f64,
+    paid: f64,
+    returns: f64,
+    cash_refunded: f64,
+    adjustments: f64,
+    opening: f64,
+}
+
+// Per-client balance totals aggregated inside SQLite. This mirrors
+// rebuildAllBalances exactly (retNet clamp, adjNet sign, standalone
+// adjustments excluded, client openings only, per-record 2dp rounding);
+// a corrupt row is skipped by json_valid, exactly as idbAll skipped it.
+fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> {
+    // note57: CAST AS REAL reads a string amount "1,234.56" as 1 and Arabic
+    // digits as 0, while the frontend n2 reads both exactly. Any amount
+    // field that is present but not a JSON number refuses the aggregate;
+    // rebuildAllBalances then falls back to the original computation —
+    // speed never decides a balance.
+    let bad: i64 = conn.query_row(
+        "WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) FROM v WHERE (\
+           (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL\
+                               OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL))\
+        OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL\
+                               OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL))\
+        OR (store IN ('adjustments','collections','openings')\
+            AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL))",
+        [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if bad > 0 {
+        return Err(format!("مبالغ غير رقمية في {} سجل — الحساب الأصلي في الواجهة", bad));
+    }
+    let money = |field: &str| format!("ROUND(COALESCE({},0),2)", jn(field));
+    let ret_net = format!(
+        "(CASE WHEN {t} >= 0 THEN {t} - MIN(MAX({c},0),{t}) ELSE {t} - MAX(MIN({c},0),{t}) END)",
+        t = money("total"),
+        c = money("cashRefunded")
+    );
+    let adj_net = format!(
+        "(CASE WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} ELSE {v} END) \
+          WHEN {k} = 'increase' THEN -{v} ELSE {v} END)",
+        k = jt("kind"),
+        rk = jt("reversalOrigKind"),
+        v = money("amount")
+    );
+    let cid = jt("clientId");
+    let sql = format!(
+        "SELECT client_id, SUM(sales), SUM(paid), SUM(returns), SUM(cash), SUM(adjustments), SUM(opening) FROM (\
+           SELECT {cid} AS client_id, SUM({net}) AS sales, SUM({paid}) AS paid, 0 AS returns, 0 AS cash, 0 AS adjustments, 0 AS opening \
+             FROM kv_store WHERE store='invoices' AND json_valid(data) GROUP BY {cid} \
+           UNION ALL \
+           SELECT {cid}, 0, 0, SUM(ROUND({ret_net},2)), SUM({cash}), 0, 0 \
+             FROM kv_store WHERE store='returns' AND json_valid(data) GROUP BY {cid} \
+           UNION ALL \
+           SELECT {cid}, 0, 0, 0, 0, SUM(ROUND({adj_net},2)), 0 \
+             FROM kv_store WHERE store='adjustments' AND json_valid(data) AND {cid} IS NOT NULL AND {cid} <> '' GROUP BY {cid} \
+           UNION ALL \
+           SELECT {cid}, 0, SUM({amount}), 0, 0, 0, 0 \
+             FROM kv_store WHERE store='collections' AND json_valid(data) GROUP BY {cid} \
+           UNION ALL \
+           SELECT {cid}, 0, 0, 0, 0, 0, SUM({amount}) \
+             FROM kv_store WHERE store='openings' AND json_valid(data) AND {otype} = 'client' GROUP BY {cid}\
+         ) GROUP BY client_id",
+        cid = cid,
+        net = money("net"),
+        paid = money("paid"),
+        cash = money("cashRefunded"),
+        amount = money("amount"),
+        otype = jt("openingType"),
+        ret_net = ret_net,
+        adj_net = adj_net,
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+    let mut iter = stmt.query([]).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    while let Some(row) = iter.next().map_err(|e| e.to_string())? {
+        let client_id: Option<String> = row.get(0).map_err(|e| e.to_string())?;
+        out.push(BalanceRow {
+            client_id: client_id.unwrap_or_default(),
+            sales: row.get::<_, Option<f64>>(1).map_err(|e| e.to_string())?.unwrap_or(0.0),
+            paid: row.get::<_, Option<f64>>(2).map_err(|e| e.to_string())?.unwrap_or(0.0),
+            returns: row.get::<_, Option<f64>>(3).map_err(|e| e.to_string())?.unwrap_or(0.0),
+            cash_refunded: row.get::<_, Option<f64>>(4).map_err(|e| e.to_string())?.unwrap_or(0.0),
+            adjustments: row.get::<_, Option<f64>>(5).map_err(|e| e.to_string())?.unwrap_or(0.0),
+            opening: row.get::<_, Option<f64>>(6).map_err(|e| e.to_string())?.unwrap_or(0.0),
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn kv_balance_totals(state: State<DbState>) -> Result<Vec<BalanceRow>, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_balance_totals_conn(&conn)
+}
+
 #[derive(Deserialize)]
 struct AtomicOp {
     op: String, // "put" أو "delete"
@@ -1419,6 +1911,169 @@ fn kv_atomic(state: State<DbState>, gate: State<LicGateState>, ops: Vec<AtomicOp
     tx.commit().map_err(|e| e.to_string())?;
     lic_refresh_cache(&conn, &gate);
     Ok(())
+}
+
+// note56: staged atomic apply. Ops arrive in bounded chunks into a stage
+// table (never kv_store, so export/list can never see a half import), then
+// ONE transaction applies them all — atomicity survives past the old
+// 250k-op / 256MiB single-call ceiling. A crash leaves stage rows that are
+// never applied; begin clears stale stages.
+fn stage_ensure(conn: &Connection) -> Result<(), String> {
+    conn.execute("CREATE TABLE IF NOT EXISTS kv_import_stage (
+        token TEXT NOT NULL, seq INTEGER NOT NULL, op TEXT NOT NULL,
+        store TEXT NOT NULL, id TEXT NOT NULL, data TEXT,
+        PRIMARY KEY (token, store, id))", []).map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+fn kv_atomic_begin(state: State<DbState>) -> Result<String, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    stage_ensure(&conn)?;
+    conn.execute("DELETE FROM kv_import_stage", []).map_err(|e| e.to_string())?;
+    Ok(stream_token())
+}
+#[tauri::command]
+fn kv_atomic_add(state: State<DbState>, token: String, ops: Vec<AtomicOp>) -> Result<i64, String> {
+    if ops.len() > MAX_STAGE_CHUNK_OPS {
+        return Err(format!("جزء الاستيراد أكبر من الحد المسموح ({})", MAX_STAGE_CHUNK_OPS));
+    }
+    // per-chunk shape/duplicate validation; the stage PK catches cross-chunk duplicates
+    let mut seen: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut total = 0usize;
+    for op in &ops {
+        check_store(&op.store)?; check_id(&op.id)?;
+        match op.op.as_str() {
+            "put" => match op.data.as_ref() { None => return Err(format!("عملية put بدون بيانات للمفتاح {}", op.id)), Some(d) => { check_data(d)?; total += d.len(); } },
+            "delete" => {}
+            other => return Err(format!("نوع عملية غير معروف: {}", other)),
+        }
+        if !seen.insert((op.store.clone(), op.id.clone())) {
+            return Err(format!("المفتاح مكرّر داخل المعاملة: {} / {}", op.store, op.id));
+        }
+    }
+    check_total_bytes("حجم جزء الاستيراد", total, MAX_TOTAL_BYTES)?;
+    let mut conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    stage_ensure(&conn)?;
+    let base: i64 = conn.query_row("SELECT COALESCE(MAX(seq),0) FROM kv_import_stage WHERE token=?1",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    for (i, op) in ops.iter().enumerate() {
+        tx.execute("INSERT INTO kv_import_stage (token,seq,op,store,id,data) VALUES (?1,?2,?3,?4,?5,?6)",
+            params![token, base + 1 + i as i64, op.op, op.store, op.id, op.data])
+            .map_err(|_| format!("المفتاح مكرّر داخل المعاملة: {} / {}", op.store, op.id))?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    let n: i64 = conn.query_row("SELECT COUNT(*) FROM kv_import_stage WHERE token=?1",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    Ok(n)
+}
+#[tauri::command]
+fn kv_atomic_abort(state: State<DbState>, token: String) -> Result<(), String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    stage_ensure(&conn)?;
+    conn.execute("DELETE FROM kv_import_stage WHERE token=?1", params![token]).map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: String) -> Result<i64, String> {
+    let mut conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    stage_ensure(&conn)?;
+    let staged: i64 = conn.query_row("SELECT COUNT(*) FROM kv_import_stage WHERE token=?1",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if staged == 0 { return Ok(0); }
+    // Gate rules identical to lic_prepare_writes, evaluated over the stage in
+    // SQL so commit never loads the whole book into a Vec.
+    let cache = gate.0.lock().map_err(|e| e.to_string())?;
+    let g = lic_gate_for_conn(&conn, &cache);
+    let revocations: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM kv_import_stage WHERE token=?1 AND store='revocations'",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if revocations > 0 {
+        return Err("قائمة الإلغاء لا تُكتب من الواجهة — تُطبَّق موقّعة فقط. لم يُحفظ شيء.".to_string());
+    }
+    let bad_license: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM kv_import_stage WHERE token=?1 AND store='license' AND id<>'main'",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if bad_license > 0 {
+        return Err("سجل الترخيص الوحيد هو license/main — لم يُحفظ شيء.".to_string());
+    }
+    if g.locked {
+        // locked allowlist: drafts put/delete, settings/main put with an
+        // allowed diff, license/main (transition-checked below). Anything
+        // else refuses the whole commit before any write.
+        let disallowed: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM kv_import_stage WHERE token=?1 AND NOT (
+                store='drafts' OR store='license'
+                OR (store='settings' AND id='main' AND op='put'))",
+            params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if disallowed > 0 { return Err(lic_lock_message(&g.reason)); }
+        let settings_data: Option<String> = conn.query_row(
+            "SELECT data FROM kv_import_stage WHERE token=?1 AND store='settings' AND id='main' AND op='put'",
+            params![token], |r| r.get(0)).ok();
+        if let Some(raw) = settings_data {
+            let old_settings = lic_read_row(&conn, "settings", "main").ok().flatten();
+            let new_settings: Option<serde_json::Value> = serde_json::from_str(&raw).ok();
+            let ok = match new_settings { Some(ns) => lic_settings_diff_allowed(old_settings.as_ref(), &ns), None => false };
+            if !ok { return Err(lic_lock_message(&g.reason)); }
+        }
+    }
+    // licence/main goes through the same transition rules as a batch write
+    let restore_shape: i64 = conn.query_row(
+        "SELECT (EXISTS(SELECT 1 FROM kv_import_stage WHERE token=?1 AND op='put' AND store='settings' AND id='main')
+              AND EXISTS(SELECT 1 FROM kv_import_stage WHERE token=?1 AND store NOT IN ('settings','license','drafts','counters')))",
+        params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
+    let lic_op: Option<(String, Option<String>)> = conn.query_row(
+        "SELECT op, data FROM kv_import_stage WHERE token=?1 AND store='license' AND id='main'",
+        params![token], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))).ok();
+    let mut lic_prepared: Option<PreparedOp> = None;
+    if let Some((op, data)) = lic_op {
+        let hw: Option<&[String]> = if cache.hw_ok { Some(&cache.hw_usable) } else { None };
+        let rev = lic_read_row(&conn, "revocations", "main").ok().flatten();
+        let old_license = lic_read_row(&conn, "license", "main");
+        if op == "put" {
+            let raw = data.unwrap_or_default();
+            let new_rec: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|_| "سجل الترخيص ليس JSON صالحًا — لم يُحفظ شيء".to_string())?;
+            let old_ref = match &old_license { Ok(v) => v.as_ref(), Err(_) => None };
+            let stored = lic_transition(old_ref, &new_rec, hw, rev.as_ref(), lic_now_ms(), &LIC_PUBLIC_KEY, restore_shape != 0, g.locked)?;
+            lic_prepared = Some(PreparedOp { op: "put".to_string(), store: "license".to_string(), id: "main".to_string(), data: Some(stored.to_string()) });
+        } else {
+            match &old_license {
+                Ok(None) | Err(_) => {
+                    lic_prepared = Some(PreparedOp { op: "delete".to_string(), store: "license".to_string(), id: "main".to_string(), data: None });
+                }
+                Ok(Some(old_rec)) => {
+                    let tombstone = serde_json::json!({
+                        "installId": lic_str(old_rec, "installId"),
+                        "legacyInstallIds": old_rec.get("legacyInstallIds").cloned().unwrap_or(serde_json::json!([])),
+                        "trialStart": lic_num(old_rec, "trialStart"),
+                        "lastSeen": lic_num(old_rec, "lastSeen").max(lic_now_ms()),
+                        "code": "", "activatedAt": 0, "verifiedAt": 0,
+                        "verifiedExpiresAt": null, "verifiedType": "",
+                        "hw": lic_sanitize_hw(old_rec.get("hw")),
+                        "codeReissueCount": 0, "codeMachineId": "",
+                    });
+                    lic_prepared = Some(PreparedOp { op: "put".to_string(), store: "license".to_string(), id: "main".to_string(), data: Some(tombstone.to_string()) });
+                }
+            }
+        }
+    }
+    drop(cache);
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM kv_store WHERE (store,id) IN
+        (SELECT store,id FROM kv_import_stage WHERE token=?1 AND op='delete' AND store<>'license')",
+        params![token]).map_err(|e| e.to_string())?;
+    tx.execute("INSERT INTO kv_store (store,id,data)
+        SELECT store,id,COALESCE(data,'') FROM kv_import_stage WHERE token=?1 AND op='put' AND store<>'license'
+        ON CONFLICT(store,id) DO UPDATE SET data=excluded.data",
+        params![token]).map_err(|e| e.to_string())?;
+    if let Some(p) = &lic_prepared {
+        lic_execute_prepared(&tx, std::slice::from_ref(p))?;
+    }
+    tx.execute("DELETE FROM kv_import_stage WHERE token=?1", params![token]).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    lic_refresh_cache(&conn, &gate);
+    Ok(staged)
 }
 
 // ══════════ E32: إصدار المخطط والترقية ══════════
@@ -1456,6 +2111,7 @@ fn create_schema(conn: &Connection) -> Result<(), String> {
     .map_err(|e| format!("فشل إنشاء جدول kv_store: {}", e))?;
     conn.execute("CREATE INDEX IF NOT EXISTS idx_kv_store ON kv_store(store)", [])
         .map_err(|e| format!("فشل إنشاء الفهرس: {}", e))?;
+    ensure_perf_indexes(conn)?;
     Ok(())
 }
 
@@ -1550,6 +2206,9 @@ fn init_db(conn: &mut Connection, db_path: &std::path::Path) -> Result<(), Strin
         conn.pragma_update(None, "user_version", from)
             .map_err(|e| format!("تعذّر وسم إصدار المخطط: {}", e))?;
     }
+    // note55: additive performance indexes on existing books too. No schema
+    // version bump: an older build ignores them, so downgrade stays possible.
+    ensure_perf_indexes(conn)?;
     Ok(())
 }
 
@@ -2463,8 +3122,10 @@ fn update_apply(app: tauri::AppHandle, path: String) -> Result<(), String> {
 // بعد التحديث وإعادة التثبيت فوق النسخة، ومسح البيانات لا يمسّها (يبقيها
 // مع التفعيل). التنزيل من الواجهة (fetch + Range) والكتابة هنا بترتيب
 // offset صارم إلى <file>.part، ولا تفعيل قبل تحقق الحجم + SHA-256 هنا.
-// محرك llama.cpp sidecar غير مدمج في 1.1.92: infer يرفض بصراحة والواجهة
-// ترجع للمساعد المدمج. خطوة التشغيل المتبقية في docs/assistant-pack.md.
+// محرك llama.cpp sidecar مدمج منذ 1.3.5 (بند 40): llama-cli.exe + DLLs
+// بجانب ملف البرنامج في المثبّت الخفيف (tauri.light.conf.json)، يُجلب في
+// CI من إصدار مثبّت بالبصمة (tools/fetch-llama-engine.ps1). infer يشغّله
+// فعليًا على النموذج المنزّل؛ أي غياب/فشل ترجع الواجهة للمساعد المدمج.
 struct AssistantPackDir(std::path::PathBuf);
 const MAX_PACK_BYTES: u64 = 320 * 1000 * 1000;
 #[derive(serde::Serialize)]
@@ -2539,16 +3200,25 @@ fn assistant_pack_status(app: tauri::AppHandle, file_name: String, sha256: Strin
     let dir = assistant_pack_dir(&app)?;
     Ok(pack_status_in(&dir, &file_name, &sha256, size))
 }
+fn pack_begin_in(dir: &std::path::Path, file_name: &str, sha256: &str, size: u64) -> AssistantPackStatus {
+    let part = dir.join(format!("{}.part", file_name));
+    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    // جزء أكبر من الحجم المعلن لا يُستأنف منه — يُحذف ويبدأ التنزيل نظيفًا
+    // note47: a full-size .part whose digest is wrong is corrupt — discard
+    // it here so resume re-downloads instead of failing finalize forever.
+    if part_len > size
+        || (part_len == size && size > 0
+            && sha256_file(&part).map(|d| d != sha256).unwrap_or(true))
+    {
+        let _ = std::fs::remove_file(&part);
+    }
+    pack_status_in(dir, file_name, sha256, size)
+}
 #[tauri::command]
 fn assistant_pack_begin(app: tauri::AppHandle, file_name: String, sha256: String, size: u64) -> Result<AssistantPackStatus, String> {
     pack_args_ok(&file_name, &sha256, size)?;
     let dir = assistant_pack_dir(&app)?;
-    let part = dir.join(format!("{}.part", file_name));
-    // جزء أكبر من الحجم المعلن لا يُستأنف منه — يُحذف ويبدأ التنزيل نظيفًا
-    if std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) > size {
-        let _ = std::fs::remove_file(&part);
-    }
-    Ok(pack_status_in(&dir, &file_name, &sha256, size))
+    Ok(pack_begin_in(&dir, &file_name, &sha256, size))
 }
 #[tauri::command]
 fn assistant_pack_truncate(app: tauri::AppHandle, file_name: String) -> Result<(), String> {
@@ -2587,10 +3257,7 @@ fn assistant_pack_write_chunk(app: tauri::AppHandle, file_name: String, offset: 
     let _ = f.sync_all();
     Ok(existing + bytes.len() as u64)
 }
-#[tauri::command]
-fn assistant_pack_finalize(app: tauri::AppHandle, file_name: String, sha256: String, size: u64) -> Result<AssistantPackStatus, String> {
-    pack_args_ok(&file_name, &sha256, size)?;
-    let dir = assistant_pack_dir(&app)?;
+fn pack_finalize_in(dir: &std::path::Path, file_name: &str, sha256: &str, size: u64) -> Result<AssistantPackStatus, String> {
     let part = dir.join(format!("{}.part", file_name));
     let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
     if part_len != size {
@@ -2598,29 +3265,151 @@ fn assistant_pack_finalize(app: tauri::AppHandle, file_name: String, sha256: Str
     }
     let digest = sha256_file(&part)?;
     if digest != sha256 {
-        return Err("بصمة حزمة المساعد لا تطابق المعلنة — لم تُفعَّل، والجزء باقٍ للاستئناف أو الحذف اليدوي".to_string());
+        // note47: heal — a corrupt full-size part can never finalize;
+        // delete it so the next attempt re-downloads from zero.
+        let _ = std::fs::remove_file(&part);
+        return Err("بصمة حزمة المساعد لا تطابق المعلنة — لم تُفعَّل، وحُذف الجزء التالف لإعادة التنزيل".to_string());
     }
-    let final_path = dir.join(&file_name);
+    let final_path = dir.join(file_name);
     let _ = std::fs::remove_file(&final_path);
     std::fs::rename(&part, &final_path).map_err(|e| format!("تعذّر تفعيل حزمة المساعد: {}", e))?;
     let meta = serde_json::json!({"fileName": file_name, "sha256": sha256, "size": size});
-    std::fs::write(pack_meta_path(&dir), meta.to_string())
+    std::fs::write(pack_meta_path(dir), meta.to_string())
         .map_err(|e| format!("تعذّر حفظ بيانات حزمة المساعد: {}", e))?;
-    Ok(pack_status_in(&dir, &file_name, &sha256, size))
+    Ok(pack_status_in(dir, file_name, sha256, size))
 }
 #[tauri::command]
-fn assistant_pack_infer(app: tauri::AppHandle, file_name: String, prompt: String) -> Result<String, String> {
+fn assistant_pack_finalize(app: tauri::AppHandle, file_name: String, sha256: String, size: u64) -> Result<AssistantPackStatus, String> {
+    pack_args_ok(&file_name, &sha256, size)?;
+    let dir = assistant_pack_dir(&app)?;
+    pack_finalize_in(&dir, &file_name, &sha256, size)
+}
+// 1.3.5 بند 40: تشغيل فعلي بمحرك llama.cpp sidecar المدمج. المحرك
+// llama-cli.exe بجانب ملف البرنامج (externalBin) ومكتباته DLL بجانبه
+// (resources مسطّحة)، فيجدها ويندوز في مجلد المحرك نفسه. بدائل البحث:
+// RIKAZ_LLAMA_CLI (تطوير/اختبار)، مجلد الموارد، مجلد الحزمة.
+fn llama_engine_candidates(app: &tauri::AppHandle, pack_dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(v) = std::env::var("RIKAZ_LLAMA_CLI") {
+        if !v.trim().is_empty() { out.push(std::path::PathBuf::from(v)); }
+    }
+    let exe_name = if cfg!(windows) { "llama-cli.exe" } else { "llama-cli" };
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            out.push(dir.join(exe_name));
+            out.push(dir.join("binaries").join(exe_name));
+        }
+    }
+    if let Ok(res) = app.path().resource_dir() {
+        out.push(res.join(exe_name));
+        out.push(res.join("binaries").join(exe_name));
+    }
+    out.push(pack_dir.join(exe_name));
+    out
+}
+fn llama_engine_path(app: &tauri::AppHandle, pack_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    llama_engine_candidates(app, pack_dir).into_iter().find(|p| p.is_file())
+}
+// مخرجات llama-cli --simple-io -st: بانر، ثم "> <النص>"، ثم الرد، ثم
+// "[ Prompt: ... ]" و"Exiting...". الرد هو ما بعد النص المُدخل نفسه
+// وقبل سطر الأداء؛ أي شكل غير ذلك خطأ صريح ترجع بعده الواجهة للمدمج.
+fn llama_parse_output(stdout: &str, prompt: &str) -> Result<String, String> {
+    let after = stdout
+        .split_once(prompt)
+        .map(|(_, rest)| rest)
+        .ok_or_else(|| "مخرجات محرك المساعد غير مفهومة".to_string())?;
+    let mut text = after;
+    for marker in ["\n[ Prompt:", "\nExiting..."] {
+        if let Some(i) = text.find(marker) { text = &text[..i]; }
+    }
+    let text = text.trim().trim_start_matches('>').trim();
+    if text.is_empty() {
+        return Err("محرك المساعد لم يرد".to_string());
+    }
+    Ok(text.chars().take(4000).collect())
+}
+fn llama_run(engine: &std::path::Path, model: &std::path::Path, prompt: &str) -> Result<String, String> {
+    use std::io::Read;
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+    let mut cmd = std::process::Command::new(engine);
+    cmd.arg("-m").arg(model)
+        .args(["--simple-io", "-sys",
+            "أعد صياغة جملة المستخدم بالعامية المصرية. حافظ على كل الأرقام والأسماء كما هي تمامًا. لا تحذف أي معلومة. اكتب الجملة الجديدة فقط بدون أي مقدمة.",
+            "-p", prompt, "-st", "--no-display-prompt", "--log-disable", "--no-perf",
+            "-c", "2048", "-n", "160", "--temp", "0", "--seed", "42"])
+        .arg("-t").arg(threads.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    if let Some(dir) = engine.parent() { cmd.current_dir(dir); }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: لا نافذة سوداء
+    }
+    let mut child = cmd.spawn()
+        .map_err(|e| format!("تعذّر تشغيل محرك المساعد: {}", e))?;
+    // قارئان منفصلان: أنبوب ممتلئ لا يعلّق المحرك ولا البرنامج
+    let mut out_pipe = child.stdout.take()
+        .ok_or_else(|| "تعذّرت قراءة مخرجات محرك المساعد".to_string())?;
+    let mut err_pipe = child.stderr.take()
+        .ok_or_else(|| "تعذّرت قراءة أخطاء محرك المساعد".to_string())?;
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = out_pipe.read_to_end(&mut buf);
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = err_pipe.read_to_end(&mut buf);
+        buf
+    });
+    // مهلة صارمة: نموذج 350M يرد في ثوانٍ؛ 120 ثانية سقف جهاز ضعيف،
+    // وبعدها يُقتل المحرك وترجع الواجهة للمساعد المدمج — لا تعليق أبدًا.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return Err("محرك المساعد تأخر أكثر من 120 ثانية — أُوقف".to_string());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(format!("تعذّر انتظار محرك المساعد: {}", e)),
+        }
+    };
+    let stdout = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).to_string();
+    let stderr = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).to_string();
+    if !status.success() {
+        let tail: String = stderr.chars().rev().take(300).collect::<String>()
+            .chars().rev().collect();
+        return Err(format!("محرك المساعد فشل ({}): {}", status, tail.trim()));
+    }
+    llama_parse_output(&stdout, prompt)
+}
+#[tauri::command]
+async fn assistant_pack_infer(app: tauri::AppHandle, file_name: String, prompt: String) -> Result<String, String> {
     if !pack_file_name_ok(&file_name) {
         return Err("اسم ملف حزمة المساعد غير مسموح".to_string());
     }
     check_len("نص المساعد", prompt.len(), 64 * 1024)?;
     let dir = assistant_pack_dir(&app)?;
-    if !dir.join(&file_name).is_file() {
+    let model = dir.join(&file_name);
+    if !model.is_file() {
         return Err("حزمة المساعد غير منزّلة".to_string());
     }
-    // 1.1.92: آلية التنزيل/التحقق/البقاء كاملة، ومحرك llama.cpp sidecar
-    // خطوة تشغيل لاحقة مسمّاة — لا ادعاء تشغيل بلا محرك مدمج ومختبَر.
-    Err("محرك المساعد الاختياري (llama.cpp sidecar) غير مدمج في هذه النسخة بعد".to_string())
+    let engine = llama_engine_path(&app, &dir)
+        .ok_or_else(|| "محرك المساعد (llama-cli) غير موجود بجانب البرنامج".to_string())?;
+    // خارج خيط الواجهة: الاستدلال ثوانٍ، والبرنامج يبقى مستجيبًا
+    tauri::async_runtime::spawn_blocking(move || llama_run(&engine, &model, &prompt))
+        .await
+        .map_err(|e| format!("تعذّر تشغيل مهمة المساعد: {}", e))?
 }
 #[cfg(test)]
 mod assistant_pack_tests {
@@ -2636,6 +3425,15 @@ mod assistant_pack_tests {
         assert!(pack_args_ok("m.gguf", &"a".repeat(64), 10).is_err());
     }
     #[test]
+    fn llama_output_parsed_after_prompt_echo() {
+        let prompt = "مبيعات اليوم: 1,500.00 جنيه (3 فاتورة).";
+        let stdout = format!("Loading model...\nbanner\n\n> {}\nمبيعات النهارده: 1,500.00 جنيه (3 فاتورة).\n\n[ Prompt: 177.8 t/s | Generation: 30.6 t/s ]\n\nExiting...\n", prompt);
+        assert_eq!(llama_parse_output(&stdout, prompt).unwrap(),
+            "مبيعات النهارده: 1,500.00 جنيه (3 فاتورة).");
+        assert!(llama_parse_output("banner only", prompt).is_err());
+        assert!(llama_parse_output(&format!("> {}\n\n[ Prompt: 1 t/s ]", prompt), prompt).is_err());
+    }
+    #[test]
     fn pack_status_part_and_installed() {
         let dir = std::env::temp_dir().join(format!("rikaz-pack-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -2648,6 +3446,30 @@ mod assistant_pack_tests {
             serde_json::json!({"fileName":"m.gguf","sha256":"a".repeat(64),"size":10}).to_string()).unwrap();
         let s = pack_status_in(&dir, "m.gguf", &"a".repeat(64), 10);
         assert!(s.installed && s.bytes == 10);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn pack_corrupt_full_size_part_heals() {
+        // note47: full-size but wrong digest -> finalize deletes the part,
+        // and begin discards it too, so re-download starts from zero.
+        let dir = std::env::temp_dir().join(format!("rikaz-pack-heal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("m.gguf.part"), vec![7u8; 10]).unwrap();
+        let err = pack_finalize_in(&dir, "m.gguf", &"a".repeat(64), 10).unwrap_err();
+        assert!(err.contains("بصمة"));
+        assert!(!dir.join("m.gguf.part").exists(), "corrupt part must be deleted");
+        std::fs::write(dir.join("m.gguf.part"), vec![7u8; 10]).unwrap();
+        let s = pack_begin_in(&dir, "m.gguf", &"a".repeat(64), 10);
+        assert_eq!(s.part_bytes, 0, "begin must discard corrupt full-size part");
+        // a correct full-size part survives begin and finalizes
+        let data = vec![3u8; 10];
+        std::fs::write(dir.join("m.gguf.part"), &data).unwrap();
+        let digest = sha256_file(&dir.join("m.gguf.part")).unwrap();
+        let s = pack_begin_in(&dir, "m.gguf", &digest, 10);
+        assert_eq!(s.part_bytes, 10);
+        let s = pack_finalize_in(&dir, "m.gguf", &digest, 10).unwrap();
+        assert!(s.installed);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -3046,6 +3868,58 @@ mod hw_tests {
 }
 
 
+// note57: wipe also removes the app-dir leftovers that carry the old book:
+// pre-migration DB copies (rikaz_db_before_v*.db), before-repair copies and
+// crash/error logs. Only exact name shapes, only regular files, never the
+// live DB, licence anchor or assistant pack.
+#[derive(serde::Serialize)]
+struct WipeFilesResult { deleted: Vec<String>, errors: Vec<String> }
+fn wipe_app_files_in(dir: &std::path::Path) -> WipeFilesResult {
+    let mut deleted = Vec::new();
+    let mut errors = Vec::new();
+    let is_target = |name: &str| -> bool {
+        if matches!(name, "crash.log" | "startup-error.log" | "integrity-warning.log") {
+            return true;
+        }
+        if let Some(rest) = name.strip_prefix("rikaz_db_before_v") {
+            let stem = rest.strip_suffix(".db")
+                .or_else(|| rest.strip_suffix(".db-wal"))
+                .or_else(|| rest.strip_suffix(".db-shm"));
+            return stem.map(|t| !t.is_empty()
+                && t.chars().all(|c| c.is_ascii_digit() || c == '_')).unwrap_or(false);
+        }
+        name.starts_with("rosetta.db.before-repair-")
+    };
+    match std::fs::read_dir(dir) {
+        Ok(rd) => {
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !is_target(&name) { continue; }
+                match entry.file_type() {
+                    Ok(ft) if ft.is_file() => match std::fs::remove_file(entry.path()) {
+                        Ok(()) => deleted.push(name),
+                        Err(_) => errors.push(name),
+                    },
+                    _ => errors.push(name),
+                }
+            }
+        }
+        Err(_) => errors.push(dir.display().to_string()),
+    }
+    let upd_log = dir.join("updates").join("update-install.log");
+    if upd_log.is_file() {
+        match std::fs::remove_file(&upd_log) {
+            Ok(()) => deleted.push("updates/update-install.log".to_string()),
+            Err(_) => errors.push("updates/update-install.log".to_string()),
+        }
+    }
+    WipeFilesResult { deleted, errors }
+}
+#[tauri::command]
+fn wipe_app_files(app_dir: State<AppDir>) -> WipeFilesResult {
+    wipe_app_files_in(&app_dir.0)
+}
+
 fn heavy_startup(handle: &tauri::AppHandle) {
             // E22: مجلد البيانات المحلي (AppData\Local) بدل Roaming — Roaming يتزامن مع سيرفر الدومين
             let app_dir = match handle.path().app_local_data_dir() {
@@ -3235,6 +4109,7 @@ fn heavy_startup(handle: &tauri::AppHandle) {
                 fail_startup(&app_dir, &format!("تعذّر إنشاء مجلد التحديثات: {}", e));
             }
             handle.manage(UpdatesDir(updates));
+            handle.manage(AppDir(app_dir.clone()));
             handle.manage(UpdateVerified(std::sync::Mutex::new(None)));
 }
 
@@ -3308,8 +4183,9 @@ fn main() {
             // migration/integrity/DB work runs on a worker thread (N-27).
             let t0 = std::time::Instant::now();
             app.manage(LicGateState(Mutex::new(LicGateCache::default())));
+            app.manage(StreamWriteState(Mutex::new(std::collections::HashMap::new())));
             app.manage(StartupState(Mutex::new(StartupInfo{
-                ready:false, error:String::new(),
+                ready:false, frontend_ready:false, error:String::new(),
                 timings:vec![("setup".to_string(), 0)],
             })));
             if let Some(w) = app.get_webview_window("loading") { let _ = w.show(); let _ = w.set_focus(); }
@@ -3323,18 +4199,29 @@ fn main() {
                         g.timings.push(("heavyStartup".to_string(), ms));
                     }
                 }
+                // Show main only once the frontend splash is ready (no white
+                // unpainted window); watchdog: 15s max, then show anyway.
+                let wait0 = std::time::Instant::now();
+                loop {
+                    let fe = handle.try_state::<StartupState>()
+                        .and_then(|st| st.0.lock().ok().map(|g| g.frontend_ready))
+                        .unwrap_or(false);
+                    if fe || wait0.elapsed() >= std::time::Duration::from_secs(15) { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
                 if let Some(w) = handle.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
                 if let Some(w) = handle.get_webview_window("loading") { let _ = w.close(); }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            kv_get, kv_put, kv_delete, kv_get_all, kv_count, kv_atomic, kv_list_stores, kv_raw_rows,
+            kv_get, kv_put, kv_delete, kv_get_all, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals,
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
+            backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
-            hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, revocation_apply, open_whatsapp,
-            assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
+            hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, frontend_ready, revocation_apply, open_whatsapp, reveal_saved_file,
+            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| fail_startup(&std::env::temp_dir(), &format!("تعذّر تشغيل التطبيق: {}", e)));
@@ -3422,6 +4309,37 @@ fn kv_raw_rows(state: State<DbState>, store: String) -> Result<Vec<RawRow>, Stri
         out.push(v);
     }
     Ok(out)
+}
+
+// note56: keyset-paged raw rows for chunked export. Byte budget per page so a
+// store of any size crosses IPC in bounded pieces; at least one row always
+// returns (a single row may itself be up to MAX_DATA_BYTES).
+fn kv_raw_rows_page_conn(conn: &Connection, store: &str, after_id: Option<&str>, limit: usize) -> Result<RawRowsPage, String> {
+    check_store(store)?;
+    let limit = limit.clamp(1, MAX_PAGE_ROWS);
+    let after = after_id.unwrap_or("");
+    let mut stmt = conn.prepare(
+        "SELECT id, data FROM kv_store WHERE store = ?1 AND id > ?2 ORDER BY id LIMIT ?3")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![store, after, (limit + 1) as i64], |row| {
+        Ok(RawRow { id: row.get::<_, String>(0)?, data: row.get::<_, String>(1)? })
+    }).map_err(|e| e.to_string())?;
+    let mut out: Vec<RawRow> = Vec::new();
+    let mut total = 0usize;
+    let mut more = false;
+    for r in rows {
+        let v = r.map_err(|e| e.to_string())?;
+        if out.len() >= limit || (!out.is_empty() && total + v.data.len() > MAX_PAGE_BYTES) { more = true; break; }
+        total += v.data.len();
+        out.push(v);
+    }
+    let next_after = if more { out.last().map(|r| r.id.clone()) } else { None };
+    Ok(RawRowsPage { done: !more, next_after, rows: out })
+}
+#[tauri::command]
+fn kv_raw_rows_page(state: State<DbState>, store: String, after_id: Option<String>, limit: usize) -> Result<RawRowsPage, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_raw_rows_page_conn(&conn, &store, after_id.as_deref(), limit)
 }
 
 // ── قائمة أسماء مخازن البيانات الموجودة فعلياً في قاعدة البيانات ──
@@ -3645,6 +4563,13 @@ fn backup_write(state: State<BackupDir>, dir: String, filename: String, content:
 // كانت تُتبع في أوامر النسخ (is_file) بخلاف مسار التحديث الذي كان يفحصها صراحةً.
 const MAX_BACKUP_BYTES: usize = 256 * 1024 * 1024;
 const MAX_DIALOG_BYTES: usize = 256 * 1024 * 1024;
+// note56 chunked backup/export/import: per-chunk caps stay small; the whole
+// file ceiling is a sanity bound only (4 GiB), not a shop-size limit.
+const MAX_STREAM_TOTAL: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_STREAM_CHUNK: usize = 8 * 1024 * 1024;
+const MAX_PAGE_ROWS: usize = 1000;
+const MAX_PAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_STAGE_CHUNK_OPS: usize = 10000;
 
 fn check_file_bytes(len: usize, cap: usize, what: &str) -> Result<(), String> {
     if len > cap {
@@ -3748,6 +4673,156 @@ fn backup_delete(state: State<BackupDir>, db: State<DbState>, gate: State<LicGat
         return Ok(());
     }
     std::fs::remove_file(&p).map_err(|e| format!("تعذر حذف الملف: {}", e))
+}
+
+// note56: chunked file write/read. JS never supplies a path after begin —
+// the session holds tmp+final, chunks append at a strict offset, finish
+// fsyncs, verifies the incremental hash against the file on disk, renames.
+// No licence gate on writing/reading a backup (export must work locked);
+// only backup_delete is gated, unchanged.
+fn stream_begin(sessions: &State<StreamWriteState>, final_path: std::path::PathBuf, no_overwrite: bool) -> Result<StreamBegin, String> {
+    if no_overwrite && final_path.exists() {
+        return Err(format!("يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}", final_path.display()));
+    }
+    let parent = final_path.parent().ok_or("مسار الملف غير صالح")?.to_path_buf();
+    std::fs::create_dir_all(&parent).map_err(|e| format!("تعذّر إنشاء المجلد: {}", e))?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|x| x.as_nanos()).unwrap_or(0);
+    let fname = final_path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tmp = parent.join(format!("{}.rikaz-{}.tmp", fname, stamp));
+    reject_symlink(&tmp, "الملف المؤقت")?;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)
+        .map_err(|e| format!("تعذّر كتابة الملف: {}", e))?;
+    let token = stream_token();
+    let path = final_path.to_string_lossy().to_string();
+    sessions.0.lock().map_err(|e| e.to_string())?.insert(token.clone(),
+        StreamSession { tmp, final_path, bytes: 0, hasher: Sha256::new(), no_overwrite });
+    Ok(StreamBegin { token, path })
+}
+#[tauri::command]
+fn backup_write_begin(sessions: State<StreamWriteState>, state: State<BackupDir>, dir: String, filename: String) -> Result<StreamBegin, String> {
+    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) {
+        return Err("اسم ملف غير مسموح".to_string());
+    }
+    let d = allowed_backup_dir(&state, &dir)?;
+    stream_begin(&sessions, d.join(&filename), true)
+}
+#[tauri::command]
+fn save_dialog_write_begin(sessions: State<StreamWriteState>, filename: String) -> Result<Option<StreamBegin>, String> {
+    check_dialog_filename(&filename)?;
+    let ext = if filename.ends_with(".json") { "json" } else if filename.ends_with(".csv") { "csv" } else { "txt" };
+    let path = rfd::FileDialog::new().set_file_name(&filename).add_filter(ext, &[ext]).save_file();
+    match path {
+        Some(p) => Ok(Some(stream_begin(&sessions, p, false)?)),
+        None => Ok(None),
+    }
+}
+#[tauri::command]
+fn stream_write_chunk(sessions: State<StreamWriteState>, token: String, offset: u64, content: String) -> Result<u64, String> {
+    check_len("جزء الكتابة", content.len(), MAX_STREAM_CHUNK)?;
+    let mut map = sessions.0.lock().map_err(|e| e.to_string())?;
+    let sess = map.get_mut(&token).ok_or("جلسة كتابة غير معروفة — أعد المحاولة")?;
+    if offset != sess.bytes {
+        return Err(format!("جزء كتابة بترتيب خاطئ (المتوقع {} وصل {}) — لم يُكتب", sess.bytes, offset));
+    }
+    if sess.bytes + content.len() as u64 > MAX_STREAM_TOTAL {
+        return Err(format!("الملف أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL));
+    }
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().append(true).open(&sess.tmp)
+        .map_err(|e| format!("تعذّر كتابة الملف: {}", e))?;
+    f.write_all(content.as_bytes()).map_err(|e| format!("تعذّر كتابة الملف: {}", e))?;
+    sess.hasher.update(content.as_bytes());
+    sess.bytes += content.len() as u64;
+    Ok(sess.bytes)
+}
+#[tauri::command]
+fn stream_write_finish(sessions: State<StreamWriteState>, token: String, expected_bytes: u64, expected_sha256: String) -> Result<FileWriteResult, String> {
+    let sess = sessions.0.lock().map_err(|e| e.to_string())?.remove(&token)
+        .ok_or("جلسة كتابة غير معروفة — أعد المحاولة")?;
+    let fail = |sess: &StreamSession, msg: String| -> String { let _ = std::fs::remove_file(&sess.tmp); msg };
+    if sess.bytes != expected_bytes {
+        return Err(fail(&sess, format!("حجم الملف المكتوب لا يطابق المتوقع ({} / {}) — لم يُحفظ", sess.bytes, expected_bytes)));
+    }
+    let sha: String = sess.hasher.clone().finalize().iter().map(|b| format!("{:02x}", b)).collect();
+    if !expected_sha256.is_empty() && sha != expected_sha256.to_lowercase() {
+        return Err(fail(&sess, "بصمة الملف المكتوب لا تطابق محتواه — لم يُحفظ".to_string()));
+    }
+    {
+        let f = std::fs::OpenOptions::new().write(true).open(&sess.tmp)
+            .map_err(|e| fail(&sess, format!("تعذّر تثبيت الملف على القرص: {}", e)))?;
+        f.sync_all().map_err(|e| fail(&sess, format!("تعذّر تثبيت الملف على القرص: {}", e)))?;
+    }
+    let written = std::fs::metadata(&sess.tmp).map_err(|e| fail(&sess, e.to_string()))?.len();
+    if written != sess.bytes {
+        return Err(fail(&sess, "لم يُكتب الملف كاملاً".to_string()));
+    }
+    if sess.no_overwrite && sess.final_path.exists() {
+        return Err(fail(&sess, format!("يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}", sess.final_path.display())));
+    }
+    std::fs::rename(&sess.tmp, &sess.final_path)
+        .map_err(|e| fail(&sess, format!("تعذّر حفظ الملف: {}", e)))?;
+    if let Some(parent) = sess.final_path.parent() { sync_dir(parent); }
+    let disk_sha = sha256_file(&sess.final_path)?;
+    if disk_sha != sha {
+        return Err("بصمة الملف على القرص لا تطابق ما كُتب".to_string());
+    }
+    let read_back = std::fs::metadata(&sess.final_path).map_err(|e| e.to_string())?.len();
+    if read_back != sess.bytes {
+        return Err("حجم الملف بعد الحفظ لا يطابق ما كُتب".to_string());
+    }
+    Ok(FileWriteResult { path: sess.final_path.to_string_lossy().to_string(), bytes: read_back, sha256: disk_sha })
+}
+#[tauri::command]
+fn stream_write_abort(sessions: State<StreamWriteState>, token: String) -> Result<(), String> {
+    if let Some(sess) = sessions.0.lock().map_err(|e| e.to_string())?.remove(&token) {
+        let _ = std::fs::remove_file(&sess.tmp);
+    }
+    Ok(())
+}
+fn backup_file_checked(state: &State<BackupDir>, dir: &str, filename: &str) -> Result<std::path::PathBuf, String> {
+    if !is_auto_backup_name(filename) && !is_pre_import_name(filename) {
+        return Err("اسم ملف غير مسموح".to_string());
+    }
+    let d = allowed_backup_dir(state, dir)?;
+    let p = d.join(filename);
+    reject_symlink(&p, "ملف النسخة")?;
+    if !p.is_file() { return Err(format!("الملف غير موجود: {}", filename)); }
+    Ok(p)
+}
+#[tauri::command]
+fn backup_stat(state: State<BackupDir>, dir: String, filename: String) -> Result<BackupStat, String> {
+    let p = backup_file_checked(&state, &dir, &filename)?;
+    let bytes = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
+    if bytes > MAX_STREAM_TOTAL { return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL)); }
+    Ok(BackupStat { bytes, sha256: sha256_file(&p)? })
+}
+#[tauri::command]
+fn backup_read_chunk(state: State<BackupDir>, dir: String, filename: String, offset: u64, length: u64) -> Result<FileChunk, String> {
+    let p = backup_file_checked(&state, &dir, &filename)?;
+    let total = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
+    if total > MAX_STREAM_TOTAL { return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL)); }
+    let want = length.clamp(1, MAX_STREAM_CHUNK as u64);
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(&p).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
+    f.seek(SeekFrom::Start(offset)).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
+    let mut buf = vec![0u8; want as usize];
+    let mut got = 0usize;
+    while got < buf.len() {
+        let n = f.read(&mut buf[got..]).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
+        if n == 0 { break; }
+        got += n;
+    }
+    buf.truncate(got);
+    // chunks are cut on UTF-8 boundaries by the caller (JS re-slices); a split
+    // multi-byte char is returned lossy-free by backing off to the boundary.
+    let mut end = buf.len();
+    if offset + (end as u64) < total {
+        while end > 0 && std::str::from_utf8(&buf[..end]).is_err() { end -= 1; }
+        if end == 0 { return Err("تعذّرت قراءة الملف: ترميز غير صالح".to_string()); }
+    }
+    let content = String::from_utf8(buf[..end].to_vec())
+        .map_err(|_| "تعذّرت قراءة الملف: ترميز غير صالح".to_string())?;
+    Ok(FileChunk { bytes: end as u64, eof: offset + (end as u64) >= total, total, content })
 }
 
 // R-069: اختبارات حدود الثقة. دوال نقية، فلا تحتاج نافذة ولا تطبيق Tauri - وهذا ما يجعلها تعمل على أي
@@ -4275,6 +5350,90 @@ mod tests {
             ]
         );
     }
+    // note55: page/search/balance reads run inside SQLite. A corrupt row is
+    // skipped (never a startup/index failure), totals cover the whole filter,
+    // and only the requested page of list fields comes back.
+    #[test]
+    fn doc_page_searches_and_pages_without_loading_the_book() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        for i in 1..=50 {
+            conn.execute(
+                "INSERT INTO kv_store (store,id,data) VALUES ('invoices',?1,?2)",
+                params![i.to_string(), format!(
+                    "{{\"id\":{},\"num\":{},\"refNum\":\"R-{}\",\"date\":\"2026-01-{:02}\",\"clientId\":{},\"delegateId\":1,\"net\":100,\"paid\":40,\"remain\":60,\"items\":[{{\"prodId\":1,\"qty\":1}}]}}",
+                    i, 1000 + i, 9000 + i, (i % 28) + 1, i % 5)],
+            ).unwrap();
+        }
+        conn.execute("INSERT INTO kv_store (store,id,data) VALUES ('invoices','bad','{broken')", []).unwrap();
+        ensure_perf_indexes(&conn).unwrap(); // corrupt row must not block indexes
+        let req = |q: &str, limit: i64, offset: i64| DocPageReq {
+            store: "invoices".into(), query: q.into(), from: String::new(), to: String::new(),
+            client_ids: vec![], delegate_id: None, exact_ref: None,
+            prefix: "INV".into(), limit, offset,
+        };
+        let page = kv_doc_page_conn(&conn, &req("", 20, 0)).unwrap();
+        assert_eq!(page.total, 50);
+        assert_eq!(page.rows.len(), 20);
+        assert_eq!(page.rows[0]["num"], serde_json::json!(1050.0));
+        assert!(page.rows[0].get("items").is_none(), "list page carries no items");
+        let by_ref = kv_doc_page_conn(&conn, &req("r-9042", 20, 0)).unwrap();
+        assert_eq!(by_ref.total, 1);
+        let by_num = kv_doc_page_conn(&conn, &req("inv-1042", 20, 0)).unwrap();
+        assert_eq!(by_num.total, 1);
+        let mut by_client = req("", 20, 0);
+        by_client.query = "عميل".into();
+        by_client.client_ids = vec!["2".into()];
+        assert_eq!(kv_doc_page_conn(&conn, &by_client).unwrap().total, 10);
+        let past_end = kv_doc_page_conn(&conn, &req("", 20, 60)).unwrap();
+        assert_eq!(past_end.total, 50);
+        assert!(past_end.rows.is_empty());
+    }
+
+    #[test]
+    fn balance_totals_match_the_frontend_rules() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        let put = |store: &str, id: &str, data: &str| {
+            conn.execute("INSERT INTO kv_store (store,id,data) VALUES (?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put("invoices", "1", "{\"clientId\":7,\"net\":1000,\"paid\":300}");
+        put("invoices", "2", "{\"clientId\":7,\"net\":500,\"paid\":0}");
+        put("returns", "1", "{\"clientId\":7,\"total\":200,\"cashRefunded\":50}");
+        put("adjustments", "1", "{\"clientId\":7,\"kind\":\"increase\",\"amount\":100}");
+        put("adjustments", "2", "{\"clientId\":null,\"kind\":\"decrease\",\"amount\":999}");
+        put("collections", "1", "{\"clientId\":7,\"amount\":400}");
+        put("openings", "1", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":250}");
+        put("invoices", "bad", "{broken");
+        let rows = kv_balance_totals_conn(&conn).unwrap();
+        let r = rows.iter().find(|r| r.client_id == "7").unwrap();
+        assert_eq!((r.sales, r.paid, r.returns, r.cash_refunded, r.adjustments, r.opening),
+                   (1500.0, 700.0, 150.0, 50.0, -100.0, 250.0));
+        // note57: a string amount ("1,234.56" / Arabic digits) refuses the
+        // aggregate so the frontend's exact n2 computation decides.
+        put("invoices", "3", "{\"clientId\":7,\"net\":\"1,234.56\",\"paid\":0}");
+        assert!(kv_balance_totals_conn(&conn).is_err());
+    }
+
+    #[test]
+    fn wipe_app_files_removes_only_named_leftovers() {
+        let dir = std::env::temp_dir().join(format!("rikaz-wipe57-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("updates")).unwrap();
+        for n in ["rikaz_db_before_v1_123.db", "rikaz_db_before_v2_9.db-wal",
+                  "rosetta.db.before-repair-42", "crash.log", "startup-error.log",
+                  "integrity-warning.log", "rosetta.db", "rikaz_db_before_vX.db"] {
+            std::fs::write(dir.join(n), "x").unwrap();
+        }
+        std::fs::write(dir.join("updates").join("update-install.log"), "x").unwrap();
+        let r = wipe_app_files_in(&dir);
+        assert_eq!(r.deleted.len(), 7, "{:?}", r.deleted);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(dir.join("rosetta.db").exists());
+        assert!(dir.join("rikaz_db_before_vX.db").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     // ── R-072/R-086 licence gate ────────────────────────────────────────────
     fn lic_test_rec(extra: serde_json::Value) -> serde_json::Value {
         let mut rec = serde_json::json!({
@@ -4564,27 +5723,37 @@ mod tests {
         assert!(wa_url_allowed(&long).is_err());
     }
 
+    #[test]
+    fn binary_save_kind_pdf_and_xlsx() {
+        // note 10: a real PDF (magic + EOF) saves as pdf, Excel still xlsx,
+        // and extension/magic mismatches are refused before any dialog.
+        assert_eq!(binary_save_kind("كشف حساب.pdf", b"%PDF-1.4\n%%EOF\n").unwrap(), "pdf");
+        assert_eq!(binary_save_kind("تقرير.xlsx", b"PK\x03\x04rest").unwrap(), "xlsx");
+        assert!(binary_save_kind("كشف حساب.pdf", b"PK\x03\x04rest").is_err());
+        assert!(binary_save_kind("تقرير.xlsx", b"%PDF-1.4\n%%EOF\n").is_err());
+        assert!(binary_save_kind("كشف حساب.pdf", b"%PDF-1.4 no eof").is_err());
+        assert!(binary_save_kind("ملف.txt", b"%PDF-1.4\n%%EOF\n").is_err());
+        assert!(reveal_path_allowed("C:\\Reports\\كشف حساب.txt").is_err());
+        assert!(reveal_path_allowed("C:\\Reports\\غير موجود.pdf").is_err());
+    }
+
 }
 
-// EXT-180: binary save (native .xlsx) — base64 in, atomic write + read-back hash, .xlsx only
+// EXT-180 + note 10: binary save (native .xlsx, report .pdf) — base64 in,
+// atomic write + read-back hash; extension and magic must agree.
 #[tauri::command]
 fn save_file_dialog_base64(filename: String, content_base64: String) -> Result<Option<FileWriteResult>, String> {
     check_dialog_filename(&filename)?;
-    if !filename.to_lowercase().ends_with(".xlsx") {
-        return Err("الحفظ الثنائي لملفات Excel ‏(.xlsx) فقط".to_string());
-    }
     let bytes = b64_decode(&content_base64)?;
     check_file_bytes(bytes.len(), MAX_DIALOG_BYTES, "الملف المكتوب")?;
-    if bytes.len() < 4 || &bytes[0..2] != b"PK" {
-        return Err("محتوى Excel غير صالح — لم يُكتب شيء".to_string());
-    }
+    let ext = binary_save_kind(&filename, &bytes)?;
     let path = rfd::FileDialog::new()
         .set_file_name(&filename)
-        .add_filter("xlsx", &["xlsx"])
+        .add_filter(ext, &[ext])
         .save_file();
     let p = match path { Some(p) => p, None => return Ok(None) };
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let tmp = p.with_extension(format!("xlsx.rikaz-{}.tmp", stamp));
+    let tmp = p.with_extension(format!("{}.rikaz-{}.tmp", ext, stamp));
     reject_symlink(&tmp, "الملف المؤقت")?;
     {
         use std::io::Write;

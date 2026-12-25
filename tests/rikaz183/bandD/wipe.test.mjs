@@ -42,7 +42,7 @@ function seedDb() {
   };
   // every known business store + extras, distinctive rows (incl. a corrupt row)
   for (const st of [...BACKUP_STORES, ...B1_EXTRA_STORES]) {
-    if (st === 'license') continue;
+    if (st === 'license' || st === 'revocations' || st === 'counters') continue; // seeded explicitly below
     put(st, 'seed-1', { id: 'seed-1', name: MARK + '-' + st, amount: 12345 });
     put(st, 'seed-2', { id: 'seed-2', note: MARK });
   }
@@ -158,8 +158,8 @@ test('wipe simulation: seed everything -> wipe -> empty everywhere except licenc
   };
   const br = await W.wipeBrowserState(env, LIC_LS_KEY, B1_LOCAL_KEYS);
   assert.deepEqual(br.errors, []);
-  assert.deepEqual([...local.m.keys()].sort(), [LIC_LS_KEY, 'foreignAppKey'].sort());
-  assert.deepEqual([...session.m.keys()], ['other']);
+  assert.deepEqual([...local.m.keys()].sort(), [LIC_LS_KEY]);
+  assert.deepEqual([...session.m.keys()], []);
   assert.equal(cacheNames.size, 0); assert.equal(idbNames.size, 0);
   assert.ok(!JSON.stringify([...local.m.values()]).includes(MARK));
 
@@ -218,7 +218,7 @@ test('wipe wiring in index.html: dynamic enumeration, survives text, memory rese
   assert.ok(!clear.includes("'financiers','finTransactions','finSettlements']"),
     'financiers no longer kept');
   assert.ok(script.includes('يبقى فقط: التفعيل/الترخيص'), 'confirm text names the only survivors');
-  assert.ok(script.includes('احذفه يدويًا لو عايز صفر نسخ'), 'pre-wipe file named with manual-delete note');
+  assert.ok(script.includes('احذفها يدويًا لصفر نسخ'), 'pre-wipe file named with manual-delete note');
   assert.ok(clear.includes('if(_clrOp===null) return;'), 'op gate null-check actually runs');
   // pre-clear copy must count financiers/settings (they are wiped now)
   const carried = script.slice(script.indexOf('function backupCarried'),

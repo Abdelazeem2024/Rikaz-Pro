@@ -1,6 +1,6 @@
 // B1 (1.1.77) guards: extract the pure core from index.html and prove the owner requirement —
-// complete export round-trips field-by-field (incl. licence + logo fingerprint), secrets never
-// travel, corrupt/partial/planted files hard-fail. Run: node --test tests/rikaz177/
+// complete export round-trips field-by-field (incl. licence + logo fingerprint + secrets
+// since owner 2026-12-24), corrupt/partial/planted files hard-fail. Run: node --test tests/rikaz177/
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -46,10 +46,13 @@ function seeded() {
     commissionPayments: [{ id: 'cpay-seed', delegateId: 3, date: '2026-12-06', amount: 10, method: 'cash' }],
     openings: [{ id: 'open-seed', openingType: 'client', clientId: 7, date: '2026-11-30', amount: 500 }],
     custodyMoves: [{ id: 'cust-seed', kind: 'load', delegateId: 3, prodId: 9, prodName: 'صنف بذرة', unit: 'لتر', qty: 20, date: '2026-12-03', note: 'تحميل عهدة بذرة' }],
+    reminders: [{ id: 'rem-seed', text: 'تذكير بذرة', at: 1798761600000, done: false, firedAt: null, createdAt: 123 }],
     extraStores: {
       license: [{ id: 'main', installId: 'A'.repeat(32), code: 'SEED-LICENCE-CODE', activatedAt: 123, trialStart: 100 }],
       drafts: [{ id: 'current', clName: 'مسودة بذرة', items: [{ prodName: 'x' }] }],
       priceHistory: [{ id: 'ph-seed', prodId: 9, price: 123.45 }],
+      counters: [{ id: 'nextInvNum', value: 1002 }],
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }],
     },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'SEED-LICENCE-CODE', installId: 'A'.repeat(32) }),
@@ -100,7 +103,8 @@ test('round-trip: every store/field/text/image/licence/local key field-by-field'
   assert.equal(got.settings.nextClId, 8);
 });
 
-test('secrets never in export; planted secrets in a file are ignored, not applied', () => {
+test('owner 2026-12-24: complete plain carries+applies secrets; legacy planted secrets ignored', () => {
+  // legacy file (no completeSecrets): planted secrets ignored, device keeps its own
   const file = seeded();
   assert.deepEqual(core.b1SecretsInExport(file), []);
   file.settings.backupKey = 'e'.repeat(64);
@@ -110,6 +114,19 @@ test('secrets never in export; planted secrets in a file are ignored, not applie
   assert.equal(got.settings.backupKey, 'f'.repeat(64));
   assert.equal(got.settings.profitPassHash, undefined);
   assert.equal(got.settings.pwLockUntil, undefined);
+  // complete plain file: secrets travel and apply (round-trip, owner choice)
+  const complete = seeded();
+  complete.completeSecrets = true;
+  complete.settings.backupKey = 'e'.repeat(64);
+  complete.settings.adminPassHash = 'pbkdf2-sha256$120000$' + Buffer.alloc(16, 5).toString('base64')
+    + '$' + Buffer.alloc(32, 5).toString('base64');
+  assert.ok(core.b1SecretsInExport(complete).includes('settings.adminPassHash'));
+  const applied = core.b1SanitizeSettings(complete.settings,
+    { backupKey: 'f'.repeat(64), adminPassHash: 'device' }, true,
+    { applySecrets: true, applyDeviceSettings: true }).settings;
+  assert.equal(applied.backupKey, 'e'.repeat(64));
+  assert.equal(applied.adminPassHash, complete.settings.adminPassHash);
+  assert.deepEqual(core.b1ValidateBackup(complete).errors, []);
 });
 
 test('corrupt / partial / planted files hard-fail with zero-apply errors', () => {
@@ -126,7 +143,7 @@ test('corrupt / partial / planted files hard-fail with zero-apply errors', () =>
     'duplicate doc num': d => { d.invoices.push(clone(d.invoices[0])); d.invoices[1].id = 'inv-2'; d.counts.invoices = 2; },
     'duplicate financier code': d => { d.financiers.push({ id: 'fin2', code: 'FIN-0050', name: 'x' }); d.counts.financiers = 2; },
     'orphan fin transaction': d => { d.finTransactions[0].finId = 'nope'; },
-    'counters store planted': d => { d.extraStores.counters = [{ id: 'nextInvNum', value: 1 }]; },
+    'counters duplicate id': d => { d.extraStores.counters.push({ id: 'nextInvNum', value: 1 }); d.counts['extra:counters'] = 2; },
     'case-variant store': d => { d.extraStores.Clients = []; },
     'unknown store': d => { d.extraStores.evil = [{ id: 1 }]; },
     'settings not object': d => { d.settings = 'x'; },

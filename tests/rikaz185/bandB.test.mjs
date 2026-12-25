@@ -49,8 +49,7 @@ const uiSrc=[
   seg('function sumLedger(','/*B25-CORE-START*/'),
   seg('function _balTotals()','// إجمالي المرتجعات لعميل'),
   seg('async function printDelegates()','// ═══════════════════════════════════════════════════════════\n//  PRODUCTS'),
-  seg('function renderDelegates()','async function calcComm()'),
-  seg('async function calcComm()','async function genDaily()'),
+  seg('function renderDelegates()','async function genDaily()'),
   seg('async function genDlRep()','function printDlRep()'),
   seg('async function genOverdue()','function printOverdueRep()'),
   seg('async function acctRenderSummary()','// EXT-180: native .xlsx'),
@@ -58,12 +57,12 @@ const uiSrc=[
 ].join('\n');
 const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsNum','dTxt','periodTxt',
   'document','C','BAL','acctLoadBook','idbAll','idbGet','idbDel','idb','prOpen','openPrintWin',
-  'showToast','confirm','td','defaultPeriod','_rangeRefusal','coName','waSnapSet','waLedgerLines',
+  'showToast','confirm','td','defaultPeriod','_rangeRefusal','coName','coHeadSubHtml','waSnapSet','waLedgerLines',
   'waPeriodLabel','_repVal','_repPeriod','remLabel','remCls','rebuildClientBAL','renderInvoices',
-  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window',
+  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window','scheduleAutoBackup','_repCols',
   'let _lastSavedInv=null;\n'+core+'\n'+uiSrc+
   ';return{rebuildAllBalances,sumLedger,groupLedgerBy,totalDebt,totalCredit,printDelegates,'+
-  'renderDelegates,loadDlStats,calcComm,genDlRep,genOverdue,acctRenderSummary,deleteInvoice};')(
+  'renderDelegates,loadDlStats,genDlRep,genOverdue,acctRenderSummary,deleteInvoice};')(
   n2,isoDate,retNet,adjNet,esc,fmt,jsStr,jsNum,dTxt,periodTxt,
   documentStub,{get clients(){return book.clients;},get delegates(){return book.delegates;},
     get products(){return book.products;},settings:{company:'شركة',invPrefix:'INV'}},
@@ -73,7 +72,7 @@ const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsN
   {objectStoreNames:{contains:()=>true}},
   job=>prints.push(String(job.bodyHtml||'')),body=>prints.push(String(body||'')),
   m=>toasts.push(m),()=>true,()=>'2026-02-15',
-  ()=>({from:'2026-02-01',to:'2026-02-15',month:'2026-02'}),()=>false,()=>'شركة',
+  ()=>({from:'2026-02-01',to:'2026-02-15',month:'2026-02'}),()=>false,()=>'شركة',()=>'',
   (id,snap)=>{waSnaps[id]=snap;},
   t=>[{label:'مبيعات',value:t.sales},{label:'الرصيد الختامي',value:t.closing,balance:true}],
   (f,t)=>f&&t?`من ${f} إلى ${t}`:'كل الفترات',
@@ -82,7 +81,7 @@ const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsN
   v=>v>0?'مدين':v<0?'دائن (له)':'مسدد',()=>'red',
   async()=>{},()=>{},()=>{},async()=>{},()=>{},()=>{},
   cid=>{const b=BAL.get(cid==null?cid:Number(cid));return b?n2((b.opening||0)+b.sales-b.paid-(b.returns||0)-(b.adjustments||0)):0;},
-  ()=> '',{});
+  ()=> '',{},()=>{},()=>new Set(['route','lastActivity']));
 const setVal=(id,v)=>{documentStub.getElementById(id).value=v;};
 
 test('ACCT184-1 standalone other income is treasury, never a receivable (210, not 600)',async()=>{
@@ -142,9 +141,8 @@ test('ACCT184-4/5 filtered delegates report footer+WhatsApp sum shown rows; froz
   const foot=out.slice(out.indexOf('<tfoot>'));
   assert.ok(foot.includes('1400.00'),'footer = shown delegate only (1000+400 frozen), not 10400: '+foot);
   assert.ok(!foot.includes('10400.00'));
-  assert.ok(out.includes('شامل مجمّد')&&out.includes('400.00'),'frozen amount inside total labelled');
-  assert.equal(waSnaps.rDlOut.closing,1400,'WhatsApp closing is the filtered figure');
-  assert.equal(waSnaps.rDlOut.lines.find(l=>l.label==='مبيعات').value,1400);
+  assert.equal(waSnaps.rDlOut.closing,0,'WhatsApp closing is commission on collected only (nothing collected)');
+  assert.equal(waSnaps.rDlOut.lines.find(l=>l.label==='إجمالي المبيعات').value,1400);
 });
 
 test('ACCT184-4 filtered overdue buckets/footer sum shown delegate only',async()=>{
@@ -181,11 +179,11 @@ test('ACCT184-9 commission base excludes frozen (base 1000/comm 50, frozen base 
   assert.equal(row.commBase,1000); assert.equal(row.commCollected,1000);
   assert.equal(row.comm,50); assert.equal(row.commFrozenExcluded,100);
   assert.equal(row.commFrozenBase,2000);
-  setVal('commDl','');setVal('commFrom','2026-01-01');setVal('commTo','2026-01-31');
-  await app.calcComm();
-  const out=documentStub.getElementById('commResult').innerHTML;
-  assert.ok(out.includes('1000.00')&&out.includes('50.00'),'calcComm base/comm agree');
-  assert.ok(out.includes('مجمّد')&&out.includes('2000.00'),'frozen base named: '+out);
+  setVal('rDlSel','');setVal('rDlFrom','2026-01-01');setVal('rDlTo','2026-01-31');
+  await app.genDlRep();
+  const out=documentStub.getElementById('rDlOut').innerHTML;
+  assert.ok(out.includes('50.00'),'delegate report comm agrees: '+out);
+  assert.ok(out.includes('عمولة مجمّد مستبعدة')&&out.includes('100.00')&&out.includes('2000.00'),'frozen excluded+base named: '+out);
   // paying commission beyond the ex-frozen accrued is a named breakage
   book.commissionPayments=[{id:1,delegateId:7,date:'2026-01-20',amount:80,method:'cash'}];
   assert.ok(C.acctBookProblems(book,{}).some(m=>m.includes('عمولة مصروفة')),

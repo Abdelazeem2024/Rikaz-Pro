@@ -54,8 +54,8 @@ test('SIM186-1 commission follows customer-delegate fallback like the ledger + s
   assert.equal(rows.find(r=>r.delegateId===7).comm,100);
   assert.equal(rows.find(r=>r.delegateId===8).comm,0);
   // attribution named on the commission surface, not silent
-  const calc=seg('async function calcComm()','async function genDaily()');
-  assert.match(calc,/fallbackCount/); assert.match(calc,/مندوب العميل/);
+  const calc=seg('async function genDlRep()','function printDlRep()');
+  assert.match(calc,/fallbackCount/); assert.match(calc,/بلا مندوب محفوظ:/);
   // stamp on save: new + edited invoice freeze the fallback delegate explicitly
   assert.match(html,/const dlId=acctId\(document\.getElementById\('invDl'\)\.value\)\|\|\(cl\?acctId\(cl\.delegateId\):null\)/);
 });
@@ -91,13 +91,13 @@ test('SIM186-3 collection allocation exceeding open-after-return is capped and n
     'excess 600 over open 400 named: '+probs.join(' | '));
   assert.ok(C.acctBookProblems(b,{}).some(m=>m.includes('600')),'book problems name it (edit guard/import)');
   const comm=C.acctCommission(b.invoices,b.returns,b.collections,{id:7,commRate:10},null,null,[],b.clients);
-  assert.equal(comm.base,400); assert.equal(comm.comm,40);
-  assert.equal(comm.unallocated,600,'excess stays unallocated, named — never absorbed');
+  assert.equal(comm.base,1000); assert.equal(comm.comm,100); // owner: excess overpayment earns
+  assert.equal(comm.unallocated,0,'overpayment commissioned, not unallocated');
   // FIFO (no explicit allocation) caps the same way
   const b2=book({invoices:b.invoices,returns:b.returns,
     collections:[{id:9,num:9,date:'2026-01-07',clientId:1,delegateId:7,amount:1000}]});
   const comm2=C.acctCommission(b2.invoices,b2.returns,b2.collections,{id:7,commRate:10},null,null,[],b2.clients);
-  assert.equal(comm2.comm,40); assert.equal(comm2.unallocated,600);
+  assert.equal(comm2.comm,100); assert.equal(comm2.unallocated,0);
   // cash-refunded return does not shrink collection room twice: return 600 all cash,
   // invoice paid 1000 at sale, refund 600 out; a later 600 collection allocation is open.
   const b3=book({invoices:[inv(1,{paid:400})],
@@ -107,7 +107,7 @@ test('SIM186-3 collection allocation exceeding open-after-return is capped and n
       allocations:[{invoiceId:1,amount:600}]}]});
   assert.deepEqual(C.acctCollectionAllocationProblems(b3),[],'retNet=0 leaves room 600');
   // excess named on the commission surface too
-  const calc=seg('async function calcComm()','async function genDaily()');
+  const calc=seg('async function genDlRep()','function printDlRep()');
   assert.match(calc,/commUnallocated/); assert.match(calc,/غير موزّع/);
 });
 
@@ -117,8 +117,8 @@ test('SIM186-4 treasury commission line labels period vs cumulative',()=>{
   assert.match(s,/مصروف عمولة داخل الفترة/);
   assert.match(s,/متبقٍ مستحق متراكم حتى نهاية الفترة/);
   assert.ok(!s.includes("' | مصروف: '"),'bare مصروف label gone');
-  const calc=seg('async function calcComm()','async function genDaily()');
-  assert.match(calc,/متبقٍ مستحق متراكم/,'commission report payable labelled cumulative');
+  const calc=seg('async function genDlRep()','function printDlRep()');
+  assert.match(calc,/المتبقي: /,'delegate report remaining labelled'); assert.ok(!html.includes('page-commissions'));
 });
 
 test('SIM186-5 assumed-cash expense before period named; expenses report names assumed cash',()=>{

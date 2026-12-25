@@ -25,10 +25,16 @@ test('MSI downgrade is blocked: allowDowngrades false under bundle.windows', () 
   assert.equal(conf.identifier, 'com.rosetta.erp');
   assert.equal(conf.bundle.windows.wix.upgradeCode,
     '86a4f37d-2b9d-53df-b380-f4cc54a3893f', 'upgradeCode must never change');
-  // Light/full overlays must not re-enable downgrades when merged.
-  for (const f of ['src-tauri/tauri.light.conf.json', 'src-tauri/tauri.full.conf.json']) {
-    assert.ok(!read(f).includes('allowDowngrades'), f + ' must not override allowDowngrades');
-  }
+  // note57: the light overlay (the shipped edition) carries the same
+  // explicit values, so a merge can never re-enable downgrades by omission;
+  // the full overlay must not override them at all.
+  const light = json('src-tauri/tauri.light.conf.json');
+  assert.equal(light.bundle.windows.allowDowngrades, false,
+    'light overlay allowDowngrades must be explicitly false');
+  assert.equal(light.bundle.windows.wix.upgradeCode,
+    '86a4f37d-2b9d-53df-b380-f4cc54a3893f', 'light overlay upgradeCode must match');
+  assert.ok(!read('src-tauri/tauri.full.conf.json').includes('allowDowngrades'),
+    'full overlay must not override allowDowngrades');
 });
 
 test('CI downgrade lane derives versions and demands refusal', () => {

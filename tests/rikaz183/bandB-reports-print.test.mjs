@@ -109,8 +109,8 @@ const documentStub = {
 const preset = {
   rDailyDate: '2026-02-10', rMonthFrom: '2026-01', rMonthTo: '2026-02', rMonthType: 'detail',
   stmType: 'summary', stmClId: '1', stmFrom: '2026-01-01', stmTo: '2026-02-15',
-  liClId: '1', liCount: '5', commFrom: '2026-01-01', commTo: '2026-02-15',
-  rOverdueDays: '30', rExpMode: 'detail', rAuditQ: '', rSplitClId: '1', rSplitDiscount: '10',
+  liClId: '1', liCount: '5',
+  rOverdueDays: '30', rExpMode: 'detail', rSplitClId: '1', rSplitDiscount: '10',
   rSettleFrom: '2026-01-01', rSettleTo: '2026-02-15', acctFrom: '2026-01-01', acctTo: '2026-02-15',
   invSearch: '', invFilterFrom: '', invFilterTo: '',
 };
@@ -132,7 +132,7 @@ const src = [
   seg('/*B25-CORE-START*/', '/*B25-CORE-END*/'),
   seg('/*WA-CORE-START*/', '/*WA-CORE-END*/'),
   seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/'),
-  seg('function printComm()', 'const _REPORT_STAMP'),
+  seg('function printAcctSummary()', 'const _REPORT_STAMP'),
   seg('function invoicePrintHtml(inv)', '// ── حذف الفاتورة'),
   seg('function printReturn(retArg)', 'function _repVal(id)'),
   seg('function _repVal(id)', 'async function showLastInv()'),
@@ -147,17 +147,17 @@ const src = [
 
 const app = new Function(
   'n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsNum','dTxt','periodTxt',
-  'document','C','BAL','FIN','acctLoadBook','idbAll','idbGet','idbPageByIndex','idb',
+  'document','C','BAL','FIN','acctLoadBook','idbAll','idbGet','idbPageByIndex','idb','kvDocPage','_docClientIds',
   'prOpen','openPrintWin','_printGuard','waSnapSet','waSnapLedger','waPeriodLabel','waLedgerLines',
   'pwGuard','showToast','clRemain','remLabel','remCls','repDlLabel','td','defaultPeriod',
-  '_rangeRefusal','coName','acctRefreshStockDerived','finSummary','finStatus','finTxOf',
+  '_rangeRefusal','coName','coHeadSubHtml','acctRefreshStockDerived','finSummary','finStatus','finTxOf',
   'finTxTypeLabel','finTxPrincipalDelta','accruedRollup','finSettleDrift','ssRender','fillSel',
   'go','editInvoice','_lastSavedInv','_lastSavedRet','DATA_VER',
   src + `;return {REPORT_PRINT_INVENTORY,genDaily,printDailyRep,genMonthly,printMonthlyRep,
   genClRep,printClRep,genDlRep,printDlRep,genRouteRep,printRouteRep,genLastInvRep,printLastInvRep,
   genBs,printBsRep,genOverdue,printOverdueRep,genBalance,printBalanceRep,genReturnsRep,printReturnsRep,
   genSplitRep,printSplitRep,genClientSettleRep,printClientSettleRep,settleShortcut,genPerfRep,printPerfRep,
-  genExpensesRep,printExpensesRep,auditRun,printAudit,showStatement,printStm,calcComm,printComm,
+  genExpensesRep,printExpensesRep,showStatement,printStm,
   showLastInv,printClientHistory,acctRenderSummary,printAcctSummary,renderClients,printClients,
   renderProds,printProducts,renderDelegates,printDelegates,renderInvoices,printInvoiceById,
   printFilteredInvoices,renderReturns,printReturn,printFinStatement,printCollection};`)(
@@ -171,6 +171,8 @@ const app = new Function(
       .sort((a, b) => (b.num || 0) - (a.num || 0));
     return { records: all.slice(page * pp, page * pp + pp), total: all.length }; },
   { objectStoreNames: { contains: () => true } },
+  async () => null, // kvDocPage absent -> original full-load path
+  () => [],
   job => prints.push({ via: 'prOpen', title: job.title, body: String(job.bodyHtml || '') }),
   (body, kind, title) => prints.push({ via: 'openPrintWin', title: title || '', body: String(body || '') }),
   () => guardOk,
@@ -187,7 +189,7 @@ const app = new Function(
   () => '2026-02-15',
   () => ({ from: '2026-02-01', to: '2026-02-15', month: '2026-02' }),
   () => false,
-  () => 'شركة الاختبار',
+  () => 'شركة الاختبار', () => '<div>القاهرة — ☎ 01000000000</div>',
   async () => {},
   () => ({ balance: 10000, advance: 0, overpaid: 0, drift: 0, totalDue: 10000,
     totalDeposits: 10000, totalAdditions: 0, totalWithdrawals: 0, totalProfitPaid: 0 }),
@@ -200,7 +202,7 @@ const app = new Function(
   () => {}, () => {}, () => {}, () => {},
   book.invoices[1], book.returns[0], 1);
 
-const genArgs = { auditRun: [false], printInvoiceById: [2], printFinStatement: [1],
+const genArgs = { printInvoiceById: [2], printFinStatement: [1],
   printCollection: [1], renderFinDetail: [1], acctRenderDocs: [book] };
 
 test('item 13: every inventoried report renders and prints a real body', async () => {
@@ -226,8 +228,8 @@ test('item 13: every inventoried report renders and prints a real body', async (
 test('item 13: print guard refusal prints nothing (no blind paper)', async () => {
   guardOk = false;
   try {
-    for (const fn of ['printDailyRep', 'printComm', 'printAcctSummary', 'printStm',
-      'printClientSettleRep', 'printExpensesRep', 'printAudit']) {
+    for (const fn of ['printDailyRep', 'printDlRep', 'printAcctSummary', 'printStm',
+      'printClientSettleRep', 'printExpensesRep']) {
       prints.length = 0;
       await app[fn]();
       assert.equal(prints.length, 0, fn + ' refused by guard');
@@ -243,9 +245,9 @@ test('items 3/14 rendered: summary + detailed top, why-card, WhatsApp source', a
     assert.ok(out.includes('كشف حساب: م / أحمد سامي'), type + ' top title');
     assert.ok(out.includes('الهاتف: 01012345678'), type + ' phone');
     assert.ok(out.includes('الفترة: من 2026-01-01 إلى 2026-02-15'), type + ' period');
-    assert.ok(out.includes('لماذا هذا الرقم؟'), type + ' why card');
-    assert.ok(out.includes('stm-why-body" hidden'), type + ' collapsed on screen');
-    assert.ok(out.includes('(عدد 1)'), type + ' counts beside lines');
+    assert.ok(!out.includes('لماذا هذا الرقم؟'), type + ' no why block');
+    assert.ok(!out.includes('stm-why'), type + ' no why markup');
+    if (type === 'summary') assert.ok(out.includes('(عدد 1)'), type + ' counts beside lines');
     const snap = waSnaps.stmContent;
     assert.equal(snap.name, 'أحمد سامي');
     assert.ok(snap.periodLabel.startsWith('الفترة: '));
@@ -254,7 +256,7 @@ test('items 3/14 rendered: summary + detailed top, why-card, WhatsApp source', a
     app.printStm();
     assert.equal(prints.length, 1);
     assert.ok(prints[0].body.includes('كشف حساب: م / أحمد سامي'), type + ' print title');
-    assert.ok(!prints[0].body.includes('stm-why-body" hidden'), type + ' print expands why');
+    assert.ok(!prints[0].body.includes('stm-why'), type + ' print no why');
     assert.ok(!/<button/.test(prints[0].body), type + ' print has no buttons');
   }
   documentStub.getElementById('stmType').value = 'all';
@@ -270,8 +272,12 @@ test('item 9 rendered: from/to actually read, opening/movement/closing, debit/cr
   await app.genClientSettleRep();
   let out = documentStub.getElementById('rSettleOut').innerHTML;
   assert.ok(out.includes('تصفية العملاء — الفترة: من 2026-01-01 إلى 2026-02-15'));
-  for (const h of ['افتتاحي', 'حركة الفترة', 'ختامي', 'مدين', 'دائن']) assert.ok(out.includes(h), h);
-  assert.ok(out.includes('يناير، يوليو'), 'settlement months named');
+  for (const h of ['افتتاحي', 'حركة الفترة', 'ختامي']) assert.ok(out.includes(h), h);
+  // note 50: debit/credit/settlement-months are optional left checkboxes,
+  // hidden by default; the WhatsApp snapshot still carries debit/credit
+  for (const h of ['<th>مدين</th>', '<th>دائن</th>', 'يناير، يوليو']) assert.ok(!out.includes(h), 'optional hidden: ' + h);
+  assert.ok(waSnaps.rSettleOut.lines.some(l => l.label === 'مدين'));
+  assert.ok(waSnaps.rSettleOut.lines.some(l => l.label === 'دائن'));
   assert.ok(out.includes('مجمّد مستثنى'), 'frozen named separately');
   assert.equal(waSnaps.rSettleOut.periodLabel, 'الفترة: من 2026-01-01 إلى 2026-02-15');
   // narrow the period: February only — opening must absorb January/December

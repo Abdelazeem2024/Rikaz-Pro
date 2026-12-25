@@ -32,7 +32,7 @@ const acct = new Function('n2', 'isoDate', 'retNet', 'adjNet',
 const wa = new Function(seg('/*WA-CORE-START*/', '/*WA-CORE-END*/')
   + ';return {custDisplayName,waReportText,waBalanceText};')();
 const B = new Function('n2', seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/')
-  + ';return {stmBreakdown,stmWhyHtml,stmWaLines,settlePeriod,invMatchesFilter,'
+  + ';return {stmBreakdown,stmWaLines,settlePeriod,invMatchesFilter,'
   + 'invBatchPlan,INV_BATCH_CAP,REPORT_PRINT_INVENTORY};')(n2);
 
 // Full book: opening before period, period opening, sales, paid on invoices,
@@ -95,32 +95,10 @@ test('item 14: breakdown equation exact with counts, from the ledger row', () =>
   assert.equal(bd.returnsDiff, 0);
 });
 
-test('item 14: why-card collapsed, period labelled, counts beside lines, readable colours', () => {
-  const led = acct.acctClientLedger(book, { from: '2026-01-01', to: '2026-01-31', bl: 'history' });
-  const bd = B.stmBreakdown(led.rows.find(r => r.clientId === 1));
-  const card = B.stmWhyHtml(bd, 'من 2026-01-01 إلى 2026-01-31', fmt, esc);
-  assert.match(card, /لماذا هذا الرقم؟ — الفترة: من 2026-01-01 إلى 2026-01-31/);
-  assert.match(card, /stm-why-body" hidden/, 'collapsed on screen');
-  assert.match(card, /aria-expanded="false"/);
-  assert.match(card, /data-fn-click="stmWhyToggle"/, 'CSP delegation, no inline handler');
-  assert.ok(!/on(click|change|input)=/.test(card));
-  for (const frag of ['رصيد افتتاحي <b>1500.00</b>', '+ فواتير بيع (عدد 2) <b>5000.00</b>',
-    '− مدفوع على الفواتير (عدد 1) <b>500.00</b>', '− سندات تحصيل (عدد 2) <b>1000.00</b>',
-    '− مرتجعات مخصومة من الرصيد (عدد 1) <b>400.00</b>', '+ زيادات تسوية (عدد 2)',
-    '− خصومات تسوية (عدد 1) <b>50.00</b>', '+ أرصدة افتتاحية داخل الفترة (عدد 1) <b>250.00</b>',
-    'الرصيد الختامي 4800.00 جنيه',
-    'مرتجعات إجمالية (عدد 1) <b>600.00</b> = مخصومة من الرصيد 400.00 + مسترد نقدًا 200.00',
-    'لا يُخصم من الرصيد مرة أخرى']) assert.ok(card.includes(frag), frag);
-  // explicit contrast in both screen and print CSS (dark app, light card)
-  for (const css of [html.slice(0, html.indexOf('</head>')), html.split('function prCss')[1].split('function prOpen')[0]]) {
-    assert.match(css, /\.stm-why\{[^}]*background:#ffffff;color:#1a1a2e/);
-    assert.match(css, /\.stm-why-btn\{[^}]*background:#0a3d2e;color:#ffffff/);
-    assert.match(css, /\.stm-title\{[^}]*color:#0a3d2e/);
-  }
-  // legacy returns mismatch is named, never hidden
-  const bad = B.stmBreakdown({ closing: 0, returnsGross: 100, retDeducted: 0, cashRefund: 150, retCount: 1 });
-  assert.equal(bad.returnsDiff, -50);
-  assert.match(B.stmWhyHtml(bad, 'كل الفترات', fmt, esc), /فرق مرتجعات قديم مسمّى/);
+test('item 14 superseded note23: why block removed entirely from statement', () => {
+  assert.ok(!html.includes('function stmWhyHtml'));
+  assert.ok(!html.includes('stm-why'));
+  assert.ok(!html.includes('whyCard'));
 });
 
 test('items 3/14: WhatsApp same breakdown, «م /» name once, period labelled', () => {
@@ -136,24 +114,22 @@ test('items 3/14: WhatsApp same breakdown, «م /» name once, period labelled',
   assert.ok(!text.includes('م/ أحمد'), 'no old unspaced format');
   for (const frag of ['الفترة: من 2026-01-01 إلى 2026-01-31',
     '+ فواتير بيع (عدد 2): 5000.00 جنيه', '− سندات تحصيل (عدد 2): 1000.00 جنيه',
-    'مرتجعات إجمالية (عدد 1) (توضيحي — لا تُخصم مرة أخرى): 600.00 جنيه',
-    'منها مسترد نقدًا (لا يخصم من الرصيد): 200.00 جنيه',
+    'مرتجعات إجمالية (عدد 1) (توضيحي): 600.00 جنيه',
+    'منها مسترد نقدًا: 200.00 جنيه',
     'الرصيد الختامي: 4800.00 جنيه (مدين)']) assert.ok(text.includes(frag), frag + '\n' + text);
   assert.ok(!/ربح|تكلفة/.test(text), 'no cost/profit in WhatsApp');
   // screen/print wiring: one head builder, one breakdown, both statement types
   assert.match(html, /stmHeadHtml\('كشف حساب: '\+custDisplayName\(custName\),cl\?cl\.phone/);
   assert.match(html, /class="stm-phone">الهاتف: /);
   assert.match(html, /class="stm-period">الفترة: /);
-  assert.equal((html.match(/stmWhyHtml\(bd,periodTxt\(from,to\),fmt,esc\)/g) || []).length, 1);
-  assert.equal((html.match(/whyCard/g) || []).length >= 3, true, 'summary + detailed share the card');
+  assert.ok(!html.includes('stmWhyHtml') && !html.includes('whyCard'));
   assert.equal((html.match(/lines:stmWaLines\(bd\)/g) || []).length, 2, 'summary + detailed WhatsApp');
-  assert.match(html, /function printStm\(\)\{[\s\S]*?stm-why-body[\s\S]*?hidden=false/,
-    'print expands the card');
+  assert.ok(!html.slice(html.indexOf('function printStm()'), html.indexOf('async function showLastInv()')).includes('stm-why'));
 });
 
 test('item 9: period shortcuts days/months/year exact, incl. month-end clamp', () => {
   assert.deepEqual(B.settlePeriod('d30', '2026-02-15'), { from: '2026-01-17', to: '2026-02-15', label: 'آخر 30 يوم' });
-  assert.deepEqual(B.settlePeriod('d90', '2026-02-15').from, '2025-11-18');
+  assert.equal(B.settlePeriod('d90', '2026-02-15'), null, 'note18: آخر 90 يوم removed, آخر 3 شهور kept');
   assert.equal(B.settlePeriod('m3', '2026-02-15').from, '2025-11-15');
   assert.equal(B.settlePeriod('m6', '2026-02-15').from, '2025-08-15');
   assert.equal(B.settlePeriod('y1', '2026-02-15').from, '2025-02-15');
@@ -163,7 +139,7 @@ test('item 9: period shortcuts days/months/year exact, incl. month-end clamp', (
   assert.equal(B.settlePeriod('y1', '2024-02-29').from, '2023-02-28', 'leap clamp');
   assert.equal(B.settlePeriod('nope', '2026-02-15'), null);
   // panel: shortcuts + real date fields; generator reads from/to
-  for (const k of ['d30', 'd90', 'm3', 'm6', 'y1', 'year', 'month'])
+  for (const k of ['d30', 'm3', 'm6', 'y1', 'year', 'month'])
     assert.ok(html.includes(`data-fn-click="settleShortcut" data-args-click='["${k}"]'`), k);
   assert.match(html, /<input class="fc" type="date" id="rSettleFrom"/);
   assert.match(html, /<input class="fc" type="date" id="rSettleTo"/);
@@ -209,9 +185,9 @@ test('item 13 inventory + CSP allowlist + no version bump', () => {
     assert.match(html, new RegExp(`function ${r.print}\\(`), r.key + ' print ' + r.print);
     assert.ok(html.includes(`id="${r.out}"`), r.key + ' out ' + r.out);
   }
-  assert.ok(B.REPORT_PRINT_INVENTORY.length >= 27);
-  // commission blind-button regression: print reads commResult, card is shown
-  assert.match(html, /function printComm\(\)\{\s*\n\s*if\(!_printGuard\('commResult'\)\) return;/);
-  assert.ok(!html.includes("printSection('commPrint')"));
-  assert.match(html, /el\.style\.display='';\s*\n\s*el\.innerHTML='<div style="font-weight:700;margin-bottom:8px">عمولات/);
+  assert.equal(B.REPORT_PRINT_INVENTORY.length, 25) // note57: commissions page deleted (was 26);
+  // note57: commissions page deleted; delegate report print reads its screen
+  assert.match(html, /function printDlRep\(\)\{ if\(!_printGuard\('rDlOut'\)\) return;/);
+  assert.ok(!html.includes('commPrint'));
+  assert.match(html, /تقرير مندوبي الشركة\/الموزّع — /);
 });

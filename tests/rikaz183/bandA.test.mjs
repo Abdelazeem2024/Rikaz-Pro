@@ -22,7 +22,7 @@ test('183A-1 print return per row, by id, opens print preview',()=>{
   assert.match(html,/data-fn-click="printReturnById" data-args-click='\[\$\{jsStr\(r\.id\)\}\]'/);
   assert.match(html,/function printReturn\(retArg\) \{/);
   assert.match(html,/prOpen\(\{kind:'return',header:'none',title:'إشعار مرتجع RET-'/);
-  assert.ok(html.includes("'printReturnById','printClientSettlements','quickAddInvProd'"),'CSP allowlist');
+  assert.ok(html.includes("'printReturnById','printClientSettlements'"),'CSP allowlist');
   assert.ok(!/onclick="printReturn/.test(html),'no inline handler');
 });
 
@@ -38,7 +38,7 @@ test('183A-2 return manual invoice number: text ref, duplicate warns not blocks,
     ' 1234 ',3).map(r=>r.id),[1],'Arabic digits + spaces normalize, self excluded');
   assert.deepEqual(A.manualRefDuplicates([{id:1,manualInvoiceRef:'X'}],'',null),[]);
   // shown: returns report column, statement label, printed return, list, CSV
-  assert.match(html,/<th>المرتجع<\/th><th>رقم الفاتورة اليدوي<\/th>/);
+  assert.match(html,/_tc\.has\('manualRef'\)\?'<th>رقم الفاتورة اليدوي<\/th>':''/); // note 50: optional column, checkbox on the left
   assert.ok((html.match(/رقم الفاتورة اليدوي: '\+esc\(d\.manualInvoiceRef\)/g)||[]).length>=2,'statement return+adjustment');
   assert.match(html,/<b>رقم الفاتورة اليدوي:<\/b> \$\{esc\(ret\.manualInvoiceRef\)\}/);
   assert.match(html,/headers=\['رقم المرتجع','رقم الفاتورة اليدوي'/);
@@ -87,7 +87,7 @@ test('183A-6 print customer settlements: full record per customer',()=>{
   assert.equal(rec.rows[0].manualInvoiceRef,'F-1');
   assert.match(html,/async function printClientSettlements\(\)\{/);
   assert.match(html,/const rec=settlementRecordRows\(all,clId\);/);
-  assert.match(html,/سجل تسويات العميل الكامل/);
+  assert.match(html,/تسويات العميل — /);
   assert.match(html,/data-fn-click="printClientSettlements">🖨️ طباعة كل تسويات العميل/);
   assert.ok(!/printClientSettlements[\s\S]{0,2000}\.slice\(0,10\)/.test(html),'print is not the history slice');
 });
@@ -147,20 +147,20 @@ test('183A-10 invoice item must be registered: validator closes the gaps',()=>{
   // import demotes legacy unregistered lines to quarantine warnings
   assert.match(html,/if\(e\.field==='صنف غير مسجّل'\) _acctWarn\.push\('حجر صنف غير مسجّل: '/);
   // typing after selecting really clears the hidden pid (the .value gap)
-  assert.match(html,/function filterInvProd\(input,idx\)\{ const _pid=[^}]*_pid\.value=''/);
+  assert.match(html,/function filterInvProd\(input,idx\)\{ const _row=[^}]*_pid\.value=''/);
   assert.match(html,/function filterRetProd\(input,idx\)\{ const _pid=[^}]*_pid\.value=''/);
 });
 
-test('183A-10 quick-add from invoice registers in Items then selects the line',()=>{
-  assert.match(html,/data-fn-mousedown="quickAddInvProd"/);
-  assert.match(html,/إضافة «\$\{esc\(_typed\)\}» كصنف جديد في الأصناف/);
-  assert.match(html,/async function quickAddInvProd\(idx\)\{/);
-  assert.match(html,/_masterSave\('products',C\.products,0,name,/);
-  assert.match(html,/C\.products\.push\(saved\.rec\);/);
-  assert.match(html,/selectInvProd\(idx,saved\.rec\.id,saved\.rec\.name,saved\.rec\.price,saved\.rec\.itemType\);/);
-  assert.match(html,/'quickAddInvProd'\]\);/,'gate-wrapped mutating entry');
-  // already-registered (normalized) name selects instead of duplicating
-  assert.match(html,/const existing=C\.products\.find\(pr=>arNormName\(pr\.name\)===arNormName\(name\)\);/);
+test('183A-10 invoice item search: registered items only, unregistered refused (owner 2026-12-24)',()=>{
+  const drop=html.slice(html.indexOf('function renderInvProdDrop'),html.indexOf('function filterInvProd'));
+  assert.match(drop,/C\.products\.filter\(p=>arNameMatch\(p\.name,q\)\)/,'first letters filter registered items');
+  assert.doesNotMatch(drop,/quickAddInvProd|كصنف جديد/,'no quick-add entry in the dropdown');
+  assert.match(drop,/لا يوجد صنف مسجّل بهذا الاسم/);
+  assert.ok(!html.includes('quickAddInvProd'),'quick-add removed entirely');
+  const close=html.slice(html.indexOf('function closeInvProdDrop'),html.indexOf('function selectInvProd'));
+  assert.match(close,/الصنف غير مسجّل — اختر صنفًا من القائمة/);
+  assert.match(close,/nameEl\.value=''/,'unregistered typed name is cleared');
+  assert.match(close,/ssExactUnique\(C\.products,typed,p=>p\.name\)/,'exact unique registered name auto-selects, duplicates never guessed');
 });
 
 test('183A export/import carries the new fields; version untouched by this band',()=>{

@@ -38,6 +38,12 @@ export async function loadApp({ html, backend, bootTimeoutMs = 25000, allowBootF
       // under test is the page's own, over a real HTTP server, so the runtime surface is
       // supplied here (same WHATWG API) instead of being re-implemented in the page.
       win.AbortController = AbortController; // same realm as Node fetch, as in WebView2
+      // WebView2 has WebCrypto (crypto.subtle) + TextEncoder; jsdom does not. Since
+      // 1.3.4 the auto/pre-import backups are encrypted with the program password,
+      // so the page's own encryption path needs the same surface here.
+      Object.defineProperty(win, 'crypto', { configurable: true, value: globalThis.crypto });
+      win.TextEncoder = TextEncoder;
+      win.TextDecoder = TextDecoder;
       win.fetch = (input, init) => fetch(input, init);
       win.__fetchCalls = [];
       const _f = win.fetch;

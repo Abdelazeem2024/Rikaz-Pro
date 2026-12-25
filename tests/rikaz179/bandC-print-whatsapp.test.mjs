@@ -156,19 +156,21 @@ test('WhatsApp text: totals identity, balance wording, no profit', () => {
   assert.equal(wa.waBalanceText('الرصيد', 0, fmt), 'الرصيد: مسدد');
   // Snapshot wiring: every report output + statement set from generator locals.
   for (const out of ['rDailyOut', 'rMonthOut', 'rClOut', 'rDlOut', 'rRtOut', 'rLiOut',
-      'rBsOut', 'rAuditOut', 'rPerfOut', 'rOverdueOut', 'rSettleOut', 'rBalOut',
+      'rBsOut', 'rPerfOut', 'rOverdueOut', 'rSettleOut', 'rBalOut',
       'rRetOut', 'rExpOut', 'rSplitOut', 'stmContent']) {
     assert.ok(html.includes("'" + out + "'"), 'snapshot ' + out);
     assert.ok(html.includes('waSnap'), 'waSnap present');
   }
   assert.match(html, /delete _waSnap\[outId\]/, 'wrapper clears stale snapshot');
   assert.match(html, /snap\.ver\)!==Number\(DATA_VER\)/);
-  // Buttons in Reports + statement, modal preview, copy fallback, PDF label.
-  assert.ok((html.match(/waShareReport/g) || []).length >= 15);
+  // Buttons in Reports + statement; note 10 (1.3.5): the report travels
+  // as a real PDF file named by the report name, never as message text.
+  assert.ok((html.match(/waShareReport/g) || []).length >= 14); // note20: one report removed
   assert.ok(html.includes('waShareStatement'));
-  assert.ok(html.includes('id="waModal"') && html.includes('id="waText"'));
-  assert.ok(html.includes('لإرفاق الكشف PDF: اطبع ← حفظ PDF ثم أرفقه في واتساب'));
-  assert.ok(html.includes('تم فتح واتساب — راجع الرسالة واضغط إرسال'));
+  assert.ok(html.includes('id="waModal"') && html.includes('id="waPdfName"'));
+  assert.ok(!html.includes('id="waText"'), 'no message-text textarea');
+  assert.ok(html.includes('إرسال واتساب — الملف مرفق'));
+  assert.ok(html.includes('تم فتح واتساب — أرفق ملف PDF من 📎 ثم اضغط إرسال'));
   assert.ok(!html.includes('تم الإرسال'), 'never claims sent');
 });
 

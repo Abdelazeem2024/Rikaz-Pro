@@ -1,21 +1,130 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.3.3
-Supersedes 1.3.2 — do not build or upload 1.3.2 or earlier.
-Cut: 2026-12-24 — CI 1.3.2: cases Linux/Windows, installer and all 8
-mutation shards green in ~14m; merge alone failed: defined 482 vs
-425 live rows, missing the 57 RETIRED_123 entries spliced out of
-MUTATIONS at runtime. merge-mutations.mjs now excludes retired ids
-(RETIRED_123 + RETIRED_MUTATIONS) and parked by name; guard
-tests/rikaz133 proves defined=rows=killed=425 complete.
+version: 1.3.5
+Supersedes 1.3.4 — do not build or upload 1.3.4 or earlier.
+HELD package: do not deliver until owner says include all edits.
+UI: right sidebar fixed with own scroll; every page opens at top.
+Password: at least 4 DIGITS only everywhere a password is set (verify
+paths unchanged, existing passwords still open)
+(settings, owner gate, encrypted-file modal) — owner note 9.
+WhatsApp everywhere (16 surfaces: 14 reports + statement + custody) sends
+the report as a real PDF file named by the report name, never as text —
+owner note 10. wa.me cannot attach files: PDF is built in-page (canvas
+pages -> JPEG -> PDF), saved via native dialog, WhatsApp opens with a
+short caption, owner attaches the file (reveal-in-Explorer button).
+Last-invoice-by-route total = sum of the displayed balance column =
+total customer debt, frozen included and named included (never
+"excluded" in this report); WhatsApp snapshot closing is that same
+total — owner note 11.
+Assistant understands Egyptian client-debt phrasings («مديونية العميل»,
+«الفلوس اللي على العميل» and kin), sequential context, numbers only
+from the program — owner note 12.
+«لماذا هذا الرقم؟» pill removed entirely (superseded by owner note 23);
+statement period label is plain text, no raw <span> leak — note 13.
+Reports fit screen and page — owner note 15: headers/cells wrap
+(even one long word) on screen and in print for ALL report surfaces
+(14 reports + statement + custody + commissions + treasury + client
+history + lists/financier, one print path prOpen/prCss); narrow
+windows and many-column tables (7+/9+ cols) get tighter cells;
+printed width = content width (thermal 48/72mm printable area).
+No long explanatory paragraphs in ANY report (screen/print/export,
+incl. WhatsApp PDF/text and CSV/XLSX) — short labels only, figures and
+named exceptions kept — owner note 16.
+Startup: no white screen — both windows backgroundColor #060f0b (theme);
+main shown only after frontend_ready splash signal (15s watchdog).
+Cut: 2026-12-24 — owner decisions: program password is the encrypted-export
+and auto-backup password (no separate prompt; no program password = refuse,
+write nothing); auto backup encrypted and literally everything (every store
+incl. counters/revocations, licence, password hashes, signing key, logo,
+settings, every local key); plain JSON export also literally everything,
+exposed, with a clear warning, and a complete plain restore applies its
+secrets/settings (legacy plain files still never plant secrets).
+Assistant pack «Failed to fetch» root cause: HF resolve redirects to the Xet
+bridge CDN hosts, which CSP connect-src did not name; hosts now named
+explicitly (no wildcard) in tools/update/csp.cjs + tauri.conf.json, plus
+auto-resume with backoff, 60s stall watchdog, 1MB chunking.
 Owner rule: modified files only vs repo, never full program.
-Gate: node --test 414/414 LF and CRLF.
-Modified-only vs 1.3.2 repo. Small/light only. PROD-003 + PROD-009;
+Daily report: route/delegate/opening/returns-gross/returns-deducted/
+cash-refunded/adjustments columns hidden by default, optional unchecked
+checkboxes on the left side; checked columns show on screen/print/WhatsApp
+(checkbox rail outside the printed output) — owner note 17.
+Period shortcuts: the duplicate 90-day shortcut removed, only the
+3-month one kept (تصفية العملاء, the sole shortcut surface) — owner note 18.
+Adding items: smart-Arabic duplicate detection (أ/إ/آ/ا, ة/ه, ى/ي, ؤ/و,
+ئ/ي, ء/diacritics/tatweel dropped, Arabic digits, spacing/punctuation,
+leading ال) and a duplicate item CANNOT be saved — products (saveProd +
+_masterSave fresh-store hard block) and expense items (add + rename);
+editing an item keeping its own name still saves, legacy import
+duplicates untouched, clients/delegates warn-only — owner note 19.
+Item-names check report removed entirely (tile, panel, generator,
+details, print, WhatsApp, specs/inventory) — owner note 20. Reports
+page now carries 14 reports; cases T58/T123/T137 parked by name,
+mutations M169/M170/M253/M330 retired by name.
+Notes 34-39 (2026-12-25): prepayment before invoice earns commission
+when the invoice appears (collector, stamped rate, invoice period);
+delegate report selected-only, orphan/null paid included in all,
+stamped rate shown; performance paid follows the sale it settles,
+net of cash refunded, zero rows hidden; custody load deducts
+warehouse, unload adds, damage never, legacy transfer fallback,
+closed-period guard; last invoice respects delegate/route, reversal
+never picked, same-day tie by createdAt; statement later-diff uses
+the same delegate filter, all-clients table foots total without
+frozen (frozen named below). WhatsApp PDF: center-large bottom line,
+hidden blocks excluded, no duplicate title, column widths foot.
+Route mandatory for new client in _masterSave too.
+Note 40 (2026-12-25): llama.cpp sidecar b12977 bundled in the
+light MSI (pinned + SHA-256 verified fetch in CI, externalBin +
+flat DLL resources, installer gate proves it loads); infer runs
+the downloaded Granite pack for real (120s kill, off UI thread),
+reply shown only if every program number survives (asstPackAccept),
+else built-in assistant text. Verified on real engine+model bytes.
+Note 41 (2026-12-25): tasks/reminders centre — medium glowing
+button beside the bell (top-left), sticky-paper note (6 colours,
+tape+pin, tilt, lined paper) in an aurora-glass modal, quick chips
+(hour/evening/tomorrow/week) + date/time; at its time it fires into
+notifications (bell+badge+sound, firedAt stamped once, overdue fires
+on next open). reminders store in B1/BACKUP/Rust allowlist: export/
+import/auto/wipe included; pre-reminders files keep device rows.
+Note 42 (2026-12-25): company logo watermark on every report/print/
+WhatsApp PDF (faint, above sheet, pointer-events none, thermal too),
+company name + phone professional head on all surfaces.
+Note 43 (2026-12-25): assistant compound questions, rules only, no
+model/internet/pack: top-N clients by debt (or sales when asked),
+overdue invoices (acctAging 90d, same as report), month-vs-month
+(same elapsed days, diff+%), stagnant items (stock>0, no sale 90d).
+Numbers always from program data (asstData); pack only rephrases.
+Note 47 (2026-12-25): external analysts' confirmed findings fixed —
+reversal integrity named in book check (duplicate/orphan/mirror),
+legitimate reversals restore, return-reversal consumption release,
+custody unload/damage capped to actual sound/damaged custody,
+full-ledger edit guards, closed-period re-dating + financier/custody
+locks, client-transfer delegate/route/rate freeze (incl. returns),
+backdated balanceAfter as of date, future docs excluded from today
+balances/commission/stock, financier profit_paid reversal allocation
++ reversal button, last-invoice future/reversed exclusion, default
+commRate wired, export UI all stores + finTransactions/finSettlements
+Arabic headers, print custom-margin input, salawat immediate toggle,
+low-stock refresh centralized, search deep-links, assistant corrupt
+full-size .part heal + strict Content-Range, CI npm test + identity
+gate, announcement tool image-host rule. Policy questions unchanged
+(owner decisions): adjustment-increase commission, wipe without
+password, unlinked-return FIFO vs newest, load/sale warehouse model.
+Note 49 (2026-12-25): monthly report optional columns like daily —
+route/delegate/opening/returns-gross/returns-deducted/cash-refunded/
+adjustments hidden by default, unchecked checkboxes on the left rail
+(outside printed output); checked columns show summary + detail on
+screen/print/WhatsApp. Real Chrome screenshots daily+monthly taken.
+Gate: node --test 514/514 LF + CRLF.
+Modified-only vs 1.3.4 repo. Small/light only. PROD-003 + PROD-009;
 trial 30 days then lock except Settings. No costs/profits; expenses
 independent; custody guidance-only; commission to collector.
-Assistant pack; llama.cpp NOT bundled yet.
-index.html sha256: 44a744ea5c8a447f36d72f8fb115f760d3188502ef9323569f42b9ba0259cb19
+Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
+index.html sha256: a51556fe1616f269421577bf13c3752a2d9c4085b1d93b3db336bd6de1990887
 license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
-src-tauri/src/main.rs sha256: 5a88487b971fbf4a328123b127c8c7bdd77a083c2efefbfbd987bac0e78dcc80
-src-tauri/tauri.conf.json sha256: be04337abd94fc81f627834f750ad4d7ef75282bd573fe2fe9d07aeccfd40a1b
-Cargo.lock synced 1.3.3, version.mjs --check. Channel setup AFTER
+src-tauri/src/main.rs sha256: 7ef651597c6e7c62fbd4769e114bd193aa7dc1523c1d6619fe71495d7d809b97
+src-tauri/tauri.conf.json sha256: 6ea33e928fc2fc8cac0fdfb4b35ae735f6dd22e2f5cc42dc98b33b5d1c2e9c6d
+Cargo.lock synced 1.3.5, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
+No filler/explanatory text anywhere in the program, short labels only —
+owner note 24. Essential warnings stay, one short sentence.
+R13-R15 export/import identity cases fixed (counters/revocations fixture,
+plain complete export carries secrets per owner 1.3.4 rule).

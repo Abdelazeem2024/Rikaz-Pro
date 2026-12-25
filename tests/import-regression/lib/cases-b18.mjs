@@ -452,8 +452,8 @@ export function printAndMoneyCases() {
           return { hint: box ? box.textContent : '', placeholder: inp ? inp.placeholder : '' };
         `);
         ctx.check('the field is still there', !!r.placeholder, r.placeholder);
-        ctx.check('the hint says an empty name is saved empty', /اسم الشركة فاضي = بلا اسم/.test(r.hint), r.hint);
-        ctx.check('the hint says nothing will appear on printed documents', /المستندات المطبوعة|المطبوع/.test(r.hint), r.hint);
+        ctx.check('no filler hint under company name (owner note24)', !/فاضي = بلا اسم/.test(r.hint), r.hint);
+        ctx.check('short label only', /اسم الشركة/.test(r.hint), r.hint);
         return r;
       },
     },
@@ -1325,7 +1325,7 @@ export function printAndMoneyCases() {
           rClOut:  ['مبيعات','ختامي'],
           rBalOut: ['مبيعات','ختامي'],
           rRtOut:  ['مبيعات','ختامي'],
-          rDlOut:  ['افتتاحي منسوب','مبيعات','مرتجعات إجمالية','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تحصيلات','تسويات صافية','ختامي منسوب','عمولة الفترة','متبقٍ مستحق'],
+          rDlOut:  ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','إجمالي المسدد','نسبة العمولة','عمولة المندوب'],
           rRetOut: ['مرتجعات إجمالية'],
         };
         const EXPECT_TOTAL = Object.values(EXPECT_COLS).reduce((n, l) => n + l.length, 0);   // 5 tables, 25 columns (21 + R-042's two + R-051's two)
@@ -1466,7 +1466,7 @@ export function printAndMoneyCases() {
         // miss the guard. The two statements and the product audit were added after the reviewer found them
         // unguarded - the paper a customer is handed was the one surface with no refusal at all.
         // R-046: the monthly report now calls the same refusal as the rest, so it joins the list.
-        const GUARDED = ['acctSummary','stmContent','commResult','rMonthOut','rClOut','rDlOut','rRtOut','rBsOut','rAuditOut','rPerfOut','rSettleOut','rBalOut','rRetOut','rExpOut','rSplitOut'];
+        const GUARDED = ['acctSummary','stmContent','rMonthOut','rClOut','rDlOut','rRtOut','rBsOut','rPerfOut','rSettleOut','rBalOut','rRetOut','rExpOut','rSplitOut']; // note57: commissions page deleted, its guard call gone with it
         ctx.check('every report that takes a range calls the guard, and the list is the list',
           GUARDED.every(id => new RegExp("_rangeRefusal\\(from,\\s*to,\\s*'" + id + "'\\)").test(src)) && calls('_rangeRefusal') === GUARDED.length,
           JSON.stringify({ guarded: GUARDED.length, calls: calls('_rangeRefusal'),
@@ -2162,20 +2162,20 @@ export function printAndMoneyCases() {
           document.getElementById('pwGate1').value='abc'; document.getElementById('pwGate2').value='abc';
           await pwGateSubmit(); const e2=document.getElementById('pwGateErr').textContent;
           // mismatch
-          document.getElementById('pwGate1').value='shop-2026'; document.getElementById('pwGate2').value='shop-2027';
+          document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261235';
           await pwGateSubmit(); const e3=document.getElementById('pwGateErr').textContent;
           const storedAfterBad=((await idbGetSettings()).profitPassHash)||'';
           // good
-          document.getElementById('pwGate1').value='shop-2026'; document.getElementById('pwGate2').value='shop-2026';
+          document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           const stored=(await idbGetSettings()).profitPassHash||'';
           return { n0, opened, modeIsSet, e1, e2, e3, storedAfterBad, stored,
                    modalOpen:document.getElementById('pwGateModal').classList.contains('open'),
-                   plain: JSON.stringify((await idbGetSettings())).includes('shop-2026') };
+                   plain: JSON.stringify((await idbGetSettings())).includes('20261234') };
         `);
         ctx.check('opening the profits page on an install with no password asks for one', r.opened === true && r.modeIsSet === true, JSON.stringify({opened:r.opened, modeIsSet:r.modeIsSet}));
         ctx.check('an empty password is refused', /اكتب كلمة مرور/.test(r.e1), r.e1);
-        ctx.check('a short one is refused by the stated minimum', /أقصر طول مقبول/.test(r.e2), r.e2);
+        ctx.check('a short one is refused by the stated minimum', /أرقام على الأقل/.test(r.e2), r.e2);
         ctx.check('a mismatched confirmation is refused', /التأكيد لا يطابق/.test(r.e3), r.e3);
         ctx.check('nothing is stored while the input is refused', r.storedAfterBad === '', r.storedAfterBad);
         ctx.check('a valid pair is stored hashed, never in clear', /^pbkdf2-sha256\$/.test(String(r.stored)) && r.plain === false, `stored ${String(r.stored).slice(0,20)}… plain ${r.plain}`);
@@ -2242,11 +2242,11 @@ export function printAndMoneyCases() {
           const opened=document.getElementById('pwGateModal').classList.contains('open');
           const modeSet=document.getElementById('pwGate2Row').style.display!=='none';
           document.getElementById('pwGateAdmin').value='admin-pass';
-          document.getElementById('pwGate1').value='new-shop-pass'; document.getElementById('pwGate2').value='new-shop-pass';
+          document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           const stored=(await idbGetSettings()).profitPassHash||'';
           return { isSet, opened, modeSet,
-                   replaced: stored.indexOf('pbkdf2-sha256$')===0 && pwProfitVerify('new-shop-pass'), stored: String(stored).slice(0,24) };
+                   replaced: stored.indexOf('pbkdf2-sha256$')===0 && pwProfitVerify('20261234'), stored: String(stored).slice(0,24) };
         `);
         ctx.check('an unreadable password record does not count as set', b.isSet === false, String(b.isSet));
         ctx.check('so the page offers to set a new one instead of refusing to open', b.opened === true && b.modeSet === true, JSON.stringify(b));
@@ -2266,16 +2266,16 @@ export function printAndMoneyCases() {
           pwProfitChange();
           document.getElementById('pwGate1').value='new-shop-pass';
           await pwGateSubmit();                        // the current one, then the set form
-          document.getElementById('pwGate1').value='changed-2026';
-          document.getElementById('pwGate2').value='changed-2026';
+          document.getElementById('pwGate1').value='20265678';
+          document.getElementById('pwGate2').value='20265678';
           await pwGateSubmit();
           const oldOk=pwProfitVerify('new-shop-pass');
-          const newOk=pwProfitVerify('changed-2026');
+          const newOk=pwProfitVerify('20265678');
           pwLock(); refreshFinStats();
           document.getElementById('pwGate1').value='new-shop-pass';
           await pwGateSubmit();
           const oldRefused=/غير صحيحة/.test(document.getElementById('pwGateErr').textContent);
-          document.getElementById('pwGate1').value='changed-2026';
+          document.getElementById('pwGate1').value='20265678';
           await pwGateSubmit();
           return { oldOk, newOk, oldRefused, opened:!document.getElementById('pwGateModal').classList.contains('open') };
         `);
@@ -2293,7 +2293,7 @@ export function printAndMoneyCases() {
       // today's inventory of the file. Adding a store to the backup is not a defect - if this case goes red
       // for that reason, update the case rather than the product.
       id: 'T41', group: 'T',
-      title: 'the backup carries every store, licence and drafts included, and every local key the app writes - and no password material',
+      title: 'owner 2026-12-24: the backup carries every store, licence and drafts included, every local key, and the password hash (never clear)',
       run: async ctx => {
         const r = await ctx.app.run(`
           const cl={id:99711,name:'عميل نسخة',delegateId:null,route:'',phone:''};
@@ -2318,9 +2318,9 @@ export function printAndMoneyCases() {
         `);
         ctx.check('the licence store is in the file', r.licenseIn === 1 && r.dbCounts.license === 1, JSON.stringify({in:r.licenseIn, db:r.dbCounts.license}));
         ctx.check('the drafts store is in the file', r.draftsIn === 1 && r.dbCounts.drafts === 1, JSON.stringify({in:r.draftsIn, db:r.dbCounts.drafts}));
-        // R-032 (owner's rule): the password never travels in the backup file, in either direction
-        ctx.check('the password hash does NOT travel, and no clear text does', r.hashIn === false && r.clearIn === false, JSON.stringify({hash:r.hashIn, clear:r.clearIn}));
-        ctx.check('allowlisted local key travels, non-allowlisted does not', r.localKeys.includes('rikazNotify_v1') && !r.localKeys.includes('rizazTestKey'), JSON.stringify(r.localKeys));
+        // owner 2026-12-24: literally everything travels — the hash too, never clear text
+        ctx.check('the password hash travels, and no clear text does', r.hashIn === true && r.clearIn === false, JSON.stringify({hash:r.hashIn, clear:r.clearIn}));
+        ctx.check('every local key travels, allowlisted or not', r.localKeys.includes('rikazNotify_v1') && r.localKeys.includes('rizazTestKey'), JSON.stringify(r.localKeys));
         const mismatch = r.stores.filter(x => Number(x.count) !== Number(x.n));
         ctx.check('every store it lists is counted exactly as it was read', mismatch.length === 0, JSON.stringify(mismatch));
         return r;
@@ -2406,7 +2406,7 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T45', group: 'T',
-      title: 'a device with no password stays without one after restoring a file that carries a hash, and the profits page asks for one',
+      title: 'a device with no password stays without one after restoring a LEGACY plain file that carries a hash, and the profits page asks for one',
       run: async ctx => {
         const r = await ctx.app.run(`
           await settingsPatch({adminPassHash:undefined,adminPass:undefined,profitPassHash:undefined});
@@ -2519,14 +2519,14 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T49', group: 'T',
-      title: 'a local key above the size cap is not restored, and the confirmation names it',
+      title: 'owner 2026-12-24: every local key is restored whatever its name/size; a shape-broken known key is dropped and named',
       run: async ctx => {
         const r = await ctx.app.run(`
           const big='x'.repeat(200050);
           const file={app:'Rikaz Pro', version:9, appVersion:'1.1.43', exportDate:new Date().toISOString(),
             settings:{company:'محل'}, clients:[], products:[], delegates:[], invoices:[], returns:[], adjustments:[],
             financiers:[], finTransactions:[], finSettlements:[], counts:{},
-            localState:{too_big_key:JSON.stringify(big), rikazNotify_v1:'{"ok":1}'}};
+            localState:{too_big_key:JSON.stringify(big), rosettaDraft:'not-json', rikazNotify_v1:'{"ok":1}'}};
           file.integrity=backupIntegrity(file);
           const said=[]; const rc=window.confirm; window.confirm=(m)=>{ said.push(String(m)); return true; };
           let err='';
@@ -2538,9 +2538,9 @@ export function printAndMoneyCases() {
           return { err, big: localStorage.getItem('too_big_key'), small: writes.find(v=>v==='{"ok":1}')||localStorage.getItem('rikazNotify_v1'), said: said.join(' ') };
         `);
         ctx.check('the import still succeeds', r.err === '', String(r.err).slice(0, 160));
-        ctx.check('the non-allowlisted oversized key is not restored', r.big === null, String(r.big).slice(0, 40));
-        ctx.check('the allowlisted small key is restored', r.small === '{"ok":1}', String(r.small));
-        ctx.check('the confirmation names the dropped key and why', /too_big_key/.test(String(r.said)) && /غير مسموح/.test(String(r.said)), String(r.said).slice(-240));
+        ctx.check('the unknown oversized key IS restored (everything travels)', typeof r.big === 'string' && r.big.length > 200000, String(r.big).slice(0, 40));
+        ctx.check('the known small key is restored', r.small === '{"ok":1}', String(r.small));
+        ctx.check('the confirmation names the shape-broken dropped key and why', /rosettaDraft/.test(String(r.said)) && /ليس JSON/.test(String(r.said)), String(r.said).slice(-240));
         return r;
       },
     },
@@ -2738,7 +2738,8 @@ export function printAndMoneyCases() {
       },
     },
     {
-      id: 'T58', group: 'T',
+      id: 'T58', group: 'T', parked: true, parkedSkip: true,
+      parkedReason: 'owner note20 (2026-12-25): item-names check report removed entirely — case asserts the removed surface',
       title: 'the item report renders the client name, the delegate name and the linked product name as text',
       run: async ctx => {
         const r = await ctx.app.run(`
@@ -2867,7 +2868,7 @@ export function printAndMoneyCases() {
             const seg=txt.slice(txt.indexOf('خصم افتراضي')); const pctM=seg.match(/([0-9.]+)%/); const eq=seg.indexOf('=');
             const num=s2=>{ const t=String(s2||'').replace(/[\u061c\u200e\u200f\u066c\s]/g,'').replace(/[\u0660-\u0669]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\u066b/g,'.').replace(/[^0-9.\-]/g,''); return Number(t); };
             return { pct:pctM?Number(pctM[1]):null, total:eq>=0?num(seg.slice(eq+1,seg.indexOf('جنيه',eq))):null,
-                     warn:/صافي المغذي سالب/.test(txt) && /لم يُطبَّق أي خصم/.test(txt), txt:txt.slice(-400) }; };
+                     warn:/صافي المغذي سالب/.test(txt) && /بلا خصم/.test(txt), txt:txt.slice(-400) }; };
           const a=await read(10), b=await read(150), c=await read(-20);
           // clamp still applies where it belongs: a POSITIVE feed net (500, no returns)
           await idbPut('clients',{id:94002,name:'عميل T61 موجب',delegateId:null,route:'',address:'',phone:''});
@@ -2949,7 +2950,7 @@ export function printAndMoneyCases() {
             const full=document.getElementById('rSplitOut').textContent.replace(/\s+/g,' ');
             const text=full.slice(0,200);
             out.push({tag:R.tag,want:R.want,printed:text,value:labelValue('after'),
-                      warn:/صافي المغذي سالب/.test(full) && /لم يُطبَّق أي خصم/.test(full),
+                      warn:/صافي المغذي سالب/.test(full) && /بلا خصم/.test(full),
                       netLine:labelValue('net'),
                       afterLine:labelValue('after')});
           }
@@ -4089,7 +4090,7 @@ export function printAndMoneyCases() {
       title: 'unlocking the profits page does not survive a logout: after signing out and back in the page asks for the password again',
       run: async ctx => {
         const r = await ctx.app.run(`
-          pwGateOpen('set'); document.getElementById('pwGate1').value='shop-2026'; document.getElementById('pwGate2').value='shop-2026';
+          pwGateOpen('set'); document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           pwLock();
           const lockedBefore=pwGuard();
@@ -6184,7 +6185,8 @@ export function printAndMoneyCases() {
       },
     },
     {
-      id: 'T123', group: 'T',
+      id: 'T123', group: 'T', parked: true, parkedSkip: true,
+      parkedReason: 'owner note20 (2026-12-25): item-names check report removed entirely — case asserts the removed surface',
       title: 'the product audit report refuses a backwards and a half-open range instead of scanning every period',
       run: async ctx => {
         const r = await ctx.app.run(`
@@ -6235,7 +6237,7 @@ export function printAndMoneyCases() {
     // Owner decision: no costs/profits page in this version, so the profit report
     // surface does not exist to print. T134 is parked by name, not deleted: if the
     // profits page ever returns, removing it from _PROFIT_PARKED re-arms the case.
-    ...(() => { const _PROFIT_PARKED = ['T134']; return [
+    ...(() => { const _PROFIT_PARKED = ['T134']; const _AUDIT_PARKED = ['T137']; return [
       ['T125','statement-single',null], ['T126','statement-all',null], ['T127','statement-summary',null],
       ['T128','clients',['Cl','genClRep()','printClRep()']],
       ['T129','delegates',['Dl','genDlRep()','printDlRep()']],
@@ -6294,6 +6296,9 @@ export function printAndMoneyCases() {
     })).map(c => _PROFIT_PARKED.includes(c.id)
       ? { ...c, parked: true, parkedSkip: true,
           parkedReason: '_PROFIT_PARKED: no costs/profits page in this version (owner decision), so there is no profit PDF to print' }
+      : _AUDIT_PARKED.includes(c.id)
+      ? { ...c, parked: true, parkedSkip: true,
+          parkedReason: 'owner note20 (2026-12-25): item-names check report removed entirely — no audit PDF to print' }
       : c); })(),
 
     {

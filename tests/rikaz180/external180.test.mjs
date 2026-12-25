@@ -57,10 +57,10 @@ test('S2-5 deleteProduct guarded; S2-6 renderProds exists derived stock',()=>{
 test('S2-7 other-device licence import does not lock this device',()=>{
   // NEW184-A1 supersedes other-device: sanitized plan, code only if hw-verified
   assert.match(html,/licRestorePlan\(_dev,_f/);
-  assert.match(html,/لن يُطبَّق ولن ينقل تفعيلًا ولا يصفّر التجربة/);
+  assert.match(html,/كود الملف لجهاز آخر — لن يُطبَّق/);
 });
-test('S2-9 negative stock warning; S2-10 collection overpay warning',()=>{
-  assert.match(html,/الكمية أكبر من المخزون المتاح/);
+test('S2-9 no stock requirement on invoice; S2-10 collection overpay warning',()=>{
+  assert.doesNotMatch(html,/الكمية أكبر من المخزون المتاح/);
   assert.match(html,/مبلغ التحصيل[\s\S]{0,200}أكبر من المستحق/);
 });
 test('S2-12 printCollection; S2-13 deleteInvoice names return',()=>{

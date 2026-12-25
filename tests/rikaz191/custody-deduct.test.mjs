@@ -39,17 +39,17 @@ const cust = mv => C.custodyCompute({ moves: mv, invoices: [invoice], returns: [
   delegateId: 5, delegateName: 'أحمد', cutoff: D });
 
 test('hand scenario: damage deducts custody only, sound return restocks warehouse', () => {
-  assert.equal(stock([moves[0]]), 90, 'load does not change warehouse; sale -10');
+  assert.equal(stock([moves[0]]), 80, 'owner: load -20, sale from custody no 2nd deduct');
   assert.equal(cust([moves[0]]).rows[0].qty, 10);
-  assert.equal(stock(moves.slice(0, 2)), 90, 'damage 2: sellable stock unchanged');
+  assert.equal(stock(moves.slice(0, 2)), 80, 'damage 2: never restocks');
   assert.equal(cust(moves.slice(0, 2)).rows[0].qty, 8);
-  assert.equal(stock(moves), 93, 'sound return 3 restocks warehouse');
+  assert.equal(stock(moves), 83, 'sound return 3 restocks warehouse');
   assert.equal(cust(moves).rows[0].qty, 5);
   // edit damage 2->4 and delete return: both derived, recalculate exactly
   const edited = moves.map(m => m.id === 'd' ? { ...m, qty: 4 } : m);
-  assert.equal(cust(edited).rows[0].qty, 3); assert.equal(stock(edited), 93);
+  assert.equal(cust(edited).rows[0].qty, 3); assert.equal(stock(edited), 83);
   const deleted = edited.filter(m => m.id !== 'u');
-  assert.equal(cust(deleted).rows[0].qty, 6); assert.equal(stock(deleted), 90);
+  assert.equal(cust(deleted).rows[0].qty, 6); assert.equal(stock(deleted), 80);
   // as-of before the deduction date: no restock yet
   assert.equal(acctInventory(book(moves), '2026-12-22').byProduct.get('100').qty, 100);
 });
@@ -104,7 +104,7 @@ test('assistant answers custody incl. today deduction; export round-trip', () =>
   const back = JSON.parse(JSON.stringify(moves));
   assert.deepEqual(B1.b1Diff(moves, back, 'custodyMoves'), [], 'field-by-field round trip');
   assert.equal(cust(back).rows[0].qty, 5);
-  assert.equal(stock(back), 93, 'restored file restocks identically');
+  assert.equal(stock(back), 83, 'restored file restocks identically');
 });
 
 test('version consistent, small edition only', () => {

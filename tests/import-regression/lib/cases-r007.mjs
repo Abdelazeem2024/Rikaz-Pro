@@ -88,7 +88,7 @@ export function itemsStatementCases() {
         ctx.check('the bridge names the deduction of 50 as a positive net adjustment',
           /تسويات صافية ٥٠٫٠٠ \(زيادة ٠٫٠٠ \/ خصم ٥٠٫٠٠\)/.test(r.dec.pageText), r.dec.pageText.slice(0, 400));
         ctx.check('the items figure is named a hypothetical period net after discount only, not a balance',
-          /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /خصم غير مُرحَّل؛ لا يغيّر الرصيد إلا بتسوية مسجلة/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
+          /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /\(غير مُرحَّل\)/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
         ctx.check('and it is not called «الإجمالي النهائي» any more',
           !/الإجمالي النهائي/.test(r.inc.blockText), r.inc.blockText.slice(0, 220));
         return { base: r.base.total, inc: r.inc.total, dec: r.dec.total, kinds: r.kinds };

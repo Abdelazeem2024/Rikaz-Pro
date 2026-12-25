@@ -24,7 +24,7 @@ test('APP_VERSION is the version everywhere (derived, never hardcoded)', () => {
 });
 
 test('balance column total is the sum of the displayed rows only', () => {
-  const m = seg.match(/const balTotal=rows\.reduce\(\(sum,x\)=>sum\+n2\(x\.r\.closing\),0\);/);
+  const m = seg.match(/const balTotal=n2\(rows\.reduce\(\(sum,x\)=>sum\+n2\(x\.r\.closing\),0\)\);/);
   assert.ok(m, 'balTotal sums x.r.closing over displayed rows');
   // evaluate the shipped expression itself on hand numbers:
   // مدين 500 + دائن -200 + مسدد 0 + مدين 1,250.50 = 1,550.50
@@ -40,15 +40,21 @@ test('balance column total is the sum of the displayed rows only', () => {
 });
 
 test('total renders in tfoot under الرصيد and prints with the report', () => {
-  assert.match(seg, /<tfoot><tr><td colspan="4"><b>'\+balLabel\+'<\/b><\/td><td><b>'\+fmt\(balTotal\)\+' \('\+remLabel\(balTotal\)\+'\)<\/b><\/td><td><\/td><\/tr><\/tfoot>/);
-  // header order unchanged: الرصيد is the 5th column, footer total sits in it
-  assert.ok(seg.includes('<th>العميل</th><th>خط السير</th><th>آخر فاتورة</th><th>منذ آخر فاتورة (أيام)</th><th>الرصيد</th><th>حالة التأخر</th>'));
+  assert.ok(seg.includes("(2+(_lc.has('route')?1:0)+(_lc.has('since')?1:0))"));
+  // note 50: route/since/overdue optional left checkboxes; core العميل/آخر فاتورة/الرصيد,
+  // footer total always sits under الرصيد whatever optional columns are shown
+  assert.ok(seg.includes("<th>العميل</th>'+(_lc.has('route')?'<th>خط السير</th>':'')+'<th>آخر فاتورة</th>'"));
+  assert.ok(seg.includes("(_lc.has('since')?'<th>منذ آخر فاتورة (أيام)</th>':'')+'<th>الرصيد</th>'"));
   // print reuses the same innerHTML, so the footer prints too
   assert.match(html, /function printLastInvRep\(\)\{ if\(!_printGuard\('rLiOut'\)\) return; openPrintWin\(document\.getElementById\('rLiOut'\)\.innerHTML,'report','تقرير آخر فاتورة بالخط'\); \}/);
   // frozen rows are in the column, so the footer includes them and says so;
   // WhatsApp then carries the same figure beside the frozen-excluding closing
   assert.ok(seg.includes("rows.some(x=>x.r.frozen&&n2(x.r.closing)!==0)?'الإجمالي (شامل المجمّد)':'الإجمالي'"));
-  assert.ok(seg.includes("balTotal!==led.total.closing?[{label:'إجمالي عمود الرصيد (شامل المجمّد)',value:balTotal}]"));
+  // note 11: snapshot closing IS the column total (frozen included), and the
+  // frozen footnote says included, never excluded, in this report
+  assert.ok(seg.includes("value:balTotal,balance:true}],closing:balTotal}"));
+  assert.ok(seg.includes("_frozenNamed(led,'رصيده المشمول في الإجمالي',true)"));
+  assert.ok(!seg.includes('رصيده المستثنى'));
   // display only: no writes, no ledger mutation inside the generator
   assert.ok(!/idbPut|idbDel|save[A-Z]|rebuild/.test(seg), 'generator writes nothing');
 });

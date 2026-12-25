@@ -80,18 +80,28 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
       : path.join(path.dirname(fileURLToPath(import.meta.url)), 'deploy-target.json');
     const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8').replace(/\r\n/g,'\n'));
     registered = String(t.announcePublicKey || '');
-    hosts = (t.announceHosts || []).map((h) => String(h).toLowerCase());
+    // note47: same rule as the program (annAllowedHosts): image host must
+    // be the announce/feed host. Registered hosts + any announce/feed URL
+    // hosts in the target all count; nothing registered = no image allowed.
+    hosts = [...(t.announceHosts || []), ...(t.feedHosts || [])]
+      .map((h) => String(h).toLowerCase()).filter(Boolean);
+    for (const u of [t.announceUrl, t.feedUrl]) {
+      try { const h = new URL(String(u || '')).hostname.toLowerCase();
+        if (h && !hosts.includes(h)) hosts.push(h); } catch (e) {}
+    }
   } catch (e) {}
   const { key: _k } = loadPrivateKey({ keyFile: String(args['key-file']) });
   if (registered && registered !== publicKeyRawB64(_k)) {
     die('المفتاح العام المشتق من مفتاح الإعلانات لا يطابق المسجّل في deploy-target.json — لم يُكتب أي ملف');
   }
-  if (item.imageUrl && hosts.length) {
-    const host = new URL(item.imageUrl).hostname.toLowerCase();
+  for (const it of items) {
+    if (!it.imageUrl) continue;
+    const host = new URL(it.imageUrl).hostname.toLowerCase();
+    if (!hosts.length) die('إعلان «' + it.id + '» له صورة على «' + host + '» ولا مضيف إعلانات مسجّل في deploy-target.json — سجّل announceHosts أولًا، البرنامج سيرفض صورة على مضيف غير مضيف الإعلانات. لم يُكتب أي ملف');
     if (!hosts.includes(host)) die('مضيف صورة الإعلان «' + host + '» ليس من مضيفي الإعلانات المسجّلين — الصورة على مضيف announcements.json نفسه. لم يُكتب أي ملف');
   }
   if (!registered && !hosts.length) {
-    console.error('⚠️ deploy-target.json فارغ: لم تُفحص مطابقة مفتاح/مضيف الإعلانات المسجّلين — املأه قبل أول إصدار حقيقي');
+    console.error('⚠️ deploy-target.json فارغ: لم تُفحص مطابقة مفتاح الإعلانات المسجّل — املأه قبل أول إصدار حقيقي');
   }
 }
 const canonical = 'rikaz-announce-v1\n' + items.map((it) => [

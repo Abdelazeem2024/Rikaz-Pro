@@ -179,7 +179,7 @@ test('R-072 licence public key bytes in Rust equal license.cjs PEM', () => {
 test('EXT-15 provenance: owner decision closed 2026-12-22', () => {
   assert.match(html, /EXT-15 CLOSED by OWNER DECISION 2026-12-22/);
   assert.ok(html.includes('مندوب مبيعات'), 'ambiguous labels clarified');
-  assert.ok(html.includes('المندوب: مندوب الشركة/الموزّع، مبيعات بعمولة — المورد منفصل'));
+  assert.ok(html.includes('المندوب: مندوب الشركة/الموزّع'));
 });
 
 test('owner generator: PROD-003 and PROD-009 accepted, other IDs rejected', () => {

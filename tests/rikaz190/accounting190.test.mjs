@@ -61,16 +61,16 @@ test('1 financier ledger: deposits 12000 / withdrawals 3000 in rows and total', 
 });
 
 // ── 2. Adjustment discount/increase in the retained cap ─────────────────────
-test('2 discount before collection: base 1600, commission 80 @5 (not 2000/100)', () => {
+test('2 discount before collection: overpay earns, base 2000, commission 100 @5', () => {
   const b = base({
     invoices: [inv()],
     adjustments: [{ id: 1, num: 1, clientId: 1, delegateId: 8, date: '2026-01-06',
       kind: 'discount', amount: 400, createdAt: 6 }],
     collections: [col({ amount: 2000 })],
   });
-  assert.equal(row(b, 8).commBase, 1600);
-  assert.equal(row(b, 8).comm, 80);
-  assert.equal(row(b, 8).commUnallocated, 400); // excess over discounted balance, named
+  assert.equal(row(b, 8).commBase, 2000); // 1600 debt + 400 overpayment (owner)
+  assert.equal(row(b, 8).comm, 100);
+  assert.equal(row(b, 8).commUnallocated, 0);
 });
 
 test('2 transfer: return 400 + discount 200 + increase 100 -> retained 1500, A 1000/100, B 500/25', () => {
@@ -107,9 +107,9 @@ test('2 discount excess carried FIFO to next invoice, floor 0 per invoice', () =
       kind: 'discount', amount: 1500, createdAt: 7 }],
     collections: [col({ amount: 2000, date: '2026-03-10' })],
   });
-  // caps: inv1 0, inv2 500 -> base 500, comm 25 @5
-  assert.equal(row(b, 8).commBase, 500);
-  assert.equal(row(b, 8).comm, 25);
+  // debt after discount 500, collected 2000: 500 + 1500 overpayment earns
+  assert.equal(row(b, 8).commBase, 2000);
+  assert.equal(row(b, 8).comm, 100);
 });
 
 test('2 adjustment after asOf does not rewrite the earlier period', () => {
@@ -163,45 +163,38 @@ test('3 paid-on-invoice still earns despite opening debt', () => {
 });
 
 // ── 4. Collection dated before the invoice ──────────────────────────────────
-test('4 January collection, February invoice: comm 0 both months, unallocated + problem named', () => {
+test('4 January collection, February invoice: prepayment earns in February (note 34)', () => {
   const b = base({
     invoices: [inv({ net: 1000, date: '2026-02-05',
       items: [{ prodId: 100, prodName: 'سماد', qty: 5, price: 200, total: 1000 }] })],
     collections: [col({ amount: 1000, date: '2026-01-10' })],
   });
   assert.equal(row(b, 8, '2026-01-01', '2026-01-31').comm, 0);
-  assert.equal(row(b, 8, '2026-02-01', '2026-02-28').comm, 0);
-  assert.equal(row(b, 8, null, '2026-02-28').comm, 0);
-  assert.equal(row(b, 8, null, '2026-02-28').commUnallocated, 1000);
-  const probs = C.acctCollectionAllocationProblems(b);
-  assert.ok(probs.some(m => m.includes('سند تحصيل 1') && m.includes('1000')
-    && (m.includes('بعد السند') || m.includes('قبل فاتورة'))),
-    'FIFO allocation problem named like explicit path: ' + JSON.stringify(probs));
-  // explicit allocation to the future invoice: refused and named (already)
+  assert.equal(row(b, 8, '2026-02-01', '2026-02-28').comm, 50);
+  assert.equal(row(b, 8, null, '2026-02-28').comm, 50);
+  assert.equal(row(b, 8, null, '2026-02-28').commUnallocated, 0);
+  assert.deepEqual(C.acctCollectionAllocationProblems(b), []);
+  // explicit allocation to the future invoice: held, earns when it appears
   const b2 = base({ invoices: b.invoices,
     collections: [col({ amount: 1000, date: '2026-01-10',
       allocations: [{ invoiceId: 1, amount: 1000 }] })] });
-  assert.equal(row(b2, 8).comm, 0);
-  assert.ok(C.acctCollectionAllocationProblems(b2)
-    .some(m => m.includes('فاتورة بتاريخ بعد السند')));
+  assert.equal(row(b2, 8).comm, 50);
+  assert.deepEqual(C.acctCollectionAllocationProblems(b2), []);
 });
-
-// ── 5. Freeze timing ─────────────────────────────────────────────────────────
 const freezeBook = () => base({
   clients: [{ id: 1, name: 'عميل', delegateId: 7, blacklisted: true,
     blacklistedAt: '2026-02-15', blacklistedReason: 'شيك' }],
   invoices: [
-    inv({ id: 1, num: 1, delegateId: 7, commRate: 10, date: '2026-01-05' }),
-    inv({ id: 2, num: 2, delegateId: 7, commRate: 10, date: '2026-02-20', net: 500, createdAt: 12,
-      items: [{ prodId: 100, prodName: 'سماد', qty: 2.5, price: 200, total: 500 }] }),
-  ],
+    inv({ delegateId: 7, commRate: 10, date: '2026-01-02' }),
+    inv({ id: 2, num: 2, delegateId: 7, commRate: 10, date: '2026-02-20', net: 500,
+      createdAt: 9, items: [{ prodId: 100, prodName: 'سماد', qty: 5, price: 100, total: 500 }] })],
   collections: [
-    col({ id: 1, num: 1, delegateId: 7, commRate: 10, amount: 1000, date: '2026-01-10' }),
-    col({ id: 2, num: 2, delegateId: 7, commRate: 10, amount: 1000, date: '2026-02-20', createdAt: 13 }),
-  ],
-  commissionPayments: [{ id: 1, delegateId: 7, date: '2026-01-20', amount: 100, method: 'cash', createdAt: 14 }],
+    col({ delegateId: 7, commRate: 10, amount: 1000, date: '2026-01-05' }),
+    col({ id: 2, num: 2, delegateId: 7, commRate: 10, amount: 1000,
+      date: '2026-02-20', createdAt: 10 })],
+  commissionPayments: [{ id: 1, delegateId: 7, amount: 100,
+    date: '2026-01-25', method: 'cash' }],
 });
-
 test('5 freeze 15 Feb does not rewrite January commission (Jan and Jan-Feb)', () => {
   const b = freezeBook();
   assert.equal(row(b, 7, '2026-01-01', '2026-01-31').comm, 100);

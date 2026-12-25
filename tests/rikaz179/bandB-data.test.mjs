@@ -83,7 +83,7 @@ test('encrypted complete export: round-trip field-by-field incl secrets/image/ex
   assert.deepEqual(out.autoBackup, { dir: 'D:\\device' }, 'device-state in file but not applied');
 });
 
-test('encrypted: absent password removes device password; adminPass-only travels; plain planted secrets ignored', async () => {
+test('encrypted: absent password removes device password; adminPass-only travels; owner 2026-12-24 complete plain applies, legacy ignored', async () => {
   const data = seededComplete();
   delete data.settings.adminPassHash; delete data.settings.profitPassHash;
   const device = { adminPassHash: HASH, profitPassHash: HASH2, backupKey: 'b'.repeat(64) };
@@ -97,14 +97,20 @@ test('encrypted: absent password removes device password; adminPass-only travels
   const both = { ...legacy, adminPassHash: HASH };
   const out3 = core.b1SanitizeSettings(both, device, true, { applySecrets: true }).settings;
   assert.ok(!('adminPass' in out3), 'valid hash wins, plaintext dropped');
-  // anti-plant: plain file claiming completeSecrets keeps device secrets
+  // owner 2026-12-24: a complete plain file (explicit unencrypted choice) carries
+  // and applies secrets; only a legacy file without the flag keeps device secrets
   const planted = seededComplete();
   const out4 = core.b1SanitizeSettings(planted.settings, device, true, {}).settings;
-  assert.equal(out4.adminPassHash, HASH, 'device hash kept');
-  assert.equal(out4.backupKey, 'b'.repeat(64), 'device key kept');
+  assert.equal(out4.adminPassHash, HASH, 'no apply flag (legacy path): device hash kept');
+  assert.equal(out4.backupKey, 'b'.repeat(64), 'no apply flag: device key kept');
+  const out5 = core.b1SanitizeSettings(planted.settings, device, true,
+    { applySecrets: true, applyDeviceSettings: true }).settings;
+  assert.equal(out5.adminPassHash, HASH, 'complete plain: file hash applied');
+  assert.equal(out5.backupKey, KEY, 'complete plain: file key applied');
   const v = core.b1ValidateBackup(planted, {});
-  assert.ok(v.warnings.some(w => w.includes('يدّعي الاكتمال')), 'planted claim named as warning');
-  // plain export secret-free guard
+  assert.deepEqual(v.errors, [], 'complete plain validates with secrets');
+  assert.ok(!v.warnings.some(w => w.includes('يدّعي الاكتمال')), 'no anti-plant warning anymore');
+  // secret-stripped fallback shape (no program password pre-import) stays secret-free
   const plain = seededComplete(); plain.completeSecrets = false;
   for (const k of core.B1_SECRET_SETTINGS) delete plain.settings[k];
   assert.deepEqual(core.b1SecretsInExport(plain), []);
@@ -233,7 +239,7 @@ test('R-066/R-071 settingsPatch/saveDoc: concurrent patches survive, stale whole
     assert.ok(counters.includes("'" + n + "'"), 'counter row: ' + n);
   assert.equal(core.b1Counters(seededComplete()).nextExpDocNum, 9, 'expense doc counter from data+settings');
   assert.ok(html.includes('idbAtomicSingle'), 'mega-ops single transaction or named refusal');
-  assert.ok(html.includes('MAX_ATOMIC_OPS = 250000') || html.includes('MAX_ATOMIC_OPS=250000'));
+  assert.ok(html.includes('kv_atomic_commit') && !html.includes('MAX_ATOMIC_OPS'), 'note56: staged chunked apply, no 250k ceiling');
 });
 
 test('R-067 backup-empty predicate split by purpose', () => {
@@ -285,7 +291,7 @@ test('R-004 XSS lint: sink inventory + interpolation classification + zero inlin
     return out;
   }
   const SAFE_CALL = /^(esc|jsStr|jsNum|nEsc|abEsc|fmt|n2|Number|parseFloat|parseInt|Math\.\w+|dTxt|periodTxt|remLabel|remCls|finStatusBadge|finTxTypeLabel|repDlLabel|licDate|licHwSourceText|JSON\.stringify|encodeURIComponent|safeCell)\(/;
-  const BUILT_HTML = new Set(['rows', 'html', 'settleHtml', 'segRows', 'driftRows', 'watermarkHtml',
+  const BUILT_HTML = new Set(['rows', 'html', 'settleHtml', 'segRows', 'driftRows', 'watermarkHtml','coHeadSubHtml()',
     'endAlert', 'baseLabel', 'problem', 'amtColor', 'amtSign', 'status']); // status: licence panel built from esc() parts
   function classify(e) {
     e = e.trim();
@@ -359,6 +365,6 @@ test('N-30 docs truth + identity gate', () => {
   assert.ok(html.includes('BACKUP_FORMAT_VERSION = 13'));
   // encrypted export UI: modal, no prompt() for password, short labels
   assert.ok(html.includes('id="encPwModal"') && html.includes('تصدير مشفّر كامل'));
-  assert.ok(html.includes('المشفّر: كل شيء. العادي: بدون كلمات المرور.'));
+  assert.ok(html.includes('المشفّر والتلقائي بكلمة مرور البرنامج. JSON العادي: كل شيء مكشوفًا.'));
   assert.ok(!/prompt\([^)]*كلمة/.test(html));
 });

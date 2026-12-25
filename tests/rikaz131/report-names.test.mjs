@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'..','..');
 const s=fs.readFileSync(path.join(root,'index.html'),'utf8');
 test('print/PDF titles are report names, never generic طباعة',()=>{
-  for(const t of ['التقرير اليومي','التقرير الشهري','تقرير العملاء','تقرير المندوبين','تقرير خطوط السير','تقرير آخر فاتورة بالخط','تقرير الفواتير المتأخرة','تقرير تصفية العملاء','تقرير الأرصدة','تقرير المرتجعات','تقرير المصروفات','تقرير الأكثر مبيعاً','تقرير تقييم الأداء','تقرير فحص أسماء الأصناف','كشف حساب بالأصناف'])
+  for(const t of ['التقرير اليومي','التقرير الشهري','تقرير العملاء','تقرير المندوبين','تقرير خطوط السير','تقرير آخر فاتورة بالخط','تقرير الفواتير المتأخرة','تقرير تصفية العملاء','تقرير الأرصدة','تقرير المرتجعات','تقرير المصروفات','تقرير الأكثر مبيعاً','تقرير تقييم الأداء','كشف حساب بالأصناف'])
     assert.ok(s.includes("'"+t+"'"),t);
   assert.ok(!/openPrintWin\(document\.getElementById\('r[A-Za-z]+'\)\.innerHTML\);/.test(s),'untitled report print left');
 });

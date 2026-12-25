@@ -51,7 +51,7 @@ export const C = new Function('n2', 'isoDate', 'retNet', 'adjNet',
 export const WA = new Function(seg('/*WA-CORE-START*/', '/*WA-CORE-END*/')
   + ';return {waNormalizePhone,waBuildUrl,waBalanceText,waReportText,custDisplayName};')();
 export const B183 = new Function('n2', seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/')
-  + ';return {stmBreakdown,stmWhyHtml,stmWaLines};')(n2);
+  + ';return {stmBreakdown,stmWaLines};')(n2);
 export const CUST = new Function('acctSameId', 'acctKey',
   seg('/*CUSTODY-CORE-START*/', '/*CUSTODY-CORE-END*/')
   + ';return {custodyCompute,custodyReportText,custodyValidateMove};')(C.acctSameId, C.acctKey);

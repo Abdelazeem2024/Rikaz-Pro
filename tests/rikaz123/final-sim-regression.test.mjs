@@ -26,9 +26,9 @@ test('T27: .remain inventory is 22, classified 6 ledger / 8 assistant / 8 invoic
   assert.match(lib('cases-b18.mjs'), /remainReads === 22/);
 });
 
-test('T1: commission payable header is «متبقٍ مستحق متراكم»', () => {
-  assert.ok(html.includes('<th>متبقٍ مستحق متراكم</th>'));
-  assert.ok(lib('cases.mjs').includes("col('متبقٍ مستحق متراكم')"));
+test('T1: commission payable labelled «متبقٍ مستحق متراكم» (note57: page deleted)', () => {
+  assert.ok(html.includes('متبقٍ مستحق متراكم حتى نهاية الفترة'));
+  assert.ok(!html.includes('page-commissions'));
 });
 
 test('T15/T17: cfg(test) counted from main.rs; package-lock in the copy list', () => {

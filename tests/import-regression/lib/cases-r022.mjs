@@ -256,10 +256,10 @@ export function csvExportCases() {
           const retOut=(document.getElementById('rRetOut')||{}).textContent||'';
           const retLine=(retOut.match(/عميل مجمّد: ([^—]+)— أرباحه ([^\\s]+)/)||[]);
           return { retName:(retLine[1]||'').trim(), retAmt:numTxt(retLine[2]),
-                   retMarked:/🚫/.test(retOut), retRule:/قاعدة القائمة السوداء/.test(retOut),
+                   retMarked:/🚫/.test(retOut), retRule:/مجمّد مستثنى من الإجمالي|مجمّد داخل الإجمالي/.test(retOut),
                    profitName:(profitLine[1]||'').trim(), profitAmt:numTxt(profitLine[2]),
                    excludedName:(excl[1]||'').trim(), excludedAmt:numTxt(excl[2]), commExcludedAmt:numTxt(commExcluded[1]),
-                   profitHasRule:/قاعدة القائمة السوداء/.test(profitOut), dlHasRule:/قاعدة القائمة السوداء/.test(dlOut),
+                   profitHasRule:/مجمّد موسوم/.test(profitOut), dlHasRule:/مجمّد:/.test(dlOut),
                    dlText:dlOut.replace(/\\s+/g,' ').slice(0,260) };
         `);
         // 1000 sold at cost 300: 700 of profit, kept in the period report and marked by name
@@ -328,7 +328,7 @@ export function csvExportCases() {
           document.getElementById('rBalFrom').value='2026-12-01'; document.getElementById('rBalTo').value='2026-12-31';
           await genBalance();
           const balTxt=String((document.getElementById('rBalOut')||{}).textContent||'').replace(/\\s+/g,' ');
-          const iEx=balTxt.indexOf('غير محسوبة أعلاه'), iRule=balTxt.indexOf('قاعدة القائمة السوداء');
+          const iEx=balTxt.indexOf('غير محسوبة أعلاه'), iRule=balTxt.indexOf('مجمّد مستثنى من الإجمالي');
           out2={ balNames: iEx>=0 && iRule>iEx && balTxt.slice(iEx,iRule).includes('مجمّد D'),
                  balRule: iRule>=0 };
           // the aging buckets must agree on the same frozen-client rule and the same positive-balance rule
@@ -489,7 +489,7 @@ export function csvExportCases() {
           // the real entry point: the product's own boot, not a copy of its defaults
           initApp();
           const t=td(), m=t.slice(0,7), from=m+'-01';
-          const pairs=[['stmFrom','stmTo'],['commFrom','commTo'],['rClFrom','rClTo'],['rDlFrom','rDlTo'],
+          const pairs=[['stmFrom','stmTo'],['rClFrom','rClTo'],['rDlFrom','rDlTo'],
             ['rRtFrom','rRtTo'],['rBsFrom','rBsTo'],['rBalFrom','rBalTo'],['rRetFrom','rRetTo'],
             ['rProfitFrom','rProfitTo'],['rSplitFrom','rSplitTo']];
           const seen={};

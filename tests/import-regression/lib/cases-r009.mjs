@@ -44,8 +44,8 @@ export function settlementCases() {
           // open the profit gate the way the shop does, so the statement can be printed
           pwGateOpen('set');
           document.getElementById('pwGateAdmin').value='1234';
-          document.getElementById('pwGate1').value='shop-2026';
-          document.getElementById('pwGate2').value='shop-2026';
+          document.getElementById('pwGate1').value='20261234';
+          document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           // reprint with nothing changed
           const cap=[]; const ro=window.prOpen; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||''));
@@ -66,7 +66,7 @@ export function settlementCases() {
                    cleanHasCorrection:/تصحيح بعد تغيّر حركة/.test(cleanText),
                    cleanMentionsApproved:/9,863\\.01/.test(cleanText),
                    driftText:driftText.slice(0,1200), line, nums,
-                   approvedStillPrinted:/الربح المستحق لهذه التصفية: 9,863\\.01/.test(driftText) };
+                   approvedStillPrinted:/ربح التصفية: 9,863\\.01/.test(driftText) };
         `);
         ctx.check('the modal computed the period profit 9,863.01 before approval', Math.abs(Number(r.previewProfit) - 9863.01) < 0.01, JSON.stringify(r.previewProfit));
         ctx.check('one settlement was stored with that profit', r.storedCount === 1 && Math.abs(Number(r.storedProfit) - 9863.01) < 0.01, JSON.stringify({ n: r.storedCount, profit: r.storedProfit }));
@@ -74,7 +74,7 @@ export function settlementCases() {
           r.cleanMentionsApproved === true && r.cleanHasCorrection === false, JSON.stringify({ approved: r.cleanMentionsApproved, correction: r.cleanHasCorrection }));
         ctx.check('after the deposit is edited to 50,000 the stored settlement is not rewritten', Math.abs(Number(r.storedProfitAfter) - 9863.01) < 0.01, JSON.stringify(r.storedProfitAfter));
         ctx.check('the reprint still prints the approved 9,863.01', r.approvedStillPrinted === true, r.driftText.slice(0, 400));
-        ctx.check('and carries a correction line', /تصحيح بعد تغيّر حركة داخل فترة هذه التصفية/.test(r.driftText), r.driftText.slice(0, 600));
+        ctx.check('and carries a correction line', /تصحيح بعد تغيّر حركة:/.test(r.driftText), r.driftText.slice(0, 600));
         ctx.check('the line names the approved profit, the current calculation and the difference: 9,863.01, 4,931.51, 4,931.50',
           r.nums.length >= 3 && Math.abs(r.nums[0] - 9863.01) < 0.01 && Math.abs(r.nums[1] - 4931.51) < 0.02 && Math.abs(r.nums[2] - 4931.50) < 0.02,
           JSON.stringify({ line: r.line, nums: r.nums }));
@@ -127,7 +127,7 @@ export function settlementCases() {
           await idbPut('financiers',{id:fid,name:'ممول قديم',code:'F9101',phone:'',address:'',fundStart:'2026-01-01',fundEnd:'',statusOverride:'',createdAt:1000});
           await idbPut('finTransactions',{id:'f9101-d',finId:fid,type:'deposit',amount:20000,date:'2026-01-02',notes:'',createdAt:1000});
           await idbPut('finSettlements',{id:'f9101-s',finId:fid,createdAt:1000,periodFrom:'2026-01-02',periodTo:'2026-01-31',method:'manual',pct:0,profitDue:1500,amount:0,approved:true});
-          pwGateOpen('set'); document.getElementById('pwGateAdmin').value='1234'; document.getElementById('pwGate1').value='shop-2026'; document.getElementById('pwGate2').value='shop-2026'; await pwGateSubmit();
+          pwGateOpen('set'); document.getElementById('pwGateAdmin').value='1234'; document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234'; await pwGateSubmit();
           await finLoadAll();
           out.cacheType=typeof (FIN.financiers.filter(f=>String(f.id)==='9101')[0]||{}).id;
           out.storedType=((await idbAll('financiers')).filter(f=>String(f.id)==='9101').map(f=>typeof f.id)).join(',');
@@ -286,7 +286,7 @@ export function settlementCases() {
           await idbPut('finTransactions',{id:'f9202-j',finId:fid,type:'deposit',amount:100000,date:'2026-07-15',notes:'',createdAt:2000});
           await idbPut('finTransactions',{id:'f9202-s',finId:fid,type:'deposit',amount:50000,date:'2026-09-20',notes:'',createdAt:3000});
           await finLoadAll();
-          pwGateOpen('set'); document.getElementById('pwGateAdmin').value='1234'; document.getElementById('pwGate1').value='shop-2026'; document.getElementById('pwGate2').value='shop-2026'; await pwGateSubmit();
+          pwGateOpen('set'); document.getElementById('pwGateAdmin').value='1234'; document.getElementById('pwGate1').value='20261234'; document.getElementById('pwGate2').value='20261234'; await pwGateSubmit();
           out.todayBalance=finPrincipalAt(fid, td());
           const rc=window.confirm; window.confirm=()=>true;
           const settle=async(method,from,to,pct)=>{

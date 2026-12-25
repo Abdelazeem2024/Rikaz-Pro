@@ -106,10 +106,10 @@ test('FIFO: return cash split, overpayment covers later invoice, future return e
   assert.equal(f3.balance, 1000, 'future return does not cover today debt');
 });
 
-test('commission: overpayment excluded, cash-back clawback, next-period return, payable', () => {
+test('commission: overpayment earns (owner 2026-12-25), cash-back clawback, next-period return, payable', () => {
   const dl = { id: 3, commRate: 10 };
   const small = inv(1, 5, '2026-01-01', [line(9, 1, 100, 50)], 1200, { delegateId: 3, commRate: 10 });
-  assert.equal(core.acctCommission([small], [], [], dl, null, null, []).comm, 10);
+  assert.equal(core.acctCommission([small], [], [], dl, null, null, []).comm, 120); // paid 1200 on net 100
   const sale = inv(2, 5, '2026-01-01', [line(9, 10, 100, 50)], 1000, { delegateId: 3, commRate: 10 });
   const back = ret(3, 5, '2026-01-05', [line(9, 4, 100, 50, { invoiceId: 2, itemIndex: 0 })], 400,
     { delegateId: 3, commRate: 50 });

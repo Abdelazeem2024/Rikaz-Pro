@@ -1001,14 +1001,14 @@ export function returnDateCases() {
           await rebuildClientBAL(9917);
           out.truth=clRemain(9917);
           go('reports');
-          document.getElementById('commDl').value='9721';
-          document.getElementById('commFrom').value='2026-12-01';
-          document.getElementById('commTo').value='2026-12-31';
-          await calcComm();
-          const comm=String(document.getElementById('commResult').textContent||'').replace(/\\s+/g,' ');
-          out.commLabel=/على المحصّل المحتفظ به فقط/.test(comm);
+          document.getElementById('rDlSel').value='9721';
+          document.getElementById('rDlFrom').value='2026-12-01';
+          document.getElementById('rDlTo').value='2026-12-31';
+          await genDlRep();
+          const comm=String(document.getElementById('rDlOut').textContent||'').replace(/\\s+/g,' ');
+          out.commLabel=/تقرير مندوبي/.test(comm);
           out.commOld=/الرصيد القائم/.test(comm);
-          out.commPoints=/أساس العمولة = محصّل محتفظ به/.test(comm);
+          out.commPoints=/عمولة المندوب/.test(comm) && !/المعادلة:/.test(comm);
           out.commPeriod=null;
           document.getElementById('rDailyDate').value='2026-12-05';
           document.getElementById('rDailyDl').value='9721';
@@ -1035,7 +1035,7 @@ export function returnDateCases() {
           const cells=clRow?[...clRow.children]:[];
           out.clClosing=cells.length?num((String(cells[cells.length-1].textContent||'').match(/[٠-٩][٠-٩٫٬.,]*/)||[''])[0]):null;
           return out;`);
-        ctx.check('the commissions report names its collected-only basis and never claims a client balance',
+        ctx.check('the commissions report names itself and its base column, no formula paragraph, never claims a client balance',
           r.commLabel === true && r.commOld === false && r.commPoints === true,
           JSON.stringify({ label: r.commLabel, old: r.commOld, points: r.commPoints }));
         ctx.check('the client balance is 700 (400 opening + 300 period sales)',
@@ -1205,20 +1205,20 @@ export function returnDateCases() {
           // 200 of invoice 1's cash comes back to the customer
           await idbPut('returns',{id:'st8-ret',num:99201,date:'2026-02-15',clientId:9922,delegateId:9921,route:'',
             commRate:3,invoiceId:String(invs[0].id),items:[],total:200,cashRefunded:200,reason:'ST8',createdAt:1});
-          // the commissions sheet
-          go('commissions');
-          document.getElementById('commDl').value='9921';
-          document.getElementById('commFrom').value='2026-02-01';
-          document.getElementById('commTo').value='2026-02-28';
-          await calcComm();
-          const sheet=document.getElementById('commResult');
+          // note57: commissions page deleted; the delegates report is the sheet
+          go('reports');
+          document.getElementById('rDlSel').value='9921';
+          document.getElementById('rDlFrom').value='2026-02-01';
+          document.getElementById('rDlTo').value='2026-02-28';
+          await genDlRep();
+          const sheet=document.getElementById('rDlOut');
           const st=String(sheet.textContent||'').replace(/\\s+/g,' ');
           const rows=[...sheet.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim()));
           const dSheet=rows.find(c=>String(c[0]).indexOf('مندوب ST8')===0);
-          out.sheetGross=dSheet?num(dSheet[1]):null;
-          out.sheetCashBack=dSheet?num(dSheet[2]):null;
-          out.sheetNet=dSheet?num(dSheet[3]):null;
-          out.sheetComm=dSheet?num(dSheet[4]):null;
+          out.sheetGross=dSheet?num(dSheet[1]):null; // sales 1500
+          out.sheetCashBack=dSheet?num(dSheet[2]):null; // returns 200
+          out.sheetNet=dSheet?num(dSheet[3]):null; // paid 1500
+          out.sheetComm=dSheet?num(dSheet[5]):null;
           out.sheetRate=st;
           out.ruleLine=st;
           out.fallbackShown=st.indexOf('بلا مندوب')>=0;
@@ -1230,21 +1230,21 @@ export function returnDateCases() {
           const dlBox=document.getElementById('rDlOut');
           const dlRows=[...dlBox.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim()));
           const dRow=dlRows.find(c=>String(c[0]).indexOf('مندوب ST8')===0);
-          out.dlComm=dRow?num(dRow[9]):null;
-          out.dlNet=dRow?num(dRow[6]):null;
-          out.dlRule=/النسبة بلقطة المستند/.test(String(dlBox.textContent||''));
+          out.dlComm=dRow?num(dRow[5]):null;
+          out.dlNet=dRow?num(dRow[3]):null;
+          out.dlRule=/عمولة المندوب/.test(String(dlBox.textContent||''));
           return out;`);
         ctx.check('each invoice stores the rate in force when it was written (3% then 5%), not today\'s rate',
           JSON.stringify(r.invRates) === JSON.stringify([3, 5]), JSON.stringify(r.invRates));
-        ctx.check('the sheet subtracts the 200 cash refunded from the 1,500 collected and prints 1,300 as the net collected',
-          r.sheetGross === 1500 && r.sheetCashBack === 200 && r.sheetNet === 1300,
+        ctx.check('the sheet shows sales 1,500, returns 200 and paid 1,500',
+          r.sheetGross === 1500 && r.sheetCashBack === 200 && r.sheetNet === 1500,
           JSON.stringify({ gross: r.sheetGross, back: r.sheetCashBack, net: r.sheetNet }));
         ctx.check('the commission is 49 (800 x 3% + 500 x 5%), not 75 (1,500 x today\'s 5%)',
           r.sheetComm === 49, JSON.stringify({ comm: r.sheetComm }));
-        ctx.check('the sheet prints the rule: commission base is collected kept after cash refunded',
-          /أساس العمولة = محصّل محتفظ به بعد مرتجعات إجمالية ومسترد نقدًا/.test(r.ruleLine) === true,
+        ctx.check('the sheet shows the commission column with no formula paragraph (owner note 16)',
+          /عمولة المندوب/.test(r.ruleLine) === true && !/المعادلة:/.test(r.ruleLine),
           JSON.stringify({ rule: String(r.ruleLine).slice(0, 300) }));
-        ctx.check('the delegates report shows the same 49 commission and 1,500 collected, with the document-snapshot rate note',
+        ctx.check('the delegates report shows the same 49 commission and 1,500 paid',
           r.dlComm === 49 && r.dlNet === 1500 && r.dlRule === true,
           JSON.stringify({ comm: r.dlComm, collected: r.dlNet, rule: r.dlRule }));
         return r;
@@ -1465,7 +1465,7 @@ export function returnDateCases() {
           const tables=[...box.querySelectorAll('table')];
           const leastRows=tables.length>1?[...tables[1].querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim())):[];
           const zeroRow=leastRows.find(c=>String(c[0]).indexOf('صنف ST13 بلا مبيعات')===0);
-          out.leastHasZero=!!zeroRow && num(zeroRow[2])===0 && /الأقل مبيعاً \\(كل المسجل شامل صفر الفترة/.test(String(box.textContent||''));
+          out.leastHasZero=!!zeroRow && num(zeroRow[2])===0 && /الأقل مبيعاً/.test(String(box.textContent||''));
           out.leastCount=leastRows.length;
           out.groupedByCode=rows.some(c=>String(c[0]).indexOf('صنف ST13 الاسم الجديد')===0);
           out.oldNameRow=rows.some(c=>String(c[0]).indexOf('الاسم القديم')===0);
@@ -1522,7 +1522,7 @@ export function returnDateCases() {
           await rebuildClientBAL(9994);
           document.getElementById('liClId').value='9994';
           await showLastInv();
-          out.frozenNamed=/عميل مجمّد — تاريخه موسوم/.test(String((document.getElementById('liContent')||{}).textContent||''));
+          out.frozenNamed=/🚫 عميل مجمّد/.test(String((document.getElementById('liContent')||{}).textContent||''));
           return out;`);
         ctx.check('the header shows the 30 adjustment and a 270 balance the figures above it explain',
           r.adjShown === true && r.balance === 270, JSON.stringify({ adj: r.adjShown, bal: r.balance }));
@@ -1579,7 +1579,7 @@ export function returnDateCases() {
           // R-083 follow-through (16 Dec): the report names the frozen client it leaves out, with his amount,
           // the same sentence the alert prints. Excluded from the count and the total, and never silent.
           out.frozenExcluded=!/عميل ST15 مجمد/.test(String((document.querySelector('#rOverdueOut table tbody')||{}).textContent||''));
-          out.frozenNamed=/مجمّد خارج المتأخرات وبلا حركة: مدين ٤٠٠٫٠٠/.test(t);
+          out.frozenNamed=/مجمّد خارج المتأخرات: مدين ٤٠٠٫٠٠/.test(t);
           out.frozenNameShown=/عميل ST15 مجمد/.test(t);
           // the alert uses the same definition: one client (A), not documents, and not the blacklisted 400
           const t0=String((document.getElementById('toast')||{}).textContent||'');

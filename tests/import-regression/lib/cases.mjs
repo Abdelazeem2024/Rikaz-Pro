@@ -30,6 +30,14 @@ import { returnDateCases } from './cases-r012.mjs';
 // The E32 policy lives in Rust setup code the page harness cannot reach, so the written
 // rules are encoded in lib/policy.mjs and tested here. POLICY_MODULE lets mutate.mjs swap
 // in a deliberately broken copy of the same rules to prove these cases have teeth.
+// 1.3.4: auto/pre-import backups are encrypted with the program password
+// (fixture password '1234'). Cases that inspect a written copy decrypt it
+// through the app's own opener — the file on disk must be an envelope.
+async function decryptWrittenBackup(ctx, file) {
+  const env = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'));
+  if (!env || env.encrypted !== true) return env;
+  return ctx.app.run(`return await b1DecryptBackupProgram(${JSON.stringify(env)}, '1234');`);
+}
 async function policyModule() {
   return process.env.POLICY_MODULE
     ? await import(pathToFileURL(process.env.POLICY_MODULE).href)
@@ -175,7 +183,7 @@ export const CASES = [
       const before = ctx.be.calls.length;
       await ctx.app.importText(JSON.stringify(cur), { confirm: [true, false], prompt: ['استيراد'], dialog: 'cancel' });
       const used = ctx.be.calls.slice(before).map(c => c.cmd);
-      ctx.check('importData used kv_atomic (real atomic path)', used.includes('kv_atomic'), used.join(','));
+      ctx.check('importData used staged atomic commit (real atomic path)', used.includes('kv_atomic_commit'), used.join(','));
       ctx.check('importData read stores before writing (kv_get/kv_get_all)', used.filter(c => c === 'kv_get_all' || c === 'kv_get').length >= 1, used.join(',')); // EXT-182: read path changed, atomic+count still asserted
       ctx.check('importData used kv_count for the final verification', used.includes('kv_count'), used.join(','));
       return { usedCommands: [...new Set(used)] };
@@ -529,7 +537,7 @@ function cancelCases() {
         const pre = all.filter(f => /^rikaz_before_import_\d{4}-\d{2}-\d{2}_\d{9}\.json$/.test(f));
         ctx.check('a uniquely named pre-import copy exists on disk', pre.length >= 2, all.join(','));
         const latest = pre.length ? pre.sort()[pre.length - 1] : '';
-        const bk = latest ? JSON.parse(fs.readFileSync(path.join(bkDir, latest), 'utf8').replace(/\r\n/g,'\n')) : {};
+        const bk = latest ? await decryptWrittenBackup(ctx, path.join(bkDir, latest)) : {};
         ctx.check('the newest copy holds the state from before this import', (bk.clients || [])[0] && bk.clients[0].name !== 'اسم معدّل', JSON.stringify((bk.clients || [])[0] && bk.clients[0].name));
         ctx.check('the daily auto-backup file was not written by the import', !all.some(f => /^rikaz_auto_backup_/.test(f)), all.join(','));
         const st = await ctx.app.pageState();
@@ -564,7 +572,7 @@ function cancelCases() {
         const pre = all.filter(f => /^rikaz_before_import_\d{4}-\d{2}-\d{2}_\d{9}\.json$/.test(f));
         ctx.check('exactly one uniquely named pre-import copy was written', pre.length === 1, all.join(','));
         ctx.check('no daily auto-backup file was touched by the import', !all.some(f => /^rikaz_auto_backup_/.test(f)), all.join(','));
-        const bk = pre.length ? JSON.parse(fs.readFileSync(path.join(bkDir, pre[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
+        const bk = pre.length ? await decryptWrittenBackup(ctx, path.join(bkDir, pre[0])) : {};
         const savedInv = (bk.invoices || []).map(i => i.id).sort();
         ctx.check('the copy holds the pre-import invoices', stable(preInv) === stable(savedInv), `pre=${preInv.join(',')} saved=${savedInv.join(',')}`);
         ctx.check('the copy is checksummed like any other backup', typeof bk.integrity === 'string' && bk.integrity.length === 64, String(bk.integrity).slice(0, 12));
@@ -866,9 +874,9 @@ function staticRustCases() {
       title: 'R-068: a file that comes back with a well-formed sha which is not the hash of what was written is not accepted as a verified backup',
       run: async ctx => {
         const bad = 'f'.repeat(64);
-        const real = ctx.be.cmd_save_file_dialog.bind(ctx.be);
+        const real = ctx.be.cmd_stream_write_finish.bind(ctx.be);
         // the file is written correctly; only the hash that comes back is a different, well-formed one
-        ctx.be.cmd_save_file_dialog = args => { const r = real(args); return r ? { ...r, sha256: bad } : r; };
+        ctx.be.cmd_stream_write_finish = args => { const r = real(args); return r ? { ...r, sha256: bad } : r; };
         let r;
         try {
           r = await ctx.app.run(`
@@ -877,7 +885,7 @@ function staticRustCases() {
             window.__toasts=(window.__toasts||[]); window.__toasts.length=0;
             await exportData();
             return { sha:String(C.settings.lastBackupSha||''), toasts:(window.__toasts||[]).join(' | ').slice(0,300) };`);
-        } finally { ctx.be.cmd_save_file_dialog = real; }
+        } finally { ctx.be.cmd_stream_write_finish = real; }
         ctx.check('the hash that is not the content hash was not recorded as the backup hash', r.sha !== bad, JSON.stringify(r));
         ctx.check('and the shop was not told the backup was saved and verified', !/تم حفظ النسخة/.test(String(r.toasts)), JSON.stringify(r));
         return r;
@@ -1340,43 +1348,35 @@ function staticRustCases() {
     },
     {
       id: 'D2P', group: 'R',
-      title: 'D2: the click that opens the owner password gate produces the report when the gate is unlocked, not a blank screen until a second press (profit report parked by owner decision - no cost/profit in this version - so the surviving gated report, performance, is measured)',
+      title: 'note14: performance report (تقييم الأداء) opens with NO password - renders at once even locked / with an owner password set, gate never opens',
       run: async ctx => {
         const r = await ctx.app.run(`
           C.settings.profitPassHash=pwHash('123456'); await idbPutSettings(C.settings);
           pwLock();
           const out=document.getElementById('rPerfOut'); out.innerHTML='';
-          genPerfRep();
-          const blankBefore=String(out.innerHTML||'').trim();
-          const open=document.getElementById('pwGateModal').classList.contains('open');
-          document.getElementById('pwGate1').value='123456';
-          await pwGateSubmit();
-          await new Promise(r=>setTimeout(r,400));
-          return { blankBefore, open, after:String(out.innerHTML||'').trim().slice(0,160),
-                   stillOpen:document.getElementById('pwGateModal').classList.contains('open') };`);
-        ctx.check('the first press opened the gate and the report was still blank', r.open === true && r.blankBefore === '', JSON.stringify(r));
-        ctx.check('unlocking renders the report that asked for the password', r.after.length > 0 && r.stillOpen === false, JSON.stringify(r));
+          await genPerfRep();
+          return { after:String(out.innerHTML||'').trim().slice(0,160),
+                   open:document.getElementById('pwGateModal').classList.contains('open'),
+                   unlocked:(typeof _pwUnlocked!=='undefined')?_pwUnlocked:null };`);
+        ctx.check('no password asked: gate stays closed and session stays locked', r.open === false && r.unlocked === false, JSON.stringify(r));
+        ctx.check('performance report rendered immediately without unlocking', r.after.length > 0, JSON.stringify(r));
         return r;
       },
     },
     {
       id: 'D2S', group: 'R',
-      title: 'D2S: the click that opens the settlement report password gate renders the report when it is unlocked, not a blank screen until a second press',
+      title: 'note14: customer liquidation report (تصفية العملاء) opens with NO password - renders at once even locked / with an owner password set, gate never opens',
       run: async ctx => {
         const r = await ctx.app.run(`
           C.settings.profitPassHash=pwHash('123456'); await idbPutSettings(C.settings);
           pwLock();
           const out=document.getElementById('rSettleOut'); out.innerHTML='';
-          genClientSettleRep();
-          const blankBefore=String(out.innerHTML||'').trim();
-          const open=document.getElementById('pwGateModal').classList.contains('open');
-          document.getElementById('pwGate1').value='123456';
-          await pwGateSubmit();
-          await new Promise(r=>setTimeout(r,250));
-          return { blankBefore, open, after:String(out.innerHTML||'').trim().slice(0,120),
+          await genClientSettleRep();
+          return { after:String(out.innerHTML||'').trim().slice(0,160),
+                   open:document.getElementById('pwGateModal').classList.contains('open'),
                    unlocked:(typeof _pwUnlocked!=='undefined')?_pwUnlocked:null };`);
-        ctx.check('the first press opened the gate and the report was still blank', r.open === true && r.blankBefore === '', JSON.stringify(r));
-        ctx.check('unlocking renders the settlement report that asked for the password', r.unlocked === true && r.after.length > 0, JSON.stringify(r));
+        ctx.check('no password asked: gate stays closed and session stays locked', r.open === false && r.unlocked === false, JSON.stringify(r));
+        ctx.check('settlement report rendered immediately without unlocking', r.after.length > 0, JSON.stringify(r));
         return r;
       },
     },
@@ -2005,7 +2005,7 @@ function staticRustCases() {
     },
     {
       id: 'R073B', group: 'R',
-      title: 'R-073: a six-character password is refused at both places one is set, and an eight-character one is accepted there',
+      title: 'owner note 9: a three-character password is refused at both places one is set, and a four-character one is accepted there',
       run: async ctx => {
         const r = await ctx.app.run(`
           const set=id=>{ const el=document.getElementById(id); return el; };
@@ -2013,34 +2013,34 @@ function staticRustCases() {
             set('setPhone').value=''; set('setInvPrefix').value='INV'; set('setUser').value='admin'; };
           C.settings.adminPassHash=''; delete C.settings.adminPass;
           window.__toasts.length=0;
-          fill(); set('setPass').value='123456';                       // six characters: the row's own case
+          fill(); set('setPass').value='123';                          // three characters: below the owner minimum of 4
           await saveSettings();
           const adminAfterShort=String(C.settings.adminPassHash||'');
           const shortToast=(window.__toasts||[]).slice(-1)[0]||'';
-          fill(); set('setPass').value='12345678';                     // eight: the control that the path still works
+          fill(); set('setPass').value='1234';                         // four: the owner minimum, accepted
           await saveSettings();
           const adminAfterOk=String(C.settings.adminPassHash||'');
           C.settings.profitPassHash='';
           pwGateOpen('set');
-          // first set of the owner password requires the login password set above (12345678):
+          // first set of the owner password requires the login password set above (1234):
           // whoever opens the gate first must not become its owner.
-          set('pwGateAdmin').value='12345678';
-          set('pwGate1').value='123456'; set('pwGate2').value='123456';
+          set('pwGateAdmin').value='1234';
+          set('pwGate1').value='123'; set('pwGate2').value='123';
           await pwGateSubmit();
           const profitAfterShort=String(C.settings.profitPassHash||'');
           const profitErr=String((document.getElementById('pwGateErr')||{}).textContent||'');
-          set('pwGateAdmin').value='12345678';
-          set('pwGate1').value='12345678'; set('pwGate2').value='12345678';
+          set('pwGateAdmin').value='1234';
+          set('pwGate1').value='1234'; set('pwGate2').value='1234';
           await pwGateSubmit();
           const profitAfterOk=String(C.settings.profitPassHash||'');
           return { adminAfterShort, shortToast, adminAfterOk, profitAfterShort, profitErr, profitAfterOk };`);
-        ctx.check('the settings form refuses a six-character password and writes no hash',
+        ctx.check('the settings form refuses a three-character password and writes no hash',
           r.adminAfterShort === '' && /قصير|أقصر/.test(r.shortToast), JSON.stringify({ hash: r.adminAfterShort, toast: r.shortToast }));
-        ctx.check('the same form accepts an eight-character password, so the refusal is the length and not the form',
+        ctx.check('the same form accepts a four-character password, so the refusal is the length and not the form',
           /^pbkdf2-sha256\$/.test(r.adminAfterOk), String(r.adminAfterOk).slice(0, 20));
-        ctx.check('the profit-password gate refuses six characters, names the length, and writes no hash',
+        ctx.check('the profit-password gate refuses three characters, names the length, and writes no hash',
           r.profitAfterShort === '' && /قصير|أقصر/.test(r.profitErr), JSON.stringify({ hash: r.profitAfterShort, err: r.profitErr }));
-        ctx.check('and the gate accepts eight, so the refusal is the length there too',
+        ctx.check('and the gate accepts four, so the refusal is the length there too',
           /^pbkdf2-sha256\$/.test(r.profitAfterOk), String(r.profitAfterOk).slice(0, 20));
         return r;
       },
@@ -2514,8 +2514,9 @@ function staticRustCases() {
           return { biz, draftBefore:(await _rawRows(DRAFT_STORE)).length };`);
         const bk = await ctx.app.run(`return await autoBackupRun(true);`);
         const files = fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f));
-        const draftIn = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g,'\n'));
-          const d = (p.extraStores || {}).drafts; return Array.isArray(d) ? d.length : 0; } catch (e) { return -1; } });
+        const draftIn = [];
+        for (const f of files) { try { const p = await decryptWrittenBackup(ctx, path.join(dir, f));
+          const d = (p.extraStores || {}).drafts; draftIn.push(Array.isArray(d) ? d.length : 0); } catch (e) { draftIn.push(-1); } }
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
           let thrown=''; try{ await confirmClear(); }catch(e){ thrown=String(e&&e.message||e); }
@@ -2546,7 +2547,9 @@ function staticRustCases() {
         // the copy the clear takes for itself, asked for exactly the way confirmClear asks for it
         const bk = await ctx.app.run(`return await autoBackupRun(true);`);
         const files = fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f));
-        const carried = files.map(f => { try { const p = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\r\n/g,'\n')); return ((p.extraStores || {}).priceHistory || []).length; } catch (e) { return -1; } });
+        const carried = [];
+        for (const f of files) { try { const p = await decryptWrittenBackup(ctx, path.join(dir, f));
+          carried.push(((p.extraStores || {}).priceHistory || []).length); } catch (e) { carried.push(-1); } }
         // and the clear itself, on the same book
         const post = await ctx.app.run(`
           const rc=window.confirm; window.confirm=()=>true;
@@ -2817,7 +2820,7 @@ function masterSaveCases() {
         await ctx.app.run(`
           document.getElementById('clName').value='عميل ضغط مزدوج';
           document.getElementById('clPhone').value='0100';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id);   // delegate is mandatory for a new client
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';   // delegate is mandatory for a new client
           const a=saveClient(); const b=saveClient();
           await Promise.all([a,b]);
           return null;`);
@@ -2854,22 +2857,26 @@ function masterSaveCases() {
       },
     },
     {
-      id: 'X3', group: 'X', title: 'a duplicate name is allowed but the user is warned',
+      id: 'X3', group: 'X', title: 'a NEW client with a similar name is rejected even under a different delegate, clickable to the other client (owner note 22)',
       run: async ctx => {
         const existing = ctx.be.rows('clients')[0];
         const before = ctx.be.count('clients');
         ctx.app.win.__toasts.length = 0;
-        await ctx.app.run(`
+        const alertHtml = await ctx.app.run(`
+          document.getElementById('clEditId').value='';
           document.getElementById('clName').value=${JSON.stringify(existing.name)};
           document.getElementById('clPhone').value='01099999999';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id);
+          refreshAllDDs();
+          const _other=C.delegates.find(d=>String(d.id)!==String(${JSON.stringify(String(existing.delegateId ?? ''))}))||C.delegates[0];
+          document.getElementById('clDl').value=String(_other.id); document.getElementById('clRoute').value='خط الاختبار';
           await saveClient();
-          return null;`);
+          return document.getElementById('clDupAlert').innerHTML;`);
         const toasts = [...ctx.app.win.__toasts];
-        ctx.check('the client is created (two shops can share a name)', ctx.be.count('clients') === before + 1, before + ' -> ' + ctx.be.count('clients'));
-        ctx.check('the user is warned that the name already exists', toasts.some(x => /بنفس الاسم/.test(x)), toasts.join(' | ').slice(0, 160));
+        ctx.check('the new client is NOT created (similar name rejected, any delegate)', ctx.be.count('clients') === before, before + ' -> ' + ctx.be.count('clients'));
+        ctx.check('the user is told this name belongs to another client', toasts.some(x => /يوجد لعميل آخر/.test(x)), toasts.join(' | ').slice(0, 160));
+        ctx.check('the message is clickable and opens the other client', /data-fn-click="editClient"/.test(alertHtml) && alertHtml.includes('فتح العميل الآخر') && alertHtml.includes(JSON.stringify(String(existing.id))), String(alertHtml).slice(0, 200));
         const rows = ctx.be.rows('clients').filter(c => c.name === existing.name);
-        ctx.check('both records exist with different ids', rows.length === 2 && new Set(rows.map(r => String(r.id))).size === 2, JSON.stringify(rows.map(r => r.id)));
+        ctx.check('only the original record exists', rows.length === 1 && String(rows[0].id) === String(existing.id), JSON.stringify(rows.map(r => r.id)));
         return { toasts, ids: rows.map(r => r.id) };
       },
     },
@@ -2882,7 +2889,7 @@ function masterSaveCases() {
         await ctx.app.run(`C.settings.nextClId=1; await idbPutSettings(C.settings); return null;`);
         await ctx.app.run(`
           document.getElementById('clName').value='عميل بعد تصفير العدّاد';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id);
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
           await saveClient();
           return null;`);
         const after = ctx.be.rows('clients');
@@ -2911,7 +2918,7 @@ function phase2SafetyCases() {
         const dir = made.dir || ctx.be.defaultBackupDir;
         const files = fs.existsSync(dir) ? fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f)) : [];
         ctx.check('the file exists on disk', files.length >= 1, files.join(','));
-        const parsed = files.length ? JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
+        const parsed = files.length ? await decryptWrittenBackup(ctx, path.join(dir, files[0])) : {};
         ctx.check('the readable invoices are in the backup', Array.isArray(parsed.invoices) && parsed.invoices.length === raw - 1, String((parsed.invoices || []).length) + ' of ' + raw);
         return { status: made.status, error: made.error, raw };
       },
@@ -3017,11 +3024,11 @@ function regressionCases() {
         ctx.check('a draft exists on this machine', ctx.be.rows('drafts').length === 1, String(ctx.be.rows('drafts').length));
         const made = await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return await autoBackupRun(true);`);
         const file = path.join(made.dir, made.filename);
-        const parsed = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n'));
+        const parsed = await decryptWrittenBackup(ctx, file);
         const extra = Object.keys(parsed.extraStores || {});
         ctx.check('the backup carries the drafts store', extra.includes('drafts') && parsed.extraStores.drafts.length === 1,
           JSON.stringify({ extra, n: (parsed.extraStores.drafts || []).length }));
-        const other = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n'));
+        const other = await decryptWrittenBackup(ctx, file);
         other.extraStores = Object.assign({}, other.extraStores, { drafts: [{ id: 'current', items: [{ prodId: 9, qty: 5, price: 1 }], clName: 'مسودة الملف' }] });
         const confirms = [];
         await ctx.app.importText(JSON.stringify(seal(other)), { confirm: [true] });
@@ -3036,20 +3043,21 @@ function regressionCases() {
       },
     },
     {
-      id: 'Y7', group: 'Y', title: 'the duplicate-name warning is the message the user actually sees',
+      id: 'Y7', group: 'Y', title: 'the similar-name rejection is the message the user actually sees (owner note 22)',
       run: async ctx => {
         const existing = ctx.be.rows('clients')[0];
         ctx.app.win.__toasts.length = 0;
         await ctx.app.run(`
+          document.getElementById('clEditId').value='';
           document.getElementById('clName').value=${JSON.stringify(existing.name)};
           document.getElementById('clPhone').value='01055555555';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id);
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
           await saveClient();
           return null;`);
         const toasts = [...ctx.app.win.__toasts];
         const visible = toasts[toasts.length - 1] || '';
-        ctx.check('the visible message is the one about the duplicate name', /بنفس الاسم/.test(visible), visible.slice(0, 160));
-        ctx.check('the save is still confirmed in the same message', /تم إضافة العميل/.test(visible), visible.slice(0, 160));
+        ctx.check('the visible message is the similar-name rejection', /يوجد لعميل آخر/.test(visible), visible.slice(0, 160));
+        ctx.check('no save is confirmed for the rejected new client', !/تم إضافة العميل/.test(visible), visible.slice(0, 160));
         return { visible };
       },
     },
@@ -3064,7 +3072,7 @@ function regressionCases() {
         await ctx.app.run(`
           document.getElementById('clName').value='عميل بعد التعارض';
           document.getElementById('clPhone').value='01077777777';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id);
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
           await saveClient();
           return null;`);
         const after = ctx.be.rows('clients');
@@ -3082,7 +3090,7 @@ function regressionCases() {
       run: async ctx => {
         await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return null;`);
         await new Promise(r => setTimeout(r, 1100));
-        ctx.be.hooks.cmdFault = { cmd: 'backup_read', times: 1 };
+        ctx.be.hooks.cmdFault = { cmd: 'backup_stat', times: 1 };
         const made = await ctx.app.run(`return await autoBackupRun(true);`);
         const err = String(made.error || '');
         ctx.check('the read-back failure is reported', /لم تُقرأ النسخة للتأكد/.test(err), err.slice(0, 200));
@@ -3243,37 +3251,36 @@ function moneyPathCases() {
         await ctx.app.run(`C.clients=await idbAll('clients'); return null;`);
         const dl = ctx.be.rows('delegates')[0];
         const res = await ctx.app.run(`
-          fillSel('commDl', C.delegates, 'id', 'name', '-- اختر مندوب --');
-          document.getElementById('commDl').value=${JSON.stringify(String(dl.id))};
-          document.getElementById('commFrom').value='';
-          document.getElementById('commTo').value='';
-          await calcComm();
-          // read the numbers the app itself printed, by column header, not a recomputation.
-          // calcComm now prints a per-delegate table (أساس العمولة / عمولة الفترة /
-          // عمولة مجمّد مستبعدة / مستحق متراكم); the old label cells are gone, and the old
-          // selector returned null, which Number(null)===0 turned into a vacuous pass.
+          fillSel('rDlSel', C.delegates, 'id', 'name', '-- الكل --');
+          document.getElementById('rDlSel').value=${JSON.stringify(String(dl.id))};
+          document.getElementById('rDlFrom').value='';
+          document.getElementById('rDlTo').value='';
+          await genDlRep();
+          // note57: commissions page deleted; read the delegates report the
+          // app printed, by column header, plus the named frozen warning.
           const num=s=>{ const t=String(s).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g,'.').replace(/[^0-9.\-]/g,''); return t&&t!=='-'?Number(t):null; };
-          const tbl=document.querySelector('#commResult table');
+          const tbl=document.querySelector('#rDlOut table');
           const heads=tbl?[...tbl.querySelectorAll('thead th')].map(th=>th.textContent.trim()):[];
           const row=tbl?tbl.querySelector('tbody tr'):null;
           const cells=row?[...row.querySelectorAll('td')].map(td=>td.textContent.trim()):[];
           const col=name=>{ const i=heads.indexOf(name); return i>=0&&i<cells.length?num(cells[i]):null; };
+          const warn=(document.getElementById('rDlOut').textContent||'').match(/عمولة مجمّد مستبعدة:\s*([0-9.,٠-٩٫]+)/);
           return {
-            html: document.getElementById('commResult').innerHTML,
+            html: document.getElementById('rDlOut').innerHTML,
             heads, cells,
-            baseShown: col('أساس العمولة'),
-            commShown: col('عمولة الفترة'),
-            frozenExcludedShown: col('عمولة مجمّد مستبعدة'),
-            accruedShown: col('مستحق متراكم'),
-            payableShown: col('متبقٍ مستحق متراكم')
+            baseShown: col('إجمالي المسدد'),
+            commShown: col('عمولة المندوب'),
+            frozenExcludedShown: warn?num(warn[1]):null,
+            accruedShown: col('عمولة المندوب'),
+            payableShown: num((document.getElementById('rDlOut').textContent||'').match(/المتبقي:\s*([0-9.,٠-٩٫-]+)/)?.[1]||'')
           };`);
         const html = String((res && res.html) || '');
         ctx.check('the commission shown is zero when every debt is frozen',
           res && res.commShown === 0 && res.accruedShown === 0 && res.payableShown === 0,
           JSON.stringify({ comm: res && res.commShown, accrued: res && res.accruedShown, payable: res && res.payableShown, cells: res && res.cells }));
         ctx.check('the excluded frozen commission is named with its exact amount, so zero is exclusion not absence',
-          res && res.baseShown === 0 && res.frozenExcludedShown === 12 /* ACCT184-9: frozen excluded from base, named */,
-          JSON.stringify({ frozenExcluded: res && res.frozenExcludedShown, base: res && res.baseShown, heads: res && res.heads }));
+          res && res.frozenExcludedShown === 12 /* ACCT184-9: frozen excluded, named */,
+          JSON.stringify({ frozenExcluded: res && res.frozenExcludedShown, heads: res && res.heads }));
         ctx.check('the report says frozen commission was excluded', /عمولة مجمّد مستبعدة/.test(html), html.slice(0, 240));
         return { baseShown: res && res.baseShown, commShown: res && res.commShown,
                  frozenExcludedShown: res && res.frozenExcludedShown, accruedShown: res && res.accruedShown };
@@ -3443,7 +3450,7 @@ function restoreCases() {
         const before = fs.readdirSync(dir).sort();
         await new Promise(r => setTimeout(r, 1100));   // the forced name carries hh:mm:ss
         // the read-back fails: nothing may be deleted
-        ctx.be.hooks.cmdFault = { cmd: 'backup_read', times: 1 };
+        ctx.be.hooks.cmdFault = { cmd: 'backup_stat', times: 1 };
         const failed = await ctx.app.run(`return await autoBackupRun(true);`);
         const afterFail = fs.readdirSync(dir).sort();
         ctx.check('the new copy was still written', afterFail.length === before.length + 1, before.length + ' -> ' + afterFail.length);
@@ -3618,7 +3625,7 @@ function fileIntegrityCases() {
         ctx.check('a verified export records lastBackup', !!saved.at, String(saved.at));
         ctx.check('and stores the digest', /^[0-9a-f]{64}$/.test(saved.sha), saved.sha.slice(0, 16));
         await ctx.app.run(`C.settings.lastBackup=null; C.settings.lastBackupSha=''; await idbPutSettings(C.settings); return null;`);
-        ctx.be.hooks.cmdResult = { cmd: 'save_file_dialog', times: 1, value: '/tmp/old-backend.json' };
+        ctx.be.hooks.cmdResult = { cmd: 'stream_write_finish', times: 1, value: '/tmp/old-backend.json' }; // note56: streamed finish, old shape = no digest
         await ctx.app.run(`await exportData(); return null;`);
         const after = await ctx.app.run(`return { at: C.settings.lastBackup, toasts: window.__toasts.slice(-1) };`);
         ctx.check('an unverified export is not recorded', after.at === null, String(after.at));
@@ -3644,7 +3651,7 @@ function autoBackupScheduleCases() {
         const timed = files.filter(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f));
         ctx.check('a second, time-named copy exists', timed.length === 1, files.join(','));
         ctx.check('the daily copy is still there', files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}\.json$/.test(f)), files.join(','));
-        const parsed = timed.length ? JSON.parse(fs.readFileSync(path.join(ctx.be.defaultBackupDir, timed[0]), 'utf8').replace(/\r\n/g,'\n')) : {};
+        const parsed = timed.length ? await decryptWrittenBackup(ctx, path.join(ctx.be.defaultBackupDir, timed[0])) : {};
         ctx.check('the timed copy is a complete backup', Array.isArray(parsed.invoices) && parsed.invoices.length === ctx.be.count('invoices'), String((parsed.invoices || []).length));
         ctx.check('the hourly timer is registered', await ctx.app.run(`return !!_abTimer;`) === true, '');
         return { files };

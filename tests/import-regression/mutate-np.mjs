@@ -90,7 +90,7 @@ const MUTATIONS = [
   },
   {
     id: 'MN7', name: 'the backup carries the password in clear text as well as the hash', target: 'PW3',
-    guard: 'no password material in the backup file',
+    guard: 'and no clear password is in it',
     // الهاش يبقى في النسخة بقرار المالك، فالدفعة الآن تُدخل النص الصريح نفسه — عيب يُرى في الملف
     transform: replaceOnce('delete settingsForBackup.adminPass;', "delete settingsForBackup.adminPass; settingsForBackup.adminPass='1234';"),
   },
@@ -123,11 +123,11 @@ const MUTATIONS = [
       "C.settings.updateLastCheck=Date.now(); if(typeof navigator!=='undefined'&&navigator&&navigator.onLine===false) return {status:'offline'};"),
   },
   {
-    id: 'MN14', name: 'a restore always adopts the file password, even when the device has its own (the lockout)',
-    target: 'PW4', guard: 'the device keeps its own hash',
+    id: 'MN14', name: 'a LEGACY plain restore adopts the file password too (only complete files may, owner 2026-12-24)',
+    target: 'PW4', guard: 'a legacy plain file does not plant its password',
     transform: replaceOnce(
-      "    newSettings.adminPassHash = C.settings.adminPassHash||'';",
-      "    newSettings.adminPassHash = fileHash || (C.settings.adminPassHash||'');"),
+      "    const _san=b1SanitizeSettings(data.settings||{},C.settings,_completeFile,{applySecrets:_applySecrets,applyDeviceSettings:_applySecrets});\n    const newSettings=_san.settings;",
+      "    const _san=b1SanitizeSettings(data.settings||{},C.settings,_completeFile,{applySecrets:_applySecrets,applyDeviceSettings:_applySecrets});\n    const newSettings=_san.settings;\n    if(_fileHash) newSettings.adminPassHash=_fileHash; /* mutation: legacy file hash adopted */"),
   },
 ];
 

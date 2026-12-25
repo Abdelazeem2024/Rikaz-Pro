@@ -164,9 +164,10 @@ test('NEW184-A8 collection allocations verified on save/import; commission honou
   assert.ok(C.acctCollectionAllocationProblems(book([col(100,[{invoiceId:99,amount:100}])]))
     .some(m=>m.includes('غير موجود')),'missing invoice named');
   const future=inv(3,7,'2026-02-01',[line(9,10,100)]);
-  assert.ok(C.acctCollectionAllocationProblems(
-    {...book([col(100,[{invoiceId:3,amount:100}])]),invoices:[i1,future]})
-    .some(m=>m.includes('بعد')),'allocation to a later invoice named');
+  // note 34: allocation to a later invoice is a prepayment, not a problem
+  assert.deepEqual(C.acctCollectionAllocationProblems(
+    {...book([col(100,[{invoiceId:3,amount:100}])]),invoices:[i1,future]}),[],
+    'allocation to a later invoice is held as prepayment');
   // paid 900 on the invoice + allocation 200 > net 1000 by 100
   const paidInv=inv(1,7,'2026-01-01',[line(9,10,100)],900);
   assert.ok(C.acctCollectionAllocationProblems(
@@ -281,7 +282,7 @@ test('NEW184-A16 custody print equation reconciles incl. today settlements',()=>
     html.indexOf('async function custodyRenderPage'));
   assert.match(fn,/todayOther/,'screen/print builder reads todayOther');
   assert.match(fn,/تسويات اليوم/,'screen/print shows the settlement line, same as WhatsApp');
-  assert.match(fn,/± تسويات اليوم/,'printed equation names the settlement term');
+  assert.doesNotMatch(fn,/اللي في العربية دلوقتي \(/,'total heading is a short label (note 16)');
   // order preserved: new, separator, old, settlements, total
   const iNew=fn.indexOf('البضاعة الجديدة'),iSep=fn.indexOf('<hr'),
     iOld=fn.indexOf('البضاعة القديمة'),iSet=fn.indexOf('تسويات اليوم'),

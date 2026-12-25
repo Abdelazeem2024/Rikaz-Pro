@@ -90,7 +90,7 @@ test('assistant sequential Egyptian context/follow-ups', () => {
 
 test('spelling ركاز/المناديب, custody hamza search, contrast, ann reconnect', () => {
   assert.ok(!html.includes('ركاز في هذه النسخة'));
-  assert.match(A.asstAnswer('الأرباح كام؟', data), /ريكاز في هذه النسخة/);
+  assert.match(A.asstAnswer('الأرباح كام؟', data), /بلا صفحة أرباح/);
   assert.ok(!html.includes('كل المناديب')&&!html.includes('تقرير المناديب'), 'displayed المناديب -> المندوبين (input variant still accepted)');
   assert.match(html, /custodyProdDropRender[\s\S]{0,300}arNameMatch\(p\.name,t\)/);
   assert.match(html, /arNormName\(p\.name\)===arNormName\(t\)/);
@@ -129,7 +129,7 @@ test('assistant pack manifest, plan, sanitize, mechanism', () => {
   assert.equal(cfg.fileName, m.fileName, 'fileName parity assistant-pack.json vs ASST_PACK_MANIFEST');
   assert.equal(cfg.modelName, m.modelName, 'modelName parity assistant-pack.json vs ASST_PACK_MANIFEST');
   assert.ok(m.url.endsWith('/' + m.fileName), 'url ends with fileName');
-  assert.match(cfg._note, /RUNTIME STEP/);
+  assert.match(cfg._note, /RUNTIME \(1\.3\.5 note 40\)/);
   assert.equal(A.asstPackValidate(m).ok, true);
   assert.equal(A.asstPackValidate({ ...m, size: 10 }).ok, false);
   assert.equal(A.asstPackPlan({}, m).action, 'prompt');
@@ -150,8 +150,8 @@ test('assistant pack manifest, plan, sanitize, mechanism', () => {
   for (const s of ['assistant-pack', '.part', 'assistant_pack_finalize', 'sha256_file(&part)',
                    'AssistantPackDir', 'llama.cpp sidecar'])
     assert.ok(rust.includes(s), 'rust ' + s);
-  assert.match(html, /حزمة المساعد الذكي الاختيارية إن كانت منزّلة/, 'wipe keeps pack, named');
-  assert.ok(read('docs/assistant-pack.md').includes('غير مدمج بعد'));
+  assert.match(html, /حزمة المساعد إن وُجدت/, 'wipe keeps pack, named');
+  assert.ok(read('docs/assistant-pack.md').includes('المحرك مدمج ويشتغل'));
 });
 
 test('version consistent everywhere, small edition only', () => {

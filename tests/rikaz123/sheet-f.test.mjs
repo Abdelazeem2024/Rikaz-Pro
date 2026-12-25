@@ -103,7 +103,7 @@ test('settlement annual_rate: segments price principal x pct x days/365', () => 
 
 test('negative feed net: no discount, warning named, clamp only on positive', () => {
   assert.match(html, /const _mgNeg=split\.mg\.net<0; const effDisc=_mgNeg\?0:disc;/);
-  assert.match(html, /صافي المغذي سالب \(.*\) — لم يُطبَّق أي خصم/);
+  assert.match(html, /صافي المغذي سالب \(.*\) — بلا خصم/);
   assert.match(html, /disc=Math\.min\(100,Math\.max\(0,disc\)\);/);
   const hyp = (mg, hs, disc) => {
     const eff = mg < 0 ? 0 : Math.min(100, Math.max(0, disc));

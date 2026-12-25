@@ -132,7 +132,12 @@ function buildCsp(opts) {
   // M-04: explicit hosts only — no hf.co subdomain wildcard (any hf.co
   // subdomain would be allowed to receive connections). If Hugging Face
   // redirects the pack to another host, name that host here explicitly.
-  const packHosts = ['https://huggingface.co', 'https://cdn-lfs.huggingface.co'];
+  // 1.3.4 root cause (owner: download stops alone, resume too): HF now redirects
+  // resolve/ to its Xet bridge (us.aws.cdn.hf.co, region varies) — not in this list,
+  // so CSP blocked the fetch after the redirect. Every redirect host is named here.
+  const packHosts = ['https://huggingface.co', 'https://cdn-lfs.huggingface.co',
+    'https://us.aws.cdn.hf.co', 'https://eu.aws.cdn.hf.co', 'https://ap.aws.cdn.hf.co',
+    'https://cas-bridge.xethub.hf.co', 'https://cdn-lfs-us-1.hf.co', 'https://cdn-lfs-eu-1.hf.co'];
   const connect = BASE.connect.concat(hosts, annHosts, packHosts).join(' ');
   return [
     'default-src ' + BASE.defaultSrc,

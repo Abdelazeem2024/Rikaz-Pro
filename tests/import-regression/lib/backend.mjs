@@ -92,6 +92,42 @@ export class KvBackend {
             PRIMARY KEY (store, id)
         )`);
     this.db.exec('CREATE INDEX IF NOT EXISTS idx_kv_store ON kv_store(store)');
+    // note55: mirror ensure_perf_indexes (additive, json_valid-guarded)
+    const existing = new Set(this.db.prepare('PRAGMA table_xinfo(kv_store)').all().map(r=>r.name));
+    for (const [name,ty,expr] of [
+      ['doc_valid','INTEGER',"json_valid(data)"],
+      ['doc_num','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.num') AS REAL) END"],
+      ['doc_docnum','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.docNum') AS REAL) END"],
+      ['doc_date','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.date') AS TEXT) END"],
+      ['doc_client','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientId') AS TEXT) END"],
+      ['doc_delegate','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.delegateId') AS TEXT) END"],
+      ['doc_ref','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.refNum') AS TEXT) END"],
+      ['doc_client_name','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientName') AS TEXT) END"],
+      ['doc_prefix','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.prefix') AS TEXT) END"],
+      ['doc_route','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.route') AS TEXT) END"],
+      ['doc_net','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.net') AS REAL) END"],
+      ['doc_paid','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.paid') AS REAL) END"],
+      ['doc_remain','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.remain') AS REAL) END"],
+      ['doc_total','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.total') AS REAL) END"],
+      ['doc_cash','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.cashRefunded') AS REAL) END"],
+      ['doc_reason','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.reason') AS TEXT) END"],
+      ['doc_manual_ref','TEXT',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.manualInvoiceRef') AS TEXT) END"],
+      ['doc_created','REAL',"CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.createdAt') AS REAL) END"]
+    ]) if (!existing.has(name))
+      this.db.exec(`ALTER TABLE kv_store ADD COLUMN ${name} ${ty} GENERATED ALWAYS AS (${expr}) VIRTUAL`);
+    for (const [name, cols] of [
+      ['idx_doc_inv_num3', 'store, doc_valid, doc_num DESC'],
+      ['idx_doc_inv_client3', 'store, doc_valid, doc_client, doc_num DESC'],
+      ['idx_doc_inv_date3', 'store, doc_valid, doc_date, doc_num DESC'],
+      ['idx_doc_inv_ref3', 'store, doc_valid, doc_ref COLLATE NOCASE'],
+      ['idx_doc_inv_search3', 'store, doc_valid, doc_ref, doc_client_name, doc_prefix, doc_num, doc_client, doc_date, doc_delegate, doc_route, doc_net, doc_paid, doc_remain'],
+      ['idx_doc_ret_date4', 'store, doc_valid, doc_date DESC, doc_created DESC, doc_num DESC'],
+      ['idx_doc_ret_client3', 'store, doc_valid, doc_client, doc_date DESC'],
+      ['idx_doc_ret_delegate3', 'store, doc_valid, doc_delegate, doc_date DESC'],
+      ['idx_doc_ret_search3', 'store, doc_valid, doc_reason, doc_manual_ref, doc_num, doc_client, doc_delegate, doc_date, doc_route, doc_total, doc_cash'],
+      ['idx_doc_num3', 'store, doc_valid, doc_num'],
+      ['idx_doc_docnum3', 'store, doc_valid, doc_docnum'],
+    ]) this.db.exec(`CREATE INDEX IF NOT EXISTS ${name} ON kv_store(${cols})`);
     // main() sets journal_mode=WAL on the real database
     this.db.exec('PRAGMA journal_mode=WAL');
     this.baseDir = path.dirname(dbPath);
@@ -128,6 +164,7 @@ export class KvBackend {
     // and the localStorage mirror cannot reset the trial or the installId.
     this.licAnchorPaths = opts.licAnchorPaths || [path.join(this.baseDir, 'license-anchor.json')];
     this.calls = [];
+    this.streamSessions = new Map(); this._streamSeq = 0;
   }
 
   // mirror of hw_fingerprint in src-tauri/src/main.rs: {fingerprint, source, sources, usable}.
@@ -184,6 +221,105 @@ export class KvBackend {
     return this.db.prepare('SELECT id, data FROM kv_store WHERE store = ? ORDER BY id').all(store)
       .map(r => ({ id: String(r.id), data: String(r.data) }));
   }
+  cmd_kv_raw_rows_page({ store, afterId, limit }) {
+    if (this._readFault('kv_raw_rows', { store })) return { rows: [], next_after: null, done: true };
+    const lim = Math.max(1, Math.min(1000, Number(limit) || 1000));
+    const rows = this.db.prepare('SELECT id, data FROM kv_store WHERE store = ? AND id > ? ORDER BY id LIMIT ?')
+      .all(store, afterId || '', lim + 1).map(r => ({ id: String(r.id), data: String(r.data) }));
+    const out = []; let total = 0, more = false;
+    for (const r of rows) {
+      if (out.length >= lim || (out.length && total + r.data.length > 8 * 1024 * 1024)) { more = true; break; }
+      total += r.data.length; out.push(r);
+    }
+    return { rows: out, next_after: more ? out[out.length - 1].id : null, done: !more };
+  }
+  _stageEnsure() {
+    this.db.exec(`CREATE TABLE IF NOT EXISTS kv_import_stage (
+      token TEXT NOT NULL, seq INTEGER NOT NULL, op TEXT NOT NULL,
+      store TEXT NOT NULL, id TEXT NOT NULL, data TEXT,
+      PRIMARY KEY (token, store, id))`);
+  }
+  cmd_kv_atomic_begin() {
+    this._stageEnsure();
+    this.db.exec('DELETE FROM kv_import_stage');
+    return 'stage-' + (++this._streamSeq) + '-' + Date.now();
+  }
+  cmd_kv_atomic_add({ token, ops }) {
+    this._stageEnsure();
+    if (ops.length > 10000) throw new Error('جزء الاستيراد أكبر من الحد المسموح (10000)');
+    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations'];
+    const seen = new Set();
+    for (const op of ops) {
+      if (!ALLOWED.includes(op.store)) throw new Error('اسم مخزن غير مسموح: ' + op.store);
+      if (!String(op.id || '').trim() || String(op.id).length > 128) throw new Error('المعرّف غير صالح');
+      if (op.op === 'put' && (op.data === null || op.data === undefined)) throw new Error('عملية put بدون بيانات للمفتاح ' + op.id);
+      if (op.op !== 'put' && op.op !== 'delete') throw new Error('نوع عملية غير معروف: ' + op.op);
+      const k = op.store + '|' + op.id;
+      if (seen.has(k)) throw new Error('المفتاح مكرّر داخل المعاملة: ' + op.store + ' / ' + op.id);
+      seen.add(k);
+    }
+    const base = Number(this.db.prepare('SELECT COALESCE(MAX(seq),0) AS m FROM kv_import_stage WHERE token=?').get(token).m);
+    this.db.exec('BEGIN');
+    try {
+      const ins = this.db.prepare('INSERT INTO kv_import_stage (token,seq,op,store,id,data) VALUES (?,?,?,?,?,?)');
+      ops.forEach((op, i) => {
+        try { ins.run(token, base + 1 + i, op.op, op.store, String(op.id), op.data ?? null); }
+        catch (e) { throw new Error('المفتاح مكرّر داخل المعاملة: ' + op.store + ' / ' + op.id); }
+      });
+      this.db.exec('COMMIT');
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch (_) {} throw e; }
+    return Number(this.db.prepare('SELECT COUNT(*) AS n FROM kv_import_stage WHERE token=?').get(token).n);
+  }
+  cmd_kv_atomic_abort({ token }) {
+    this._stageEnsure();
+    this.db.prepare('DELETE FROM kv_import_stage WHERE token=?').run(token);
+    return null;
+  }
+  cmd_kv_atomic_commit({ token }) {
+    this._stageEnsure();
+    const staged = Number(this.db.prepare('SELECT COUNT(*) AS n FROM kv_import_stage WHERE token=?').get(token).n);
+    if (!staged) return 0;
+    const rev = Number(this.db.prepare("SELECT COUNT(*) AS n FROM kv_import_stage WHERE token=? AND store='revocations'").get(token).n);
+    if (rev) throw new Error('قائمة الإلغاء لا تُكتب من الواجهة — تُطبَّق موقّعة فقط. لم يُحفظ شيء.');
+    // licence/main transform mirrors Rust tombstone; put passes through in harness
+    const lic = this.db.prepare("SELECT op, data FROM kv_import_stage WHERE token=? AND store='license' AND id='main'").get(token);
+    this.db.exec('BEGIN');
+    try {
+      if (!this.hooks.onAtomicOp && this.hooks.atomicFailAfterOps === null && !lic) {
+        // set-based apply, mirroring the Rust commit SQL
+        this.db.prepare(`DELETE FROM kv_store WHERE (store,id) IN
+          (SELECT store,id FROM kv_import_stage WHERE token=? AND op='delete' AND store<>'license')`).run(token);
+        this.db.prepare(`INSERT INTO kv_store (store,id,data)
+          SELECT store,id,COALESCE(data,'') FROM kv_import_stage WHERE token=? AND op='put' AND store<>'license'
+          ON CONFLICT(store,id) DO UPDATE SET data=excluded.data`).run(token);
+        this.db.prepare('DELETE FROM kv_import_stage WHERE token=?').run(token);
+        this.db.exec('COMMIT');
+        return staged;
+      }
+      let n = 0;
+      const rows = this.db.prepare('SELECT op, store, id, data FROM kv_import_stage WHERE token=? ORDER BY seq').all(token);
+      for (const r of rows) {
+        n++;
+        if (this.hooks.onAtomicOp) this.hooks.onAtomicOp(n, r);
+        if (this.hooks.atomicFailAfterOps !== null && n > this.hooks.atomicFailAfterOps)
+          throw new Error('simulated disk failure at op ' + n);
+        if (r.store === 'license' && r.id === 'main' && r.op === 'delete') {
+          const old = this.db.prepare("SELECT data FROM kv_store WHERE store='license' AND id='main'").get();
+          if (old) {
+            let rec = {}; try { rec = JSON.parse(old.data); } catch (_) {}
+            const tomb = { installId: rec.installId || '', legacyInstallIds: rec.legacyInstallIds || [],
+              trialStart: rec.trialStart || 0, lastSeen: Math.max(rec.lastSeen || 0, Date.now()),
+              code: '', activatedAt: 0, verifiedAt: 0, verifiedExpiresAt: null, verifiedType: '',
+              hw: rec.hw || [], codeReissueCount: 0, codeMachineId: '' };
+            this._applyOp({ op: 'put', store: 'license', id: 'main', data: JSON.stringify(tomb) });
+          } else this._applyOp({ op: 'delete', store: 'license', id: 'main' });
+        } else this._applyOp({ op: r.op, store: r.store, id: r.id, data: r.data });
+      }
+      this.db.prepare('DELETE FROM kv_import_stage WHERE token=?').run(token);
+      this.db.exec('COMMIT');
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch (_) {} throw e; }
+    return staged;
+  }
   cmd_kv_get_all({ store }) {
     if (this._readFault('kv_get_all', { store })) return [];
     return this.db.prepare('SELECT data FROM kv_store WHERE store = ?').all(store).map(r => r.data);
@@ -193,13 +329,154 @@ export class KvBackend {
     if (this._readFault('kv_count', { store })) return 0;
     return Number(this.db.prepare('SELECT COUNT(*) AS n FROM kv_store WHERE store = ?').get(store).n);
   }
+  // note55: mirror of kv_doc_page / kv_doc_max / kv_balance_totals in main.rs
+  _jx(f){ return `(CASE WHEN json_valid(data) THEN json_extract(data,'$.${f}') END)`; }
+  _jn(f){ return `(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.${f}') AS REAL) END)`; }
+  _jt(f){ return `(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.${f}') AS TEXT) END)`; }
+  cmd_kv_doc_page({ req }) {
+    const r = req || {};
+    if (r.store !== 'invoices' && r.store !== 'returns') throw new Error('استعلام الصفحات للمستندات فقط (فواتير/مرتجعات)');
+    const limit = Math.max(1, Math.min(500, Number(r.limit) || 20));
+    const offset = Math.max(0, Number(r.offset) || 0);
+    const where = ['store = ?', 'doc_valid = 1'];
+    const args = [r.store];
+    if (r.from) { where.push('doc_date >= ?'); args.push(r.from); }
+    if (r.to) { where.push('doc_date <= ?'); args.push(r.to); }
+    if (r.delegateId) { where.push('doc_delegate = ?'); args.push(String(r.delegateId)); }
+    if (r.exactRef !== null && r.exactRef !== undefined) {
+      where.push("TRIM(COALESCE(doc_ref,'')) = ?"); args.push(String(r.exactRef).trim());
+    }
+    const q = String(r.query || '').trim().toLowerCase();
+    const esc = s => s.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+    const ids = (Array.isArray(r.clientIds) ? r.clientIds : []).map(String);
+    if (q) {
+      const pat = `%${esc(q)}%`;
+      const ors = [];
+      if (r.store === 'invoices') {
+        ors.push("(COALESCE(NULLIF(doc_prefix,''),?) || '-' || COALESCE(CAST(doc_num AS TEXT),'')) LIKE ? ESCAPE '\\'");
+        args.push(r.prefix || 'INV', pat);
+        ors.push("doc_ref LIKE ? ESCAPE '\\'"); args.push(pat);
+        ors.push("doc_client_name LIKE ? ESCAPE '\\'"); args.push(pat);
+      } else {
+        ors.push("COALESCE(CAST(doc_num AS TEXT),'') LIKE ? ESCAPE '\\'"); args.push(pat);
+        ors.push("doc_reason LIKE ? ESCAPE '\\'"); args.push(pat);
+        const qn = q.replace(/[\s-]/g, '');
+        ors.push("REPLACE(REPLACE(COALESCE(doc_manual_ref,''), ' ', ''), '-', '') LIKE ? ESCAPE '\\'");
+        args.push(`%${esc(qn)}%`);
+      }
+      if (ids.length) {
+        ors.push(`doc_client IN (${ids.map(() => '?').join(',')})`);
+        args.push(...ids);
+      }
+      where.push(`(${ors.join(' OR ')})`);
+    } else if (ids.length) {
+      where.push(`doc_client IN (${ids.map(() => '?').join(',')})`);
+      args.push(...ids);
+    }
+    const fields = r.store === 'invoices'
+      ? [['num','doc_num'],['refNum','doc_ref'],['date','doc_date'],['clientId','doc_client'],
+         ['delegateId','doc_delegate'],['route','doc_route'],['prefix','doc_prefix'],
+         ['net','doc_net'],['paid','doc_paid'],['remain','doc_remain']]
+      : [['num','doc_num'],['date','doc_date'],['clientId','doc_client'],['delegateId','doc_delegate'],
+         ['route','doc_route'],['total','doc_total'],['cashRefunded','doc_cash'],
+         ['reason','doc_reason'],['manualInvoiceRef','doc_manual_ref']];
+    const sel = fields.map(([name, col]) => `${col} AS ${name}`).join(', ');
+    const indexedBy = r.exactRef !== null && r.exactRef !== undefined ? ' INDEXED BY idx_doc_inv_ref3'
+      : q ? (r.store === 'invoices' ? ' INDEXED BY idx_doc_inv_search3' : ' INDEXED BY idx_doc_ret_search3')
+      : ids.length === 1 && r.store === 'invoices' ? ' INDEXED BY idx_doc_inv_client3'
+      : ids.length === 1 ? ' INDEXED BY idx_doc_ret_client3'
+      : r.delegateId && r.store === 'returns' ? ' INDEXED BY idx_doc_ret_delegate3'
+      : (r.from || r.to) ? (r.store === 'invoices' ? ' INDEXED BY idx_doc_inv_date3' : ' INDEXED BY idx_doc_ret_date4')
+      : r.store === 'invoices' ? ' INDEXED BY idx_doc_inv_num3' : ' INDEXED BY idx_doc_ret_date4';
+    const sumCol = r.store === 'returns'
+      ? 'COALESCE(SUM(COALESCE(doc_total,0)),0)' : '0';
+    const agg = this.db.prepare(
+      `SELECT COUNT(*) AS n, ${sumCol} AS s FROM kv_store${indexedBy} WHERE ${where.join(' AND ')}`).get(...args);
+    const total = Number(agg.n), sumTotal = Number(agg.s) || 0;
+    const order = r.store === 'invoices'
+      ? 'doc_num DESC, id DESC'
+      : 'doc_date DESC, doc_created DESC, doc_num DESC, id DESC';
+    const sql = `SELECT id, ${sel} FROM kv_store${indexedBy} WHERE ${where.join(' AND ')}
+                 ORDER BY ${order} LIMIT ? OFFSET ?`;
+    const rows = this.db.prepare(sql).all(...args, limit, offset);
+    return { rows, total, sumTotal };
+  }
+  cmd_kv_doc_max({ store, field }) {
+    if (field !== 'num' && field !== 'docNum') throw new Error('حقل رقم مستند غير مسموح');
+    const r = this.db.prepare(
+      `SELECT COALESCE(MAX(${field === 'num' ? 'doc_num' : 'doc_docnum'}),0) AS m FROM kv_store WHERE store = ? AND doc_valid = 1`).get(store);
+    return Number(r.m);
+  }
+  cmd_wipe_app_files() {
+    // note57 mirror of wipe_app_files_in (main.rs)
+    const dir = path.dirname(this.dbPath);
+    const deleted = [], errors = [];
+    const isTarget = n => ['crash.log','startup-error.log','integrity-warning.log'].includes(n)
+      || /^rikaz_db_before_v[0-9_]+\.db(-wal|-shm)?$/.test(n)
+      || n.startsWith('rosetta.db.before-repair-');
+    let names = [];
+    try { names = fs.readdirSync(dir); } catch (e) { errors.push(dir); }
+    for (const n of names) {
+      if (!isTarget(n)) continue;
+      try {
+        if (!fs.lstatSync(path.join(dir, n)).isFile()) { errors.push(n); continue; }
+        fs.unlinkSync(path.join(dir, n)); deleted.push(n);
+      } catch (e) { errors.push(n); }
+    }
+    const upd = path.join(dir, 'updates', 'update-install.log');
+    if (fs.existsSync(upd)) {
+      try { fs.unlinkSync(upd); deleted.push('updates/update-install.log'); }
+      catch (e) { errors.push('updates/update-install.log'); }
+    }
+    return { deleted, errors };
+  }
+  cmd_kv_balance_totals() {
+    // note57 mirror: non-numeric amount types refuse -> frontend fallback
+    const bad = this.db.prepare(`WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) AS n FROM v WHERE (
+        (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL
+                            OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL))
+     OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL
+                            OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL))
+     OR (store IN ('adjustments','collections','openings')
+         AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL))`).get().n;
+    if (Number(bad) > 0) throw new Error('مبالغ غير رقمية في ' + bad + ' سجل — الحساب الأصلي في الواجهة');
+    const money = f => `ROUND(COALESCE(${this._jn(f)},0),2)`;
+    const t = money('total'), c = money('cashRefunded');
+    const retNet = `(CASE WHEN ${t} >= 0 THEN ${t} - MIN(MAX(${c},0),${t}) ELSE ${t} - MAX(MIN(${c},0),${t}) END)`;
+    const k = this._jt('kind'), rk = this._jt('reversalOrigKind'), v = money('amount');
+    const adjNet = `(CASE WHEN ${k} = 'reversal' THEN (CASE WHEN ${rk} = 'increase' THEN -${v} ELSE ${v} END) WHEN ${k} = 'increase' THEN -${v} ELSE ${v} END)`;
+    const cid = this._jt('clientId');
+    const sql = `SELECT client_id AS clientId, SUM(sales) AS sales, SUM(paid) AS paid,
+        SUM(returns) AS returns, SUM(cash) AS cashRefunded, SUM(adjustments) AS adjustments,
+        SUM(opening) AS opening FROM (
+        SELECT ${cid} AS client_id, SUM(${money('net')}) AS sales, SUM(${money('paid')}) AS paid, 0 AS returns, 0 AS cash, 0 AS adjustments, 0 AS opening
+          FROM kv_store WHERE store='invoices' AND json_valid(data) GROUP BY ${cid}
+        UNION ALL
+        SELECT ${cid}, 0, 0, SUM(ROUND(${retNet},2)), SUM(${money('cashRefunded')}), 0, 0
+          FROM kv_store WHERE store='returns' AND json_valid(data) GROUP BY ${cid}
+        UNION ALL
+        SELECT ${cid}, 0, 0, 0, 0, SUM(ROUND(${adjNet},2)), 0
+          FROM kv_store WHERE store='adjustments' AND json_valid(data) AND ${cid} IS NOT NULL AND ${cid} <> '' GROUP BY ${cid}
+        UNION ALL
+        SELECT ${cid}, 0, SUM(${money('amount')}), 0, 0, 0, 0
+          FROM kv_store WHERE store='collections' AND json_valid(data) GROUP BY ${cid}
+        UNION ALL
+        SELECT ${cid}, 0, 0, 0, 0, 0, SUM(${money('amount')})
+          FROM kv_store WHERE store='openings' AND json_valid(data) AND ${this._jt('openingType')} = 'client' GROUP BY ${cid}
+      ) GROUP BY client_id`;
+    return this.db.prepare(sql).all().map(r => ({
+      clientId: r.clientId ?? '', sales: Number(r.sales) || 0, paid: Number(r.paid) || 0,
+      returns: Number(r.returns) || 0, cashRefunded: Number(r.cashRefunded) || 0,
+      adjustments: Number(r.adjustments) || 0, opening: Number(r.opening) || 0,
+    }));
+  }
   cmd_kv_list_stores() {
     if (this._readFault('kv_list_stores', {})) return [];
     return this.db.prepare('SELECT DISTINCT store FROM kv_store').all().map(r => r.store);
   }
   cmd_kv_atomic({ ops }) {
     // B1: mirror Rust check_ops — allowlist, caps, duplicate keys (tests must fail like the device)
-    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','settings','license','drafts','counters','priceHistory','revocations']; // EXT-182: mirror main.rs ALLOWED_STORES exactly
+    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations']; // EXT-182: mirror main.rs ALLOWED_STORES exactly
     if (ops.length > 250000) throw new Error('عدد العمليات أكبر من الحد المسموح (250000)');
     { const seen=new Set();
       for (const op of ops) {
@@ -344,6 +621,86 @@ export class KvBackend {
     return null;
   }
 
+
+  // note56: chunked stream write/read mirror
+  _streamBegin(finalPath, noOverwrite) {
+    if (noOverwrite && this.dirValidation === 'strict' && fs.existsSync(finalPath))
+      throw new Error('يوجد ملف بنفس الاسم — لم يُكتب فوقه: ' + path.basename(finalPath));
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true });
+    const tmp = finalPath + '.rikaz-' + Date.now() + '-' + (++this._streamSeq) + '.tmp';
+    fs.writeFileSync(tmp, '');
+    const token = 'stream-' + this._streamSeq + '-' + Date.now();
+    this.streamSessions.set(token, { tmp, finalPath, bytes: 0, hash: crypto.createHash('sha256'), noOverwrite });
+    return { token, path: finalPath };
+  }
+  cmd_backup_write_begin({ dir, filename }) {
+    const wf = this.hooks.writeFault;
+    if (wf && (wf.cmd === 'backup_write' || wf.cmd === 'backup_write_begin') && wf.times > 0) {
+      wf.times--; throw new Error(wf.message || 'simulated disk failure (backup_write)');
+    }
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename)) throw new Error('اسم ملف غير مسموح');
+    if (!String(dir || '').trim()) throw new Error('لم يتم تحديد مجلد');
+    this.checkBackupDir(dir);
+    return this._streamBegin(path.join(dir, filename), true);
+  }
+  cmd_save_dialog_write_begin({ filename }) {
+    if (this.dialog.mode === 'cancel') return null;
+    return this._streamBegin(path.join(this.dialog.dir, filename), false);
+  }
+  cmd_stream_write_chunk({ token, offset, content }) {
+    const sess = this.streamSessions.get(token);
+    if (!sess) throw new Error('جلسة كتابة غير معروفة — أعد المحاولة');
+    if (offset !== sess.bytes) throw new Error('جزء كتابة بترتيب خاطئ — لم يُكتب');
+    const buf = Buffer.from(String(content), 'utf8');
+    if (buf.length > 8 * 1024 * 1024) throw new Error('جزء الكتابة أكبر من الحد المسموح');
+    fs.appendFileSync(sess.tmp, buf);
+    sess.hash.update(buf); sess.bytes += buf.length;
+    return sess.bytes;
+  }
+  cmd_stream_write_finish({ token, expectedBytes, expectedSha256 }) {
+    const sess = this.streamSessions.get(token);
+    if (!sess) throw new Error('جلسة كتابة غير معروفة — أعد المحاولة');
+    this.streamSessions.delete(token);
+    const sha = sess.hash.digest('hex');
+    if (sess.bytes !== expectedBytes || (expectedSha256 && sha !== String(expectedSha256).toLowerCase())) {
+      fs.rmSync(sess.tmp, { force: true });
+      throw new Error('بصمة الملف المكتوب لا تطابق محتواه — لم يُحفظ');
+    }
+    if (sess.noOverwrite && this.dirValidation === 'strict' && fs.existsSync(sess.finalPath)) {
+      fs.rmSync(sess.tmp, { force: true });
+      throw new Error('يوجد ملف بنفس الاسم — لم يُكتب فوقه: ' + path.basename(sess.finalPath));
+    }
+    const fd = fs.openSync(sess.tmp, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(sess.tmp, sess.finalPath);
+    const read = fs.readFileSync(sess.finalPath);
+    return { path: sess.finalPath, bytes: read.length, sha256: crypto.createHash('sha256').update(read).digest('hex') };
+  }
+  cmd_stream_write_abort({ token }) {
+    const sess = this.streamSessions.get(token);
+    if (sess) { this.streamSessions.delete(token); fs.rmSync(sess.tmp, { force: true }); }
+    return null;
+  }
+  _backupFile(dir, filename) {
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename)) throw new Error('اسم ملف غير مسموح');
+    this.checkBackupDir(dir);
+    const p = path.join(dir, filename);
+    if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error('الملف غير موجود: ' + filename);
+    return p;
+  }
+  cmd_backup_stat({ dir, filename }) {
+    const p = this._backupFile(dir, filename);
+    const buf = fs.readFileSync(p);
+    return { bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex') };
+  }
+  cmd_backup_read_chunk({ dir, filename, offset, length }) {
+    const p = this._backupFile(dir, filename);
+    const buf = fs.readFileSync(p);
+    const want = Math.max(1, Math.min(4 * 1024 * 1024, Number(length) || 4 * 1024 * 1024));
+    let end = Math.min(buf.length, offset + want);
+    if (end < buf.length) { while (end > offset && (buf[end] & 0xC0) === 0x80) end--; }
+    const slice = buf.subarray(offset, end);
+    return { content: slice.toString('utf8'), bytes: slice.length, total: buf.length, eof: end >= buf.length };
+  }
 
   // ── licence anchor (mirror of lic_anchor_read/write in main.rs) ──────────
   // LicAnchor {trialStart, maxSeen, code, installId}; merge is monotonic:

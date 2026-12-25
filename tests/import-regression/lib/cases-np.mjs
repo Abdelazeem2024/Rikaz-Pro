@@ -782,7 +782,7 @@ export function notificationPasswordUpdateCases() {
       },
     },
     {
-      id: 'PW3', group: 'PW', title: 'R-032: the backup file carries no password material at all - not the hash, not a clear password - and it still carries the licence, which the owner decided travels',
+      id: 'PW3', group: 'PW', title: 'owner 2026-12-24: the plain JSON backup carries literally everything - the password HASH and the licence travel (never a clear password)',
       run: async ctx => {
         // the device has a real password and a real licence before the file is written, or "absent" proves nothing
         const seeded = await ctx.app.run(`
@@ -798,7 +798,7 @@ export function notificationPasswordUpdateCases() {
         const text = files.length ? fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n') : '';
         const clearFound = /"adminPass"\s*:\s*"[^"]/.test(text);
         ctx.check('the device really had a password when the file was written', /^pbkdf2-sha256\$/.test(String(seeded.hash)), String(seeded.hash).slice(0, 24));
-        ctx.check('the password hash is NOT in the file', !text.includes('"adminPassHash"') && !text.includes('pbkdf2-sha256$'), JSON.stringify({ field: text.includes('"adminPassHash"'), hash: text.includes(String(seeded.hash)) }));
+        ctx.check('the password hash IS in the file (complete plain export, owner 2026-12-24)', text.includes('"adminPassHash"') && text.includes(String(seeded.hash)), JSON.stringify({ field: text.includes('"adminPassHash"'), hash: text.includes(String(seeded.hash)) }));
         ctx.check('and no clear password is in it', clearFound === false, JSON.stringify(clearFound));
         ctx.check('the licence still travels, as the owner decided', text.includes('LIC-PW3-4C21-9A0F') && text.includes('مؤسسة ترخيص PW3'), 'licence present');
         ctx.check('the rest of the settings is still in the file', text.includes('"invPrefix"') && text.includes('"company"'), 'settings present');
@@ -808,7 +808,7 @@ export function notificationPasswordUpdateCases() {
       },
     },
     {
-      id: 'PW4', group: 'PW', title: "a device with a password keeps it when it restores a file carrying another one",
+      id: 'PW4', group: 'PW', title: 'owner 2026-12-24: restoring a COMPLETE plain file applies its password hash (literally everything round-trips)',
       run: async ctx => {
         const before = await ctx.app.run('return C.settings.adminPassHash;');
         const file = await ctx.app.run(`
@@ -820,17 +820,35 @@ export function notificationPasswordUpdateCases() {
         const r = await ctx.app.run(`
           const after=C.settings.adminPassHash, clear=C.settings.adminPass;
           document.getElementById('loginUser').value=C.settings.adminUser||'admin';
-          document.getElementById('loginPass').value='evil'; doLogin();
+          document.getElementById('loginPass').value='evil'; await doLogin();
           const evilWorks=document.getElementById('loginScreen').style.display==='none';
           if(evilWorks) doLogout();
-          document.getElementById('loginPass').value='1234'; doLogin();
+          document.getElementById('loginPass').value='1234'; await doLogin();
           const deviceWorks=document.getElementById('loginScreen').style.display==='none';
           return {after,clear,evilWorks,deviceWorks};`);
-        ctx.check("the device keeps its own hash", String(r.after) === String(before), JSON.stringify({ before: String(before).slice(0, 20), after: String(r.after).slice(0, 20) }));
+        ctx.check("the file's hash is applied", String(r.after) !== String(before) && /^pbkdf2-sha256\$/.test(String(r.after)), JSON.stringify({ before: String(before).slice(0, 20), after: String(r.after).slice(0, 20) }));
         ctx.check('the file did not put a clear password back', r.clear === undefined, String(r.clear));
-        ctx.check("the file's password does not open the program", r.evilWorks === false, String(r.evilWorks));
-        ctx.check('and the device password still does', r.deviceWorks === true, String(r.deviceWorks));
-        return r;
+        ctx.check("the file's password now opens the program", r.evilWorks === true, String(r.evilWorks));
+        ctx.check('and the old device password no longer does', r.deviceWorks === false, String(r.deviceWorks));
+        // …but a LEGACY plain file (no completeSecrets) still never plants its password
+        const legacy = await ctx.app.run(`
+          const {data}=await buildBackupData();
+          delete data.completeSecrets;
+          data.settings=Object.assign({},data.settings,{adminPassHash:pwHash('legacy-plant')});
+          data.integrity=backupIntegrity(data);
+          return JSON.stringify(data);`);
+        await ctx.app.importText(legacy, { confirm: [true, false] });
+        const r2 = await ctx.app.run(`
+          doLogout();
+          document.getElementById('loginUser').value=C.settings.adminUser||'admin';
+          document.getElementById('loginPass').value='legacy-plant'; await doLogin();
+          const legacyWorks=document.getElementById('loginScreen').style.display==='none';
+          if(legacyWorks) doLogout();
+          document.getElementById('loginPass').value='evil'; await doLogin();
+          const evilStill=document.getElementById('loginScreen').style.display==='none';
+          return {legacyWorks,evilStill};`);
+        ctx.check('a legacy plain file does not plant its password', r2.legacyWorks === false && r2.evilStill === true, JSON.stringify(r2));
+        return { ...r, ...r2 };
       },
     },
     {
@@ -841,7 +859,7 @@ export function notificationPasswordUpdateCases() {
           const before=C.settings.adminPassHash;
           document.getElementById('setPass').value='123'; await saveSettings();
           const afterShort=C.settings.adminPassHash;
-          document.getElementById('setPass').value='shop-2026'; await saveSettings();
+          document.getElementById('setPass').value='20261234'; await saveSettings();
           const afterLong=C.settings.adminPassHash;
           window.showToast=o;
           document.getElementById('loginUser').value=C.settings.adminUser||'admin';
@@ -852,9 +870,9 @@ export function notificationPasswordUpdateCases() {
           const newWorks=document.getElementById('loginScreen').style.display==='none';
           return {before,afterShort,afterLong,toasts:window.__toasts.slice(),oldWorks,newWorks,min:PW_MIN_LEN,
                   field:document.getElementById('setPass').value};`);
-        ctx.check('the minimum length is stated and is at least eight', r.min >= 8, String(r.min));
+        ctx.check('the minimum length is stated and is four (owner note 9)', r.min === 4, String(r.min));
         ctx.check('a three-character password is refused with a reason', r.afterShort === r.before && r.toasts.some(t => t.includes('قصيرة')), JSON.stringify(r.toasts));
-        ctx.check('a six-character password is accepted', r.afterLong !== r.before && String(r.afterLong).length > 20, String(r.afterLong).slice(0, 24));
+        ctx.check('a longer password is accepted', r.afterLong !== r.before && String(r.afterLong).length > 20, String(r.afterLong).slice(0, 24));
         ctx.check('the old password stops working', r.oldWorks === false, String(r.oldWorks));
         ctx.check('the new password works', r.newWorks === true, String(r.newWorks));
         ctx.check('the field does not keep the typed password', r.field === '', r.field);
@@ -875,7 +893,7 @@ export function notificationPasswordUpdateCases() {
           document.getElementById('loginPass').value=C.settings.adminPass||''; doLogin();
           const locked=licLocked();
           const dialogs=document.querySelectorAll('.modal-overlay.open').length;
-          document.getElementById('setPass').value='shop-2026'; await saveSettings();
+          document.getElementById('setPass').value='20261234'; await saveSettings();
           pwRefreshNotice(); notifyRender();
           return {item:!!it,title:it&&it.title,bannerShown,locked,dialogs,
                   after:!!NOTIFY_LIST.find(x=>x.key==='password-default'),

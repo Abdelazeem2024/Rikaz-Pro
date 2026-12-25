@@ -115,7 +115,7 @@ export function frozenReportCases() {
         // profit — the mark names him and his profit, and the total includes it: 280 + 80
         ctx.check('profit report marks the frozen client by name and his 320 of profit on his lines', hasMark(r.profit.marks, '٣٢٠'), JSON.stringify({ marks: r.profit.marks }));
         ctx.check('profit report total includes his 280 (360.00 in all)', r.profit.total === 360, JSON.stringify({ total: r.profit.total }));
-        ctx.check('profit report states the rule it follows', /قاعدة القائمة السوداء/.test(r.profit.rule), JSON.stringify({ rule: r.profit.rule }));
+        ctx.check('profit report states the rule it follows', /مجمّد موسوم/.test(r.profit.rule), JSON.stringify({ rule: r.profit.rule }));
 
         // returns — his 100 return stays and is named
         ctx.check('returns report marks the frozen client by name and his 100 return', hasMark(r.rets.marks, '١٠٠'), JSON.stringify({ marks: r.rets.marks }));

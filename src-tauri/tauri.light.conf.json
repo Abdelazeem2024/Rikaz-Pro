@@ -1,8 +1,39 @@
 {
   "bundle": {
+    "externalBin": [
+      "binaries/llama-cli"
+    ],
+    "resources": {
+      "binaries/llama/ggml-base.dll": "ggml-base.dll",
+      "binaries/llama/ggml.dll": "ggml.dll",
+      "binaries/llama/libomp.dll": "libomp.dll",
+      "binaries/llama/ggml-cpu-alderlake.dll": "ggml-cpu-alderlake.dll",
+      "binaries/llama/ggml-cpu-cannonlake.dll": "ggml-cpu-cannonlake.dll",
+      "binaries/llama/ggml-cpu-cascadelake.dll": "ggml-cpu-cascadelake.dll",
+      "binaries/llama/ggml-cpu-cooperlake.dll": "ggml-cpu-cooperlake.dll",
+      "binaries/llama/ggml-cpu-haswell.dll": "ggml-cpu-haswell.dll",
+      "binaries/llama/ggml-cpu-icelake.dll": "ggml-cpu-icelake.dll",
+      "binaries/llama/ggml-cpu-ivybridge.dll": "ggml-cpu-ivybridge.dll",
+      "binaries/llama/ggml-cpu-piledriver.dll": "ggml-cpu-piledriver.dll",
+      "binaries/llama/ggml-cpu-sandybridge.dll": "ggml-cpu-sandybridge.dll",
+      "binaries/llama/ggml-cpu-sapphirerapids.dll": "ggml-cpu-sapphirerapids.dll",
+      "binaries/llama/ggml-cpu-skylakex.dll": "ggml-cpu-skylakex.dll",
+      "binaries/llama/ggml-cpu-sse42.dll": "ggml-cpu-sse42.dll",
+      "binaries/llama/ggml-cpu-x64.dll": "ggml-cpu-x64.dll",
+      "binaries/llama/ggml-cpu-zen4.dll": "ggml-cpu-zen4.dll",
+      "binaries/llama/llama-cli-impl.dll": "llama-cli-impl.dll",
+      "binaries/llama/llama-common.dll": "llama-common.dll",
+      "binaries/llama/llama.dll": "llama.dll",
+      "binaries/llama/mtmd.dll": "mtmd.dll",
+      "binaries/llama/LICENSE-LLVM-OpenMP": "LICENSE-LLVM-OpenMP"
+    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
+      },
+      "allowDowngrades": false,
+      "wix": {
+        "upgradeCode": "86a4f37d-2b9d-53df-b380-f4cc54a3893f"
       }
     }
   }

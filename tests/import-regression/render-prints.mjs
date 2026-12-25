@@ -21,8 +21,8 @@ const out = await ctx.scenario('render-prints', {}, async c => {
     };
     // open the profit gate the way the shop does
     pwGateOpen('set');
-    document.getElementById('pwGate1').value='shop-2026';
-    document.getElementById('pwGate2').value='shop-2026';
+    document.getElementById('pwGate1').value='20261234';
+    document.getElementById('pwGate2').value='20261234';
     await pwGateSubmit();
     const res={};
     // ── 1. financier statement with a settlement whose deposit was edited afterwards (R-009 line)

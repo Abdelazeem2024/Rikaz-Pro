@@ -75,6 +75,6 @@ test('EXT182 xlsx carries styles.xml part',()=>{
 });
 test('EXT182 no profit page, delegate is company/distributor rep, stale alert cleared',()=>{
   assert.ok(!/function genProfitRep|function showProfitRep/.test(html));
-  assert.match(html,/مندوب هذه الشركة أو هذا الموزّع/);
+  assert.match(html,/مندوب الشركة\/الموزّع/);
   assert.match(html,/async function saveInvoice\(\) \{\s*\n\s*hideA\('invAlert'\)/);
 });

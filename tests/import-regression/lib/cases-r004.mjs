@@ -34,8 +34,8 @@ export function printFrameCases() {
           // a real printed document that carries the company header: the financier statement
           pwGateOpen('set');
           document.getElementById('pwGateAdmin').value='1234';
-          document.getElementById('pwGate1').value='shop-2026';
-          document.getElementById('pwGate2').value='shop-2026';
+          document.getElementById('pwGate1').value='20261234';
+          document.getElementById('pwGate2').value='20261234';
           await pwGateSubmit();
           C.settings.company='محل '+PAY; C.settings.logo='javascript:window.__pwned=1';
           const fid='fin-r004';

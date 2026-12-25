@@ -147,6 +147,7 @@ function completeFile(version = 13) {
         qty: 20, date: '2026-12-22', note: 'تحميل صباحي مميز', createdAt: 123 },
       { id: 'cust-seed-2', kind: 'damage', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة',
         qty: 1, date: '2026-12-22', note: 'عبوة مكسورة مميزة', createdAt: 124 }],
+    reminders: [{ id: 'rem-seed-1', text: 'اتصل بالمورد', at: 1798761600000, done: false, firedAt: null, createdAt: 123 }],
     extraStores: { license: [], drafts: [], priceHistory: [] },
     localState: {}, quarantine: { rows: [], stores: {} } };
   data.counts = {};
@@ -188,12 +189,12 @@ test('encrypted complete export round-trip carries custodyMoves', async () => {
 });
 
 test('manual + auto + encrypted all build from the one BACKUP_STORES list incl custody', () => {
-  assert.match(html, /BACKUP_STORES = \[[^\]]*'custodyMoves'\]/);
+  assert.match(html, /BACKUP_STORES = \[[^\]]*'custodyMoves','reminders'\]/);
   assert.match(html, /for\(const st of BACKUP_STORES\)\{ data\[st\]=await readStore\(st\)/,
     'buildBackupData reads custodyMoves');
   assert.match(html, /async function exportData\(\)\{ return _exportData\(false\); \}/);
-  assert.match(html, /buildBackupData\(\{includeSecrets:encrypted\}\)/, 'manual plain+encrypted share builder');
-  assert.ok(html.slice(html.indexOf('async function autoBackupRun'), html.indexOf('async function autoBackupRun') + 2500).includes('buildBackupData()'), 'auto backup shares builder');
+  assert.match(html, /buildBackupData\(\{includeSecrets:true\}\)/, 'manual plain+encrypted share complete builder (owner 2026-12-24)');
+  assert.ok(html.slice(html.indexOf('async function autoBackupRun'), html.indexOf('async function autoBackupRun') + 3500).includes('buildBackupData({includeSecrets:true})'), 'auto backup shares complete builder');
   assert.match(html, /BACKUP_FORMAT_VERSION = 13/);
   assert.match(html, /custodyMoves:'حركة عهدة'/, 'labelled in import summary');
   assert.match(html, /if\(st==='custodyMoves'&&fileVer<13\) continue;/, 'legacy import keeps device custody');
@@ -204,7 +205,7 @@ test('manual + auto + encrypted all build from the one BACKUP_STORES list incl c
 test('wiring: page, big report button, CSP data-fn only, guidance-only', () => {
   assert.ok(html.includes('id="page-custody"') && html.includes('id="sb-custody"'));
   assert.match(html, /data-fn-click="custodyOpenReport"[^>]*>📋 تقرير العهد</, 'big top report button');
-  assert.ok(html.includes('إرشادية — الإرجاع السليم يزيد مخزون المخزن، والتلف لا يزيده')); // 1.1.97 owner policy
+  assert.ok(html.includes('إرشادية فقط')); // 1.1.97 owner policy
   const page = html.slice(html.indexOf('id="page-custody"'), html.indexOf('id="page-expenses"'));
   assert.ok(!/ on(click|input|change|focus|blur|mousedown)=/.test(page), 'no inline handlers (CSP)');
   for (const fn of ['custodyGo', 'custodySave', 'custodyGenReport', 'custodyPrintReport', 'custodyWaReport'])
