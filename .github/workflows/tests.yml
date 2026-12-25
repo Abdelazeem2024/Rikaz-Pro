@@ -193,6 +193,12 @@ jobs:
         with:
           node-version: '22'
 
+      # 1.3.10: the FULL unit gate on Windows too. It used to run only on
+      # Linux here and on Windows inside Build, so a Windows-only failure
+      # (deleting an open SQLite WAL db) stayed hidden until Build.
+      - name: Unit gate (npm test)
+        run: npm test
+
       # Same contract as Linux: resolve + pin CHROME_BIN/PDFTOTEXT_BIN in
       # seconds, install poppler if absent, fail named if either is missing.
       # The print lanes shell out to both; a missing one must not be
