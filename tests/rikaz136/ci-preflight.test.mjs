@@ -256,4 +256,18 @@ test('VC++ CRT DLLs bundled beside llama/espeak engines', () => {
   }
   assert.match(ps, /VC\\Redist\\MSVC/, 'CRT copied from VS redist folder');
   assert.match(ps, /cannot bundle VCRUNTIME140\.dll/, 'fetch fails by name if redist missing');
+  // CI 1.3.19: the search hard-coded the VS2022 folder and the runner
+  // image no longer has it. Never one guessed path again: vswhere, VS env
+  // vars, every VS version/edition under both Program Files roots,
+  // System32, then a pinned SHA-256-verified VC redist download; every
+  // candidate must be a real x64 PE.
+  assert.ok(!ps.includes('Microsoft Visual Studio\\2022'), 'no hard-coded VS2022 path');
+  assert.match(ps, /vswhere\.exe/, 'vswhere lookup present');
+  assert.match(ps, /VSINSTALLDIR/, 'VS env var lookup present');
+  assert.match(ps, /Microsoft Visual Studio\\\*\\\*\\VC\\Redist\\MSVC/, 'any VS version/edition wildcard present');
+  assert.match(ps, /ProgramFiles\(x86\)/, 'Program Files (x86) root searched');
+  assert.match(ps, /System32/, 'System32 fallback present');
+  assert.match(ps, /download\.visualstudio\.microsoft\.com/, 'pinned VC redist download present');
+  assert.match(ps, /VcRedistSha256 = '[0-9a-f]{64}'/, 'pinned VC redist SHA-256 present');
+  assert.match(ps, /0x8664/, 'x64 PE machine check present');
 });
