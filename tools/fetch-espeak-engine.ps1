@@ -41,6 +41,29 @@ New-Item -ItemType Directory -Force -Path $src | Out-Null
 tar -xzf $tar -C $src
 if ($LASTEXITCODE -ne 0) { throw 'espeak source extract failed' }
 
+# MSVC does not support the GCC extension __has_include_next / #include_next
+# (error C7780/C1017 in compat/endian.h, compat/unistd.h, compat/getopt.h).
+# This build is always MSVC, so disable every such branch in the extracted
+# source generically -- scan all C sources/headers, not a fixed file list,
+# so a future fork adding another compat shim cannot break the build again.
+# The shims' fallback branches are the Windows ones (endian _WIN32 branch,
+# getopt struct, empty unistd shim), which is exactly what MSVC needs.
+$patchedFiles = 0
+Get-ChildItem -Path $src -Recurse -File -Include '*.h', '*.c' | ForEach-Object {
+  $text = [IO.File]::ReadAllText($_.FullName)
+  if ($text -match '__has_include_next') {
+    $fixed = [regex]::Replace($text,
+      '(?m)^([ \t]*#[ \t]*(?:if|elif))[ \t]+__has_include_next\([^)]*\)',
+      '$1 0 /* Rikaz: MSVC has no __has_include_next; Windows fallback below */')
+    if ($fixed -match '__has_include_next') {
+      throw "espeak MSVC patch incomplete, __has_include_next remains in $($_.FullName)"
+    }
+    [IO.File]::WriteAllText($_.FullName, $fixed, [Text.UTF8Encoding]::new($false))
+    $patchedFiles++
+  }
+}
+Write-Host "espeak MSVC compat patch applied to $patchedFiles file(s)"
+
 cmake -S $src -B (Join-Path $src 'build') -A x64 -DCMAKE_BUILD_TYPE=Release `
   -DUSE_LIBPCAUDIO=OFF -DUSE_LIBSONIC=OFF -DUSE_MBROLA=OFF -DENABLE_TESTS=OFF
 if ($LASTEXITCODE -ne 0) { throw 'espeak cmake configure failed' }

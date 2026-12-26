@@ -215,3 +215,20 @@ test('every Rust include_str!/include_bytes! path exists relative to its file', 
   assert.ok(found >= 2, 'expected at least the deploy-target and voice-bridge includes, found ' + found);
   assert.deepEqual(missing, [], 'include paths that do not exist:\n' + missing.join('\n'));
 });
+
+test('espeak fetch patches __has_include_next generically for MSVC', () => {
+  // CI 1.3.16 installer: compat/endian.h, compat/unistd.h (and getopt.h)
+  // use GCC __has_include_next/#include_next; MSVC dies C7780/C1017 while
+  // every test job stays green. The fetch script must scan the extracted
+  // source generically (not a fixed file list), disable those branches so
+  // the Windows fallbacks compile, and fail by name if any remains.
+  const ps = read('tools/fetch-espeak-engine.ps1');
+  assert.match(ps, /Get-ChildItem -Path \$src -Recurse -File -Include '\*\.h', '\*\.c'/,
+    'patch scans all extracted C sources/headers');
+  assert.ok(ps.includes('__has_include_next\\([^)]*\\)'),
+    'patch rewrites the __has_include_next condition');
+  assert.match(ps, /MSVC patch incomplete, __has_include_next remains/,
+    'script fails by name if any __has_include_next survives the patch');
+  assert.ok(ps.indexOf('__has_include_next') < ps.indexOf('cmake -S $src'),
+    'patch runs before cmake configure/build');
+});
