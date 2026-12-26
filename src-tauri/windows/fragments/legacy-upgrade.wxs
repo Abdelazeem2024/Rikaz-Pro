@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Rikaz legacy-family removal (1.3.24).
+
+  Two MSI families exist in the field, verified by parsing the shipped MSIs:
+    Rosetta ERP 1.0.0  UpgradeCode {86A4F37D-2B9D-53DF-B380-F4CC54A3893F}
+    Rikaz Pro   1.1.0  UpgradeCode {C785ECA9-1C3E-54E1-8381-D3479427C417}
+  Both install rosetta-erp.exe into a Rikaz/Rosetta folder and share the
+  rosetta.db data. The current product keeps the Rosetta family as its
+  primary upgradeCode (bundle.windows.wix.upgradeCode), so it upgrades
+  Rosetta ERP 1.0.0 in place. Without this fragment it would install
+  side-by-side over Rikaz Pro 1.1.0: same folder and exe, the old product
+  still registered, and uninstalling the old entry could remove the
+  shared exe from under the new install.
+
+  This fragment adds a second Upgrade row for the retired Rikaz Pro 1.1.0
+  family. FindRelatedProducts detects it and the RemoveExistingProducts
+  action already scheduled by Tauri's MajorUpgrade
+  (Schedule="afterInstallInitialize") removes it during this install.
+  OnlyDetect is omitted (= no), so detection also removes. No Language
+  attribute: the row matches the old product in any language.
+
+  Maximum is the current product version, excluded, mirroring
+  MajorUpgrade. The guard test tests/rikaz1324 asserts it equals
+  APP_VERSION, so a version bump that forgets this file fails the gate
+  instead of shipping a stale range.
+
+  The marker component below is the linkage anchor: Tauri references it
+  through bundle.windows.wix.componentRefs, and referencing one element
+  of a WiX fragment links the whole fragment into the product. An
+  Upgrade-only fragment with nothing referenced could be dropped by the
+  linker silently, which is exactly the failure this file exists to fix.
+  The component itself only writes one harmless registry value.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Upgrade Id="{C785ECA9-1C3E-54E1-8381-D3479427C417}">
+      <UpgradeVersion
+        Minimum="0.0.0"
+        IncludeMinimum="yes"
+        Maximum="1.3.26"
+        IncludeMaximum="no"
+        Property="RIKAZ110_UPGRADE_DETECTED" />
+    </Upgrade>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="RikazLegacyUpgradeMarker" Guid="115894be-b018-598e-be7d-a58074e71090">
+        <RegistryValue
+          Root="HKMU"
+          Key="Software\Rikaz Pro"
+          Name="LegacyUpgradeFamily"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>
