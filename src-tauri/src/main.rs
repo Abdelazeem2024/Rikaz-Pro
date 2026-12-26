@@ -3566,6 +3566,100 @@ fn voice_file_finalize(app: tauri::AppHandle, path: String, sha256: String, size
     Ok(AssistantPackStatus { installed: true, bytes: size, part_bytes: 0,
         sha256, dir: dir.to_string_lossy().to_string() })
 }
+// 1.3.22: voice download moved OUT of the WebView. Root cause of the
+// deterministic stop at 71%: python.org and files.pythonhosted.org send
+// no Access-Control-Allow-Origin, so WebView fetch() is CORS-blocked at
+// the first non-HuggingFace file (runtime/python-embed.zip, exactly
+// 71.4% of the pack) on every resume - not a network hang. curl.exe
+// ships with Windows 10+ (System32) and is not subject to CORS/CSP.
+// Hosts are allowlisted exactly; resume is curl -C - on the .part file,
+// and size+SHA-256 finalize stays the only acceptance test.
+fn voice_url_ok(url: &str) -> bool {
+    if url.len() > 600 || !url.starts_with("https://") || url.contains('#') {
+        return false;
+    }
+    let rest = &url["https://".len()..];
+    let host = rest.split('/').next().unwrap_or("");
+    matches!(host, "huggingface.co" | "www.python.org" | "files.pythonhosted.org")
+        && rest.len() > host.len() + 1
+        && !url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'')
+}
+fn voice_part_path(final_path: &std::path::Path) -> std::path::PathBuf {
+    final_path.with_extension(format!("{}.part",
+        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()))
+}
+fn voice_curl_path() -> std::path::PathBuf {
+    if let Ok(root) = std::env::var("SystemRoot") {
+        let p = std::path::PathBuf::from(root).join("System32").join("curl.exe");
+        if p.is_file() { return p; }
+    }
+    std::path::PathBuf::from("curl.exe")
+}
+fn voice_download_in(dir: &std::path::Path, path: &str, sha256: &str, size: u64, url: &str)
+    -> Result<u64, String> {
+    // Single-flight: one voice download at a time, never two curl
+    // writers on the same .part file.
+    static VOICE_DL_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    let _dl_guard = VOICE_DL_LOCK.get_or_init(|| std::sync::Mutex::new(())).lock()
+        .map_err(|e| format!("تعذّر قفل تنزيل حزمة الصوت: {}", e))?;
+    voice_args_ok(path, sha256, size)?;
+    if !voice_url_ok(url) {
+        return Err("رابط ملف حزمة الصوت غير مسموح".to_string());
+    }
+    let final_path = voice_file_path(dir, path);
+    if let Some(parent) = final_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("تعذّر إنشاء مجلد حزمة الصوت: {}", e))?;
+    }
+    let part = voice_part_path(&final_path);
+    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if part_len > size { let _ = std::fs::remove_file(&part); }
+    if std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) == size {
+        return Ok(size);
+    }
+    let curl = voice_curl_path();
+    // Slow links: allow 1 byte/s average over 45s before curl gives up;
+    // the JS side retries and curl resumes from the saved .part.
+    let timeout = 300 + size / 20_000;
+    let run_curl = |resume: bool| -> Result<String, String> {
+        let mut cmd = std::process::Command::new(&curl);
+        // -q first: ignore any user .curlrc. https only, also on redirects
+        // (HuggingFace redirects to its CDN). "--" ends option parsing.
+        cmd.args(["-q", "-L", "--fail", "--silent", "--show-error",
+                  "--proto", "=https", "--proto-redir", "=https",
+                  "--max-redirs", "10",
+                  "--connect-timeout", "30",
+                  "--speed-limit", "1024", "--speed-time", "45"]);
+        if resume { cmd.args(["-C", "-"]); }
+        cmd.arg("-o").arg(&part).arg("--").arg(url);
+        voice_run(&mut cmd, "تنزيل ملف الصوت", timeout)
+    };
+    match run_curl(true) {
+        Ok(_) => {}
+        Err(e) => {
+            // curl 33 = range not satisfiable (server ignored/refused the
+            // resume offset): restart this file once from zero.
+            if e.contains("(exit code: 33)") || e.contains("exit status: 33") {
+                let _ = std::fs::remove_file(&part);
+                run_curl(false)?;
+            } else {
+                return Err(e);
+            }
+        }
+    }
+    let got = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if got != size {
+        return Err(format!("نزّل ملف الصوت ناقصًا: {} من {} — يُستأنف عند إعادة المحاولة", got, size));
+    }
+    Ok(got)
+}
+#[tauri::command]
+async fn voice_file_download(app: tauri::AppHandle, path: String, sha256: String, size: u64, url: String)
+    -> Result<u64, String> {
+    let dir = voice_pack_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || voice_download_in(&dir, &path, &sha256, size, &url))
+        .await
+        .map_err(|e| format!("تعذّر تشغيل مهمة تنزيل الصوت: {}", e))?
+}
 #[tauri::command]
 fn voice_file_truncate(app: tauri::AppHandle, path: String) -> Result<(), String> {
     if !voice_rel_path_ok(&path) {
@@ -3725,6 +3819,19 @@ mod voice_pack_tests {
         assert!(!voice_rel_path_ok("a\\b.py"));
         assert!(voice_args_ok("m.onnx", &"a".repeat(64), 100).is_ok());
         assert!(voice_args_ok("m.onnx", &"A".repeat(64), 100).is_err());
+    }
+    #[test]
+    fn voice_urls_allowlisted() {
+        // 1.3.22: the 71% files (no CORS) must be downloadable via curl.
+        assert!(voice_url_ok("https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip"));
+        assert!(voice_url_ok("https://files.pythonhosted.org/packages/dd/80/x/numpy.whl"));
+        assert!(voice_url_ok("https://huggingface.co/oddadmix/x/resolve/abc/espeak-ng-arz.tar.gz"));
+        assert!(!voice_url_ok("http://www.python.org/x.zip"));
+        assert!(!voice_url_ok("https://www.python.org.evil.com/x.zip"));
+        assert!(!voice_url_ok("https://user@www.python.org/x.zip"));
+        assert!(!voice_url_ok("https://www.python.org:443/x.zip"));
+        assert!(!voice_url_ok("https://evil.com/x.zip"));
+        assert!(!voice_url_ok("https://www.python.org/"));
     }
     #[test]
     fn b64_roundtrip() {
@@ -4543,7 +4650,7 @@ fn main() {
             backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
             hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, frontend_ready, revocation_apply, open_whatsapp, reveal_saved_file,
-            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer, voice_pack_status, voice_file_begin, voice_file_write_chunk, voice_file_finalize, voice_file_truncate, voice_pack_prepare, voice_speak
+            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer, voice_pack_status, voice_file_begin, voice_file_write_chunk, voice_file_finalize, voice_file_truncate, voice_file_download, voice_pack_prepare, voice_speak
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| fail_startup(&std::env::temp_dir(), &format!("تعذّر تشغيل التطبيق: {}", e)));
