@@ -310,7 +310,7 @@ export class KvBackend {
             const tomb = { installId: rec.installId || '', legacyInstallIds: rec.legacyInstallIds || [],
               trialStart: rec.trialStart || 0, lastSeen: Math.max(rec.lastSeen || 0, Date.now()),
               code: '', activatedAt: 0, verifiedAt: 0, verifiedExpiresAt: null, verifiedType: '',
-              hw: rec.hw || [], codeReissueCount: 0, codeMachineId: '' };
+              hw: rec.hw || [], codeReissueCount: 0, codeMachineId: '', extra30UsedAt: rec.extra30UsedAt || 0, extra30Until: rec.extra30UsedAt ? rec.extra30UsedAt + 30*86400000 : 0 };
             this._applyOp({ op: 'put', store: 'license', id: 'main', data: JSON.stringify(tomb) });
           } else this._applyOp({ op: 'delete', store: 'license', id: 'main' });
         } else this._applyOp({ op: r.op, store: r.store, id: r.id, data: r.data });
@@ -719,6 +719,8 @@ export class KvBackend {
       maxSeen: (bm !== null && nm !== null) ? Math.max(bm, nm) : (bm !== null ? bm : nm),
       code: String((next && next.code) || '').trim() ? String(next.code) : String((base && base.code) || ''),
       installId: String((next && next.installId) || '').trim() ? String(next.installId) : String((base && base.installId) || ''),
+      extra30UsedAt: (()=>{const a=this._licAnchorSane(base&&base.extra30UsedAt),b=this._licAnchorSane(next&&next.extra30UsedAt);return a!==null&&b!==null?Math.min(a,b):(a!==null?a:b);})(),
+      extra30Until: (()=>{const a=this._licAnchorSane(base&&base.extra30UsedAt),b=this._licAnchorSane(next&&next.extra30UsedAt);const u=a!==null&&b!==null?Math.min(a,b):(a!==null?a:b);return u===null?null:u+30*86400000;})(),
     };
   }
   _licAnchorReadOne(file) {
@@ -732,6 +734,8 @@ export class KvBackend {
         maxSeen: this._licAnchorSane(a.maxSeen),
         code: (typeof a.code === 'string' && Buffer.byteLength(a.code) <= 8192) ? a.code : '',
         installId: (typeof a.installId === 'string' && Buffer.byteLength(a.installId) <= 128) ? a.installId : '',
+        extra30UsedAt: this._licAnchorSane(a.extra30UsedAt),
+        extra30Until: this._licAnchorSane(a.extra30UsedAt) === null ? null : this._licAnchorSane(a.extra30UsedAt) + 30*86400000,
       };
     } catch (_) { return null; }
   }
@@ -743,19 +747,25 @@ export class KvBackend {
     }
     if (!merged) return null;
     return (merged.trialStart !== null || merged.maxSeen !== null ||
-      merged.code.trim() || merged.installId.trim()) ? merged : null;
+      merged.code.trim() || merged.installId.trim() || merged.extra30UsedAt !== null) ? merged : null;
   }
   cmd_lic_anchor_read() { return this._licAnchorReadMerged(); }
-  cmd_lic_anchor_write({ trialStart = null, maxSeen = null, code = '', installId = '' } = {}) {
+  cmd_lic_anchor_write({ trialStart = null, maxSeen = null, code = '', installId = '', extra30UsedAt = null, extra30Until = null } = {}) {
     code = String(code == null ? '' : code); installId = String(installId == null ? '' : installId);
     if (Buffer.byteLength(code) > 8192 || Buffer.byteLength(installId) > 128) {
       throw new Error('بيانات مرساة الترخيص أكبر من المسموح');
     }
-    const incoming = { trialStart: this._licAnchorSane(trialStart), maxSeen: this._licAnchorSane(maxSeen), code, installId };
+    // 1.3.26 mirror: JS-supplied extra30 is never trusted; the anchored
+    // marker comes only from the stored licence record Rust granted.
+    void extra30UsedAt; void extra30Until;
+    let dbExtraUsed = null;
+    try { const row = this.db.prepare("SELECT data FROM kv_store WHERE store='license' AND id='main'").get();
+      if (row) dbExtraUsed = this._licAnchorSane(JSON.parse(row.data).extra30UsedAt); } catch (_) {}
+    const incoming = { trialStart: this._licAnchorSane(trialStart), maxSeen: this._licAnchorSane(maxSeen), code, installId, extra30UsedAt: dbExtraUsed, extra30Until: dbExtraUsed === null ? null : dbExtraUsed + 30*86400000 };
     const existing = this._licAnchorReadMerged();
     const merged = existing ? this._licAnchorMerge(existing, incoming) : incoming;
     const text = JSON.stringify(merged);
-    let lastErr = 'لا يوجد مسار متاح لمرساة الترخيص';
+    let lastErr = 'لا يوجد مسار متاح لمرساة الترخيص'; let landed = false;
     for (const file of this.licAnchorPaths) {
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -764,10 +774,11 @@ export class KvBackend {
         const fd = fs.openSync(tmp, 'wx');
         try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         fs.renameSync(tmp, file);
-        if (this._licAnchorReadOne(file)) return true;   // read-back, like Rust
+        if (this._licAnchorReadOne(file)) landed = true;   // every path, like Rust
         lastErr = 'قراءة عكسية لمرساة الترخيص غير مطابقة';
       } catch (e) { lastErr = 'تعذّر حفظ مرساة الترخيص: ' + (e && e.message || e); }
     }
+    if (landed) return true;
     throw new Error(lastErr);
   }
   // test helpers (not app surface): a fresh-machine case clears the anchor the
