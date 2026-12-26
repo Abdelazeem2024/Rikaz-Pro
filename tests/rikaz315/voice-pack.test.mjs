@@ -1,49 +1,28 @@
 import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs';
-const html=fs.readFileSync(new URL('../../index.html',import.meta.url),'utf8');
-const main=fs.readFileSync(new URL('../../src-tauri/src/main.rs',import.meta.url),'utf8');
-const bridge=fs.readFileSync(new URL('../../src-tauri/voice_bridge.py',import.meta.url),'utf8');
-const conf=fs.readFileSync(new URL('../../src-tauri/tauri.conf.json',import.meta.url),'utf8');
-const light=fs.readFileSync(new URL('../../src-tauri/tauri.light.conf.json',import.meta.url),'utf8');
-const workflow=fs.readFileSync(new URL('../../.github/workflows/tests.yml',import.meta.url),'utf8');
-
-test('glowing medium download button beside assistant text input',()=>{
-  const row=html.match(/id="asstInput"[\s\S]{0,400}id="asstVoiceBtn"/);
-  assert.ok(row,'voice button beside input');
-  assert.match(html,/#asstVoiceBtn\{[^}]*animation:lastinvGlow/);
-  assert.match(html,/تنزيل الصوت المصري/);
+const read=p=>fs.readFileSync(new URL('../../'+p,import.meta.url),'utf8');
+// 1.3.30 owner decision: voice deleted (device reader spoke English
+// numbers only, incl. .00). Assistant is text-only; notification
+// sounds are a different feature and stay.
+test('no voice UI, download, or read-aloud anywhere shipped',()=>{
+  const html=read('index.html'), rust=read('src-tauri/src/main.rs');
+  for(const bad of ['asstVoiceBtn','asstQuickVoiceBtn','asstVoiceToggle','asstSpeak','speechSynthesis','تنزيل الصوت المصري','قراءة صوتية'])
+    assert.ok(!html.includes(bad),'index.html must not contain '+bad);
+  for(const bad of ['voice_pack_status','voice_file_download','voice_pack_prepare','voice_speak'])
+    assert.ok(!rust.toLowerCase().includes(bad),'main.rs must not contain '+bad);
+  const light=read('src-tauri/tauri.light.conf.json');
+  assert.ok(!light.includes('espeak'),'light installer ships no voice engine');
+  const wf=read('.github/workflows/tests.yml');
+  assert.ok(!wf.includes('fetch-espeak-engine'),'CI builds no voice engine');
+  const csp=read('tools/update/csp.cjs')+read('src-tauri/tauri.conf.json');
+  assert.ok(!csp.includes('python.org')&&!csp.includes('pythonhosted'),'no voice download hosts in CSP');
 });
-test('click starts download when pack not ready',()=>{
-  assert.match(html,/function asstVoiceToggle\(\)\{\s*if\(!_asstVoiceReady&&!_asstVoiceBusy\)\{ asstVoiceDownload\(\); return; \}/);
-  assert.match(html,/invoke\('voice_pack_prepare'\)/);
-  assert.match(html,/invoke\('voice_speak'/);
+test('orphaned voice pack cleaned by exact name',()=>{
+  assert.match(read('src-tauri/src/main.rs'),/remove_dir_all\(app_dir\.join\("voice-pack"\)\)/);
+  assert.match(read('index.html'),/removeItem\('rikazAsstVoice'\)/);
 });
-test('voice manifest pinned, hashed, female model, not in installer',()=>{
-  const files=[...html.matchAll(/\{path:'([^']+)',size:(\d+),sha256:'([0-9a-f]{64})',url:'(https:[^']+)'\}/g)];
-  assert.equal(files.length,52);
-  const total=files.reduce((a,f)=>a+Number(f[2]),0);
-  assert.ok(total>115000000&&total<130000000,'total '+total);
-  assert.ok(files.some(f=>f[1]==='tiny-voca-neural-egyptian-fp32.onnx'));
-  assert.ok(files.every(f=>f[4].includes('608ae27657690b44f18559a44f68b743e7c5604e')
-    ||f[4].startsWith('https://www.python.org/')
-    ||f[4].startsWith('https://files.pythonhosted.org/')));
-  assert.doesNotMatch(light,/tiny-voca|onnx|python-embed/);
-  assert.match(light,/binaries\/espeak-ng/);
-});
-test('rust voice commands registered and bridge speaks female offline',()=>{
-  for(const c of ['voice_pack_status','voice_file_begin','voice_file_write_chunk',
-    'voice_file_finalize','voice_file_truncate','voice_pack_prepare','voice_speak'])
-    assert.ok(main.includes(c),c);
-  assert.match(bridge,/FEMALE_VOICE_ID = 1/);
-  assert.match(bridge,/arzcs_female/);
-  assert.match(bridge,/--compile=arz/);
-});
-test('csp allows exact download hosts and blob audio only',()=>{
-  assert.match(conf,/media-src 'self' blob:/);
-  assert.match(conf,/https:\/\/www\.python\.org/);
-  assert.match(conf,/https:\/\/files\.pythonhosted\.org/);
-  assert.doesNotMatch(conf,/connect-src[^;]*https:;/);
-});
-test('ci builds espeak engine and installer gate proves it',()=>{
-  assert.match(workflow,/fetch-espeak-engine\.ps1/);
-  assert.match(workflow,/espeak-ng\.exe \(Cairene voice engine\) missing/);
+test('assistant answers are program text directly, data cached per DATA_VER',()=>{
+  const html=read('index.html');
+  assert.ok(!html.includes('await asstPackRephrase'),'no per-answer llama rephrase spawn');
+  assert.match(html,/let _asstDataCache=null,_asstDataCacheKey='',_asstDataFlight=null/);
+  assert.match(html,/DATA_VER[^\n]*td\(\)/,'cache keyed by data version + day');
 });

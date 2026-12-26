@@ -212,36 +212,17 @@ test('every Rust include_str!/include_bytes! path exists relative to its file', 
       }
     }
   }
-  assert.ok(found >= 2, 'expected at least the deploy-target and voice-bridge includes, found ' + found);
+  assert.ok(found >= 1, 'expected at least the deploy-target include, found ' + found);
   assert.deepEqual(missing, [], 'include paths that do not exist:\n' + missing.join('\n'));
 });
 
-test('espeak fetch patches __has_include_next generically for MSVC', () => {
-  // CI 1.3.16 installer: compat/endian.h, compat/unistd.h (and getopt.h)
-  // use GCC __has_include_next/#include_next; MSVC dies C7780/C1017 while
-  // every test job stays green. The fetch script must scan the extracted
-  // source generically (not a fixed file list), disable those branches so
-  // the Windows fallbacks compile, and fail by name if any remains.
-  const ps = read('tools/fetch-espeak-engine.ps1');
-  assert.match(ps, /Get-ChildItem -Path \$src -Recurse -File -Include '\*\.h', '\*\.c'/,
-    'patch scans all extracted C sources/headers');
-  assert.ok(ps.includes('__has_include_next\\([^)]*\\)'),
-    'patch rewrites the __has_include_next condition');
-  assert.match(ps, /MSVC patch incomplete, __has_include_next remains/,
-    'script fails by name if any __has_include_next survives the patch');
-  // CI 1.3.17: the replacement comment itself named the token, so the
-  // "remains" guard matched the comment and failed a correctly patched
-  // endian.h. Replacement must never reintroduce the token, and the
-  // guard must look for the token as a call, not a bare mention.
-  assert.ok(ps.includes("[regex]::Replace($text, '__has_include_next\\([^)]*\\)', '0')"),
-    'patch replaces the GCC-only test with plain 0, no token in replacement');
-  assert.ok(ps.includes("if ($fixed -match '__has_include_next\\s*\\(')"),
-    'remains-guard matches the token as a call, not a comment mention');
-  assert.ok(ps.indexOf('__has_include_next') < ps.indexOf('cmake -S $src'),
-    'patch runs before cmake configure/build');
+test('voice engine gone: no espeak fetch, build, or bundle (owner 1.3.30)', () => {
+  assert.ok(!read('.github/workflows/tests.yml').includes('fetch-espeak-engine'));
+  assert.ok(!read('src-tauri/tauri.light.conf.json').includes('espeak'));
+  assert.ok(!read('src-tauri/src/main.rs').includes('espeak_engine_path')); // exact-name cleanup of old exe stays
 });
 
-test('VC++ CRT DLLs bundled beside llama/espeak engines', () => {
+test('VC++ CRT DLLs bundled beside llama engine', () => {
   // Device 1.3.18: llama-cli.exe popup "VCRUNTIME140.dll was not found" on
   // a customer PC without the VC++ redistributable. The CRT DLLs must ship
   // beside the engines (app-local), staged by the fetch script from the
@@ -270,4 +251,51 @@ test('VC++ CRT DLLs bundled beside llama/espeak engines', () => {
   assert.match(ps, /download\.visualstudio\.microsoft\.com/, 'pinned VC redist download present');
   assert.match(ps, /VcRedistSha256 = '[0-9a-f]{64}'/, 'pinned VC redist SHA-256 present');
   assert.match(ps, /0x8664/, 'x64 PE machine check present');
+});
+
+test('no block expression as a serde_json::json! value (macro parses it as an object)', () => {
+  // CI 1.3.26: "extra30Until": { let u = ...; if u > 0 {...} else {0} }
+  // inside json!({..}) failed cargo check on every job ("unexpected end of
+  // macro invocation", lines 1171/2183) while the npm gate stayed green —
+  // nothing local compiled Rust. Precompute into a variable before json!.
+  const rs = read('src-tauri/src/main.rs');
+  // any "key": { whose brace does not open a JSON object (next token is
+  // not a quoted key or }) is a Rust block value — comments included.
+  const bad = [...rs.matchAll(/(?:(?<!\\)"[^"]+"\s*:\s*(?:\[\s*(?:[^\[\]{}]*,\s*)?)*|json!\s*\(\s*(?:\[\s*(?:[^\[\]{}]*,\s*)?)*)\{(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*(?![\s}"])/g)];
+  assert.equal(bad.length, 0,
+    'json! block-expression values must be precomputed: ' + bad.map(m => m[0]).join(' | '));
+  // the guard itself must catch array-element blocks too (same macro
+  // failure), and must not flag plain Rust blocks outside json!
+  const re = /(?:(?<!\\)"[^"]+"\s*:\s*(?:\[\s*(?:[^\[\]{}]*,\s*)?)*|json!\s*\(\s*(?:\[\s*(?:[^\[\]{}]*,\s*)?)*)\{(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*(?![\s}"])/g;
+  for (const syn of ['"a": { let x=1; x }', '"a": [1, { let x=1; x }]', '"a": [[{ let x=1; x }]]', 'json!([{ let x=1; x }])'])
+    assert.equal([...syn.matchAll(re)].length, 1, 'guard catches: ' + syn);
+  for (const syn of ['"a": {"b": 1}', '"a": [1, {"b":2}]', 'let v = vec![1, { let x=1; x }];'])
+    assert.equal([...syn.matchAll(re)].length, 0, 'guard spares: ' + syn);
+});
+
+test('every file version.mjs --check reads is copied by T17 and appVariant', () => {
+  // CI 1.3.26 M86/M315 MISS: --check gained the legacy fragment Maximum
+  // in 1.3.26, but T17's temp copy and mutate.mjs appVariant never copied
+  // legacy-upgrade.wxs, so the clean gate failed 'unreadable' and both
+  // mutations MISSed on a failing control. Any future --check file must
+  // be added to both copy lists or this fails locally, named.
+  const vm = read('version.mjs');
+  const rels = [...new Set(['index.html', 'version.mjs',
+    ...[...vm.matchAll(/read\('([^']+)'/g)].map(m => m[1])])];
+  assert.ok(rels.length >= 8, 'version gate reads: ' + rels.join(', '));
+  const norm = t => t.replace(/path\.join\(([^)]*)\)/g,
+    (_, a) => a.split(',').map(x => x.trim().replace(/^'|'$/g, '')).join('/'));
+  // scope to the copy-list literal itself: a rel mentioned elsewhere in
+  // the file (e.g. T17's wxsPath) must not satisfy the guard
+  const lists = [
+    ['tests/import-regression/lib/cases-b18.mjs', /for \(const rel of \[([\s\S]*?)\]\) \{/],
+    ['tests/import-regression/mutate.mjs', /const files = \[([\s\S]*?)\];/],
+  ];
+  for (const [f, listRe] of lists) {
+    const m = read(f).match(listRe);
+    assert.ok(m, f + ' copy list not found');
+    const t = norm(m[1]);
+    for (const rel of rels)
+      assert.ok(t.includes(rel), f + ' copy list missing ' + rel + ' (version.mjs --check reads it)');
+  }
 });

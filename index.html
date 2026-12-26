@@ -65,9 +65,6 @@ body{font-family:'Cairo',sans-serif;background:var(--bg);color:var(--tx);min-hei
 #clLastInvBtn{padding:11px 26px;font-size:1rem;font-weight:800;border-radius:12px;border:1px solid var(--gb);background:linear-gradient(135deg,var(--g),var(--gl));color:#fff;cursor:pointer;font-family:'Cairo',sans-serif;margin-bottom:18px;animation:lastinvGlow 1.8s ease-in-out infinite}
 @keyframes lastinvGlow{0%,100%{box-shadow:0 0 6px rgba(45,216,133,.45);transform:scale(1)}50%{box-shadow:0 0 20px rgba(45,216,133,.95);transform:scale(1.03)}}
 @media (prefers-reduced-motion:reduce){#clLastInvBtn{animation:none}}
-/* 1.3.15: glowing medium voice download/read button beside assistant input */
-#asstVoiceBtn{padding:10px 20px;font-size:.95rem;font-weight:800;border-radius:12px;border:1px solid var(--gb);background:linear-gradient(135deg,var(--g),var(--gl));color:#fff;cursor:pointer;font-family:'Cairo',sans-serif;animation:lastinvGlow 1.8s ease-in-out infinite;white-space:nowrap}
-@media (prefers-reduced-motion:reduce){#asstVoiceBtn{animation:none}}
 /* 1.3.21: floating animated assistant ball on every page (Messenger-like):
    design 10 astronaut robot (owner choice), pulse/float/glow, draggable,
    click opens quick assistant */
@@ -1530,7 +1527,6 @@ img{max-width:100%}
           <div style="display:flex;gap:8px">
             <input class="fc" id="asstInput" placeholder="اكتب سؤالك…" autocomplete="off" data-act-keydown="181">
             <button class="btn bg" data-act-click="182">إرسال</button>
-            <button id="asstVoiceBtn" data-fn-click="asstVoiceToggle" title="تنزيل الصوت المصري النسائي ثم قراءة الردود به">⬇️ تنزيل الصوت المصري</button>
           </div>
           <div id="asstChips" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
         </div>
@@ -1541,7 +1537,6 @@ img{max-width:100%}
           <div style="display:flex;gap:8px">
             <input class="fc" id="asstQuickInput" placeholder="اسأل المساعد… (Ctrl+K)" autocomplete="off" data-fn-keydown="asstQuickKey" data-args-keydown='["\u0001EV"]'>
             <button class="btn bg" data-fn-click="asstQuickSend">إرسال</button>
-            <button class="btn bo" id="asstQuickVoiceBtn" data-fn-click="asstVoiceToggle" title="قراءة الردود بصوت عربي">🔇</button>
             <button class="btn bo" data-fn-click="asstQuickClose">✕</button>
           </div>
           <div id="asstQuickLog" style="display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;margin-top:12px" aria-live="polite"></div>
@@ -3687,7 +3682,11 @@ function acctCommission(invoices,returns,collections,delegate,from,to,payments,c
     const _alloc=(()=>{
   const _clientDl=new Map((clients||[]).map(c=>[acctKey(c&&c.id),c?c.delegateId:null]));
   const docDl=doc=>acctDocDelegate(doc,_clientDl.get(acctKey(doc.clientId)));
-  const allInvs=(invoices||[]).map(acctNormRec).sort(acctDocSort);
+  // 1.3.29 review round 2: a document with NO client never earns
+  // commission — the client/delegate ledgers skip it («standalone other
+  // income»), so commission must too, on every surface that calls this.
+  const _hasClientId=d=>d&&d.clientId!==null&&d.clientId!==undefined&&d.clientId!=='';
+  const allInvs=(invoices||[]).filter(_hasClientId).map(acctNormRec).sort(acctDocSort);
   // OWNER 2026-12-23: commission belongs to the delegate who COLLECTED the
   // money in that period, not the invoice seller. Transferring a client
   // A->B never moves A's past collections; B earns only what B collects.
@@ -3696,8 +3695,8 @@ function acctCommission(invoices,returns,collections,delegate,from,to,payments,c
   // Returns allocate GLOBALLY to the client's invoices (linked first, else
   // FIFO); the retained cap then claws back the LATEST collection parts
   // first, so a return reduces whoever collected most recently.
-  const rets=(returns||[]).map(acctNormRec).sort(acctDocSort);
-  const cols=(collections||[]).map(acctNormRec).sort(acctDocSort); // B9: allocation is global/deterministic
+  const rets=(returns||[]).filter(_hasClientId).map(acctNormRec).sort(acctDocSort);
+  const cols=(collections||[]).filter(_hasClientId).map(acctNormRec).sort(acctDocSort); // B9: allocation is global/deterministic
   // H3: invoices indexed by client once; FIFO pointers per client advance
   // monotonically (room only shrinks during each allocation phase).
   const _invById=new Map(allInvs.map(i=>[acctKey(i.id),i]));
@@ -5539,6 +5538,7 @@ function acctDelegateLedger(book,from,to){
     r.openingsIn=n2(r.openingsIn+n2(o.amount)); r.openInCount++; return n2(o.amount); }));
   // route sales/returns detail from the same attribution
   const routeDetail=(doc,fn,over)=>{
+    if(doc.clientId===null||doc.clientId===undefined||doc.clientId==='') return;
     if(!acctInPeriod(doc.date,from,to)) return;
     const {did}=over||attr(doc); const r=ensure(did);
     const route=(over&&over.route)||(doc.route?String(doc.route):((clients.get(acctKey(doc.clientId))||{}).route||'بلا خط'));
@@ -8050,6 +8050,7 @@ async function runHealthCheck(silent=false) {
         if (!freshBAL.has(ret.clientId)) freshBAL.set(ret.clientId,{sales:0,paid:0,returns:0,adjustments:0});
         const b = freshBAL.get(ret.clientId);
         b.returns = n2((b.returns||0) + retNet(ret));   // MB5: نفس قاعدة الرصيد في فحص الإقلاع
+        b.cashRefunded = n2((b.cashRefunded||0) + n2(ret.cashRefunded||0));
         return _;
       }, null);
     }
@@ -8064,6 +8065,27 @@ async function runHealthCheck(silent=false) {
         return _;
       }, null);
     }
+    // 1.3.30: collections + client openings are part of the balance
+    // (rebuildAllBalances); omitting them here overwrote BAL with a
+    // paid/opening of zero at every boot — invoice 1000 + collection
+    // 400 read back as 1000 owed instead of 600.
+    if (idb.objectStoreNames.contains('collections')) {
+      await idbCursorAggregate('collections', (c,_) => {
+        if (!freshBAL.has(c.clientId)) freshBAL.set(c.clientId,{sales:0,paid:0,returns:0,adjustments:0});
+        const b = freshBAL.get(c.clientId);
+        b.paid = n2(b.paid + n2(c.amount));
+        return _;
+      }, null);
+    }
+    if (idb.objectStoreNames.contains('openings')) {
+      await idbCursorAggregate('openings', (o,_) => {
+        if (o.openingType!=='client') return _;
+        if (!freshBAL.has(o.clientId)) freshBAL.set(o.clientId,{sales:0,paid:0,returns:0,adjustments:0});
+        const b = freshBAL.get(o.clientId);
+        b.opening = n2((b.opening||0) + n2(o.amount));
+        return _;
+      }, null);
+    }
     info.push(`فواتير: ${esc(invCount)} | مرتجعات: ${esc(retCount)} | تسويات: ${esc(adjCount)} | عملاء: ${C.clients.length}`);
     // E40: فحص القراءة قبل أي تصحيح جماعي — ولا تصحيح صامت
     const chk = await _readsLookComplete({invoices:invCount, returns:retCount, adjustments:adjCount});
@@ -8075,12 +8097,12 @@ async function runHealthCheck(silent=false) {
     let balFixed=0;
     freshBAL.forEach((fb,cid) => {
       const cb = BAL.get(cid)||{sales:0,paid:0,returns:0,adjustments:0};
-      if (Math.abs(fb.sales-cb.sales)>0.01||Math.abs(fb.paid-cb.paid)>0.01||Math.abs((fb.returns||0)-(cb.returns||0))>0.01||Math.abs((fb.adjustments||0)-(cb.adjustments||0))>0.01) {
-        BAL.set(cid,{sales:fb.sales,paid:fb.paid,returns:fb.returns||0,adjustments:fb.adjustments||0}); balFixed++;
+      if (Math.abs(fb.sales-cb.sales)>0.01||Math.abs(fb.paid-cb.paid)>0.01||Math.abs((fb.returns||0)-(cb.returns||0))>0.01||Math.abs((fb.adjustments||0)-(cb.adjustments||0))>0.01||Math.abs((fb.cashRefunded||0)-(cb.cashRefunded||0))>0.01||Math.abs((fb.opening||0)-(cb.opening||0))>0.01) {
+        BAL.set(cid,{sales:fb.sales,paid:fb.paid,returns:fb.returns||0,adjustments:fb.adjustments||0,cashRefunded:fb.cashRefunded||0,opening:fb.opening||0}); balFixed++;
       }
     });
     // ✅ تصحيح: عميل رصيده الوحيد تسوية (بدون فواتير/مرتجعات) لا يُصفَّر — كان الخطأ الأساسي
-    BAL.forEach((cb,cid)=>{if(!freshBAL.has(cid)&&(n2(cb.sales)!==0||n2(cb.paid)!==0||n2(cb.returns||0)!==0||n2(cb.adjustments||0)!==0)){BAL.set(cid,{sales:0,paid:0,returns:0,adjustments:cb.adjustments||0});balFixed++;}});
+    BAL.forEach((cb,cid)=>{if(!freshBAL.has(cid)&&(n2(cb.sales)!==0||n2(cb.paid)!==0||n2(cb.returns||0)!==0||n2(cb.adjustments||0)!==0||n2(cb.cashRefunded||0)!==0||n2(cb.opening||0)!==0)){BAL.set(cid,{sales:0,paid:0,returns:0,adjustments:cb.adjustments||0,cashRefunded:0,opening:cb.opening||0});balFixed++;}});
     if (balFixed>0) fixes.push(`✅ تصحيح أرصدة ${esc(balFixed)} عميل (شامل المرتجعات والتسويات)`);
     // a balance the health check actually changed must show in the strip, not only in the log
     if (balFixed>0) notifyPush({key:'health-balance',kind:'health',number:balFixed,sev:'warn',title:'فحص السلامة صحّح أرصدة '+balFixed+' عميل',
@@ -9465,6 +9487,7 @@ async function doLogin() {
     ? (pwParse(C.settings.adminPassHash) ? pwVerify(p) : p===C.settings.adminPass)
     : true;
   if(u===C.settings.adminUser && okPass){
+    if(_bootDeferred){ err.textContent='جارٍ التهيئة…'; try{ await _bootDeferred; }catch(e){} err.textContent=''; }
     _adminAuthed=pwIsSet();
     if(Number(C.settings.loginFails)||Number(C.settings.loginLockUntil)){
       try{ await settingsPatch({loginFails:0,loginLockUntil:0}); }catch(e){}
@@ -12272,8 +12295,71 @@ function asstPackSanitize(modelText,factsText){
 // 1.3.5 بند 40: نموذج 350M قد يحذف معلومة أو يخترع رقمًا. لا يُقبل رده
 // إلا إذا بقيت كل أرقام البرنامج كما هي، بلا رقم مخترع (… من التطهير)،
 // وطوله قريب من الأصل؛ غير ذلك يظهر نص البرنامج كما هو.
+const ASST_IDENTITY='مساعدك الشخصي من ريكاز';
 function asstPackAccept(modelText,factsText){
   const facts=String(factsText||'');
+  // 1.3.29: the identity line never passes through model rephrasing; any
+  // model wording is replaced by the exact program line.
+  if(facts.trim()===ASST_IDENTITY) return ASST_IDENTITY;
+  if(facts.includes(ASST_IDENTITY)&&!String(modelText||'').includes(ASST_IDENTITY)) return facts;
+  // Identity inside a compound answer is literal too: it may not be
+  // moved behind a different identity claim («أنا روبوت ذكي» + identity).
+  if(facts.includes(ASST_IDENTITY)){
+    const _mt=String(modelText||'').trim();
+    if(facts.trim().startsWith(ASST_IDENTITY)&&!_mt.startsWith(ASST_IDENTITY)) return '';
+    const _claim=/انا روبوت|انا ذكاء|انا نموذج|انا مساعد ذكي|اسمي/;
+    if(_claim.test(asstNorm(_mt))&&!_claim.test(asstNorm(facts))) return '';
+  }
+  // Financial direction tags may never flip in rephrasing: «لنا عند
+  // المورد» (they owe us) is not «دين علينا للمورد», «(مدين)» is not
+  // «(دائن)». The guard used to compare numbers only, so a flip with
+  // the same figure passed. Both classes present in facts (route debt
+  // + credit) must both survive; a new class appearing is a flip.
+  // Direction is compared on the NORMALIZED text (asstNorm turns
+  // «دائن» into «داين» and «مديونية» into «مديونيه», so a regex written
+  // with the un-normalized spelling never matches) and bound to its
+  // amount: class A = owed TO the company (مدين/مديونية/لنا عند),
+  // class B = owed BY the company (دائن/علينا/له عندنا). A rephrase
+  // that flips a tag, drops/adds one, or moves an amount from one tag
+  // to the other («مديونية 5,700 ودائن 500» -> the reverse) is
+  // rejected; the program text is shown instead.
+  const _dirInfo=x=>{
+    const t2=' '+asstNorm(x).replace(/\//g,' ')+' ';
+    const phrases=[['لنا عند','A'],['لينا عند','A'],['لنا عنده','A'],['لينا عنده','A'],
+      ['لنا عندها','A'],['لنا عندهم','A'],['داين لنا','A'],['داين لينا','A'],
+      ['مدفوع زياده','A'],['الفلوس اللي علي','A'],['اللي عليه','A'],['اللي عليها','A'],
+      ['دين عليه','A'],['دين عليها','A'],['دين علي المورد','A'],['عليه فلوس','A'],
+      ['عليها فلوس','A'],['مديونيه','A'],['مدين','A'],
+      ['دين علينا','B'],['دين علي الشركه','B'],['ليهم عندنا','B'],['لهم عندنا','B'],
+      ['له عندنا','B'],['ليه عندنا','B'],['لها عندنا','B'],['ليها عندنا','B'],
+      ['علينا','B'],['داين','B']];
+    const found=[];
+    for(const [ph,cls] of phrases)
+      for(const pre of [' ',' و']){
+        const needle=pre+ph+' '; let i=t2.indexOf(needle);
+        while(i>=0){ found.push({at:i+pre.length,len:ph.length,cls});
+          i=t2.indexOf(needle,i+1); } }
+    // longest phrase wins its span («داين لنا» is A, not also «داين» B)
+    found.sort((a,b)=>b.len-a.len||a.at-b.at);
+    const tags=[];
+    for(const f of found)
+      if(!tags.some(g=>f.at<g.at+g.len&&g.at<f.at+f.len)) tags.push(f);
+    const nums=[...t2.matchAll(/\d+(?:\.\d+)?/g)]
+      .map(m=>({at:m.index,val:String(parseFloat(m[0]))}));
+    const classes=new Set(tags.map(g=>g.cls)), pairs=new Set();
+    for(const g of tags){
+      let best=null,bestD=1e9;
+      for(const n of nums){ const d=n.at>=g.at+g.len?n.at-(g.at+g.len):g.at-(n.at+n.val.length);
+        // an amount right after its tag («مديونية 5,700») binds tighter
+        // than one before it; both directions still bind within a clause
+        const dd=d+(n.at>=g.at+g.len?0:6);
+        if(d>=-2&&d<=45&&dd<bestD){ bestD=dd; best=n; } }
+      if(best) pairs.add(g.cls+':'+best.val);
+    }
+    return {classes,pairs}; };
+  const _df=_dirInfo(facts), _dm=_dirInfo(modelText);
+  const _sameSet=(a,b)=>a.size===b.size&&[...a].every(v=>b.has(v));
+  if(!_sameSet(_df.classes,_dm.classes)||!_sameSet(_df.pairs,_dm.pairs)) return '';
   const clean=asstPackSanitize(modelText,facts);
   if(!clean||clean.length<3||clean.includes('…')) return '';
   const nums=t=>(String(t).match(/[0-9٠-٩][0-9٠-٩,٫.]*/g)||[]).map(x=>x.replace(/[,٫]$/,''));
@@ -12286,18 +12372,75 @@ function asstAnswerCtx(q,data,ctxIn){
   data=data||{}; const ctx=Object.assign({},ctxIn||{});
   const t=asstNorm(q);
   const money=v=>{ const n=Number(v)||0; return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})+' جنيه'; };
-  const done=(text,patch)=>{ if(patch) Object.assign(ctx,patch); return {text,ctx}; };
+  // Owner 2026-12-26: tasteful emoji, one per reply at most, never on
+  // the exact identity line and never sprinkled over the numbers.
+  // Thanks answers carry ❤️ (below); a question answer opens with the
+  // most-used emoji for its topic, 🔍 when it is a plain search result.
+  const done=(text,patch)=>{ if(patch) Object.assign(ctx,patch);
+    let out=String(text==null?'':text);
+    if(out&&out.trim()!==ASST_IDENTITY&&!out.trimStart().startsWith(ASST_IDENTITY)
+       &&!/\p{Extended_Pictographic}/u.test(out)){
+      const n=asstNorm(out);
+      const pick=/مش فاهم|مش معروف|مفيش .*مسجل|غير مسجل/.test(n)?'🤔'
+        :/مقارنه|قارن|اعلي|اقل|احسن|اسوا|افضل|ترتيب/.test(n)?'📊'
+        :/مديونيه|رصيد|عليه|عليها|دائن|مدين/.test(n)?'📒'
+        :/عموله/.test(n)?'🤝'
+        :/تحصيل|الفلوس اللي دخلت/.test(n)?'💵'
+        :/مبيعات|باع|اشتري/.test(n)?'💰'
+        :/مصروف|مصروفات/.test(n)?'💸'
+        :/مرتجع|مرتجعات/.test(n)?'↩️'
+        :/فاتوره|فواتير/.test(n)?'🧾'
+        :/مخزون|قرب يخلص|راكد|نواقص/.test(n)?'📦'
+        :/سعر|بكام/.test(n)?'🏷️'
+        :/خط السير|خطوط السير|خط /.test(n)?'🛣️'
+        :/مورد|الموردين/.test(n)?'🏭'
+        :/عهده/.test(n)?'🚚'
+        :/موبايل|تلفون|تليفون/.test(n)?'📱'
+        :/[0-9]/.test(out)?'🔍':'';
+      if(pick) out=pick+' '+out;
+    }
+    return {text:out,ctx}; };
   if(!t) return done('أهلًا بيك 👋 اكتب سؤالك أو سلّم عليّا.');
   const has=(...ws)=>ws.some(w=>t===w||t.startsWith(w+' ')||t.endsWith(' '+w)||t.includes(' '+w+' '));
   const any=(...ws)=>ws.some(w=>t.includes(w));
   const clients=data.clients||[], products=data.products||[], delegates=data.delegates||[];
   const nameHit=list=>{ let best=null,bestLen=-1;
+    const toks=t.split(' ');
     for(const x of list){ if(!x||!x.name) continue; const n=asstNorm(x.name);
-      for(const v of [n,n.replace(/^ال/,'')]){
-        if(v&&(' '+t+' ').includes(' '+v+' ')||v&&(' '+t+' ').includes(' و'+v+' ')||v&&(' '+t+' ').includes(' ل'+v+' ')){
-          if(v.length>bestLen){ best=x; bestLen=v.length; } } } }
+      const words=n.split(' ').map(w=>w.replace(/^ال/,''));
+      // «ال» may sit on any word («اليوريا المحببة», «لليوريا المحببة»);
+      // a و/ل/ب prefix may sit on the first word. Longest name wins.
+      outer: for(let i=0;i+words.length<=toks.length;i++){
+        for(let j=0;j<words.length;j++){
+          const tok=toks[i+j], w=words[j];
+          const ok=tok===w||tok==='ال'+w
+            ||(j===0&&['و','ل','ب','وال','لال','لل','بال'].some(px=>tok===px+w||tok===px+'ال'+w));
+          if(!ok) continue outer;
+        }
+        if(n.length>bestLen){ best=x; bestLen=n.length; }
+        break;
+      } }
     return best; };
   const byName=(list,name)=>name?(list.find(x=>asstNorm(x&&x.name)===asstNorm(name))||null):null;
+  // Longest registered name wins: «عمولة فادي حسن» / «مديونية سليم رزق
+  // الدين» give the full name in the question, so the shorter prefix
+  // name («فادي» / «سليم رزق») that only occurs inside that longer
+  // occurrence is not a duplicate — «اسم مكرر» is only for a true
+  // same-name match or a genuinely ambiguous mention. A shorter name
+  // also mentioned on its own («فادي وفادي حسن») stays.
+  const _longestOnly=hits=>{
+    const spansOf=n=>{ const v=asstNorm(n), out=[]; if(!v) return out;
+      for(const px of [' ',' و',' ل']){ const needle=px+v+' ';
+        let i=(' '+t+' ').indexOf(needle);
+        while(i>=0){ out.push([i+px.length,i+px.length+v.length]);
+          i=(' '+t+' ').indexOf(needle,i+1); } }
+      return out; };
+    const spans=hits.map(r=>spansOf(r.name));
+    return hits.filter((r,i)=>{ const mine=spans[i];
+      if(!mine.length) return true;
+      return !hits.some((o,j)=>j!==i
+        &&asstNorm(o.name).length>asstNorm(r.name).length
+        &&mine.every(([a,b])=>spans[j].some(([c,d])=>c<=a&&b<=d))); }); };
   // greetings / thanks / farewell — a prefix, never a swallow (1.1.92):
   // «شكرًا، مبيعات اليوم كام؟» answers the question; «موبايل» is not «باي».
   let greet='';
@@ -12308,11 +12451,837 @@ function asstAnswerCtx(q,data,ctxIn){
   else if(any('اخبارك ايه','اخبارك','عامل ايه','عاملين ايه','عامله ايه','ازيك','ازيكم','ازي الحال','كيف حالك','كيف الحال','كيفك','شلونك','ايه الاخبار','اخبار الدنيا','تمام ولا')) greet='الحمد لله، تمام وبخير 😊';
   else if(has('اهلا','اهلين','هلا','مرحبا','هاي','hi','hello','hey','سلام','سلامات','يا هلا','يا مرحبا')||any('اهلا وسهلا','اهلا بيك','هلا والله')) greet='أهلًا وسهلًا بيك 👋';
   const thanks=any('شكرا','متشكر','تسلم','جزاك الله','ربنا يخليك','الف شكر');
-  const pre=(greet?greet+' ':'')+(thanks?'العفو 🌹 ':'');
+  const pre=(greet?greet+' ':'')+(thanks?'العفو ❤️ ':'');
+  // Appendix A identity (spec 1.2.0): exact one-line answer, owner exception.
+  // Compound (1.3.29, no silent swallow): EVERY question in the message is
+  // answered in order — two or three+, split on ؟ boundaries, on «وكمان/
+  // وبعدين», on «و» before a new question word, or on a comma between two
+  // question-like halves. A part that is not understood is named as such,
+  // never dropped.
+  if(!ctx._compound&&!/شهرين|الشهر ده.*الشهر اللي فات|الشهر اللي فات.*الشهر ده|مقابل الماضي|مقابل اللي فات/.test(t)){
+    const shop=/انسان|تعرفنا|تابع لريكاز|مبيعات|مديون|عليه|عليها|رصيد|مخزون|سعر|عموله|عهده|مصروف|مصروفات|فاتوره|فواتير|مورد|تحصيل|مرتجع|عدد|اكبر|قربت|راكد|متاخر|متوسط|نسبه|خط السير|خطوط|اسمك|مين انت|انت مين|عرف بنفسك|عرفنا بنفسك|بنفسك|مالك|روبوت|ذكاء اصطناعي|بني ادم|مخترعك|انشاك|من صنع|صاحب الشركه|بتاعه مين|تبع شركه|ربح|ارباح|كام|ايه|موبايل|عملاء|اصناف|مندوب|قارن/;
+    const qLike=x=>shop.test(asstNorm(x));
+    let parts=String(q||'').split(/[؟?؛;\n]+/).map(x=>x.trim()).filter(Boolean);
+    const splitW=x=>{
+      let m=/^(.*?)\s+و(?:كمان|بعدين|برضه|كذلك)\s+(.+)$/.exec(x);
+      if(m&&qLike(m[1])&&qLike(m[2])) return [m[1].trim(),m[2].trim()];
+      m=/^(.*?)\s+و(كام|ايه|إيه|مين|فين|ازاي|امتى|هل|عليه|عليها|مبيعات|مصروفات|مصروف|تحصيلات|مرتجعات|رصيد|مديونية|مديونيه|مخزون|سعر|عمولة|عموله|عدد|متوسط|نسبة|نسبه|خط|المورد|مورد|اسمك|آخر|اخر|الأصناف|الاصناف|أصناف|اصناف|العملاء|المندوبين|المناديب)\s+(.+)$/.exec(x);
+      if(m&&m[1].trim().length>3&&qLike(m[1])&&qLike(m[2]+' '+m[3])
+         &&!/بين$/.test(asstNorm(m[1]))&&!/^(مبيعات|مصروفات|تحصيلات|مرتجعات)$/.test(asstNorm(m[1])))
+        return [m[1].trim(),(m[2]+' '+m[3]).trim()];
+      // «و» + a named client/delegate starting the next question:
+      // «مبيعات اليوم كام ومحمد عليه كام»
+      m=/^(.*?\S)\s+و(\S+(?:\s+\S+)?)\s+(عليه|عليها|رصيده|رصيدها)\s*(.*)$/.exec(x);
+      if(m&&qLike(m[1])&&/(كام|ايه|مبيعات|مصروف)/.test(asstNorm(m[1])))
+        return [m[1].trim(),(m[2]+' '+m[3]+' '+m[4]).trim()];
+      const ci=x.indexOf('،')>=0?x.indexOf('،'):x.indexOf(',');
+      if(ci>3){ const a=x.slice(0,ci).trim(),b=x.slice(ci+1).trim().replace(/^و\s*/,'');
+        if(qLike(a)&&qLike(b)&&/(كام|ايه|مبيعات|مصروف|عليه|رصيد)/.test(asstNorm(a))) return [a,b]; }
+      return null;
+    };
+    let grew=true,guard=0;
+    while(grew&&guard++<6){ grew=false; const out=[];
+      for(const part of parts){ const sp=parts.length<6?splitW(part):null;
+        if(sp){ out.push(sp[0],sp[1]); grew=true; } else out.push(part); }
+      parts=out; }
+    if(parts.length>=2&&parts.some(qLike)){
+      let cur=Object.assign({},ctx,{_compound:1}); const texts=[];
+      for(const part of parts){
+        const r=asstAnswerCtx(part,data,cur); cur=Object.assign({},r.ctx,{_compound:1});
+        texts.push((r.ctx&&r.ctx.topic==='unknown')
+          ?('الجزء «'+part+'» مش فاهمه بالظبط 🙏'):r.text);
+      }
+      const ctx2=Object.assign({},cur); delete ctx2._compound;
+      // moderate emoji: one leading emoji for the whole compound reply
+      let _emojiSeen=texts.some(tx=>tx.trim()===ASST_IDENTITY);
+      const _texts=texts.map(tx=>{
+        if(/\p{Extended_Pictographic}/u.test(tx)){
+          if(_emojiSeen) return tx.replace(/^\p{Extended_Pictographic}\uFE0F?\s+/u,'');
+          _emojiSeen=true;
+        }
+        return tx; });
+      return {text:_texts.join(' '),ctx:ctx2};
+    }
+  }
+  if(any('مالك برنامج ريكاز','مالك ريكاز','الشركه المالكه','صاحب البرنامج','مين مالك البرنامج','مين صاحب البرنامج','صاحب ريكاز','مالك الشركه','مين مالك الشركه'))
+    return done('أنا مساعد داخل برنامج ريكاز.');
+  if(any('اسمك ايه','ما اسمك','اسمك','مين انت','من انت','انت مين','مين عاملك','مين اللي عملك','مين عملك','مين صممك','مين اللي صممك','مين برمجك','مين اللي برمجك','مين طورك','مين اللي طورك','مين مطورك','عرف بنفسك','عرف نفسك','انت ايه','هويتك ايه','انت تبع مين','انت تابع لمين','من صممك','من عملك','من برمجك','انت مساعد ايه','نوعك ايه','مين حضرتك','حضرتك مين','قدم نفسك','اسم حضرتك','مين اللي اخترعك','مين اخترعك','انت شغال عند مين','بتشتغل عند مين',
+    'عرفنا بنفسك','عرفنا عليك','مين اللي انشاك','مين انشاك','مين مخترعك',
+    'من صنع مين','انت تبع شركه','تبع شركه ايه','مين مالكك','صاحب الشركه مين',
+    'الشركه دي بتاعه مين','بتاعه مين','انت روبوت','روبوت ولا','بني ادم',
+    'هل انت انسان','انت انسان','انسان ولا','انت تابع لريكاز','تابع لريكاز','انت تابع',
+    'نفسك تعرفنا بيك','تعرفنا بيك','عرفنا بيك','تعرفنا بنفسك',
+    'ذكاء اصطناعي')&&!any('عميل','مندوب','مورد','صنف'))
+    return done(ASST_IDENTITY);
+  // ── اسم أطول غير مسجل لا يبتلع الأقصر صامتًا ─────────────────────────
+  // «النور الجديد» غير المسجل كان يُجاب برقم «النور» وحده، و«حسن علي
+  // الجديد» برقم «حسن علي»، في كل الأسطح (عميل/مندوب/مورد/خط/صنف).
+  // إن ذُكر اسم مسجل متبوعًا بكلمة اسم أخرى والاسم الأطول غير مسجل،
+  // يُقال صراحة إنه غير مسجل ويُعرض الأقرب للاختيار بلا أي رقم.
+  // الاتجاه المعاكس محفوظ: الأطول المسجل يكسب («النور الجديد» المسجل
+  // لا يُعلن مكررًا، وبنود المصروفات ليست كيانات هنا فلا تُمَس).
+  {
+    const _ents=[
+      ...(clients||[]).map(x=>({name:x.name,kind:'عميل'})),
+      ...(delegates||[]).map(x=>({name:x.name,kind:'مندوب'})),
+      ...(data.delegateSales||[]).map(x=>({name:x.name,kind:'مندوب'})),
+      ...(data.clientSales||[]).map(x=>({name:x.name,kind:'عميل'})),
+      ...(data.suppliers||[]).map(x=>({name:x.name,kind:'مورد'})),
+      ...(data.routes||[]).map(x=>({name:x.route,kind:'خط سير'})),
+      ...(products||[]).map(x=>({name:x.name,kind:'صنف'})),
+      ...(data.custody||[]).map(x=>({name:x.name,kind:'مندوب'})),
+    ].filter(x=>x.name);
+    const _stripAl=w=>w.replace(/^ال/,'');
+    const _regKeys=new Set(_ents.map(x=>asstNorm(x.name).split(' ').map(_stripAl).join(' ')));
+    const _routeWords=new Set((data.routes||[])
+      .map(r=>asstNorm(r.route)).filter(Boolean));
+    const _stop=new Set(('كام ايه امتي فين ازاي ليه هل مين الشهر شهر النهارده امبارح امس اليوم اخر الاسبوع السنه سنه يوم ايام شهرين اللي فات الماضي الحالي ده دي دول مبيعات تحصيل تحصيلات مرتجعات مرتجع مصروفات مصروف مصاريف عموله عمولات رصيد مديونيه مديون حساب سعر اسعار مخزون مشتريات فاتوره فواتير خط خطوط السير عميل العملاء مندوب المندوب المناديب المندوبين مورد المورد الموردين صنف الاصناف اصناف عهده موبايل تلفون تليفون هاتف رقم عدد اجمالي مجموع كلهم كلها كل جميع اكبر اعلي احسن افضل اقل اسوا اكتر اصغر اضعف اوحش اول الاخير عليه عليها علي عند عنه عنها منه منها له لها ليه ليها فيه فيها من الي في عن مع او ولا بس كمان برضه طب يعني قصدي هو هي بتاع بتاعه بتاعت رصيده رصيدها حسابه حسابها مديونيته عمولته مبيعاته مبيعاتها فواتيره مشترياته موبايله تلفونه عهدته سعره سعرها مخزونه مخزونها اسمه اسمها عنوانه بكام اخبار عامل دفع سدد اشتري اشترت خد اخد باع جاب وصل دفعها سددها قبض استلم رجع شيكاره كرتونه علبه كيلو طن لتر عبوه كيس جوال وحده قطعه قربت تخلص راكد راكده متاخر نواقص ديون دين ربح ارباح تكلفه فلوس مستحق لينا لنا باقي قارن مقارنه مقابل اداء زاد قل نقص الفرق بين احسنهم اكبرهم اعلاهم اقلهم كلهم جميعهم النهارده امبارح بكره امس الاول الاسبوع شهرين سنتين اخدت خدت اخدتها خدتها اشترتها اشتراه باعت جابت دفعت سددت قبضت استلمت رجعت وصلت محمل محمله تحميل الاخيره اخيره اخير عليكم عليكو رحمه بركاته الله خير نور فل ورد انوار').split(' '));
+    const _isStop=tok=>{
+      if(!tok||/^\d/.test(tok)) return true;
+      const vs=[tok,tok.replace(/^و/,'')];
+      return vs.some(v=>_stop.has(v)||_stop.has(_stripAl(v))); };
+    const _toks=t.split(' ');
+    const _spans=[];
+    for(const e of _ents){
+      const words=asstNorm(e.name).split(' ').map(_stripAl).filter(Boolean);
+      if(!words.length) continue;
+      outer2: for(let i=0;i+words.length<=_toks.length;i++){
+        for(let j=0;j<words.length;j++){
+          const tok=_toks[i+j], w=words[j];
+          const ok=tok===w||tok==='ال'+w
+            ||(j===0&&['و','ل','ب','وال','لال','لل','بال'].some(px=>tok===px+w||tok===px+'ال'+w));
+          if(!ok) continue outer2;
+        }
+        _spans.push({e,i,end:i+words.length,words}); break;
+      } }
+    _spans.sort((a,b)=>(b.end-b.i)-(a.end-a.i)||b.words.join(' ').length-a.words.join(' ').length);
+    const _covered=new Set(), _bad=[];
+    for(const sp of _spans){
+      if([...Array(sp.end-sp.i).keys()].some(k=>_covered.has(sp.i+k))) continue;
+      for(let k=sp.i;k<sp.end;k++) _covered.add(k);
+      const ext=[];
+      for(let k=sp.end;k<_toks.length&&ext.length<3;k++){
+        const tok=_toks[k];
+        if(tok.startsWith('و')&&tok.length>1) break; // conjunction: another entity/question
+        if(_isStop(tok)) break;
+        if(_routeWords.has(tok)||_routeWords.has(_stripAl(tok))) break; // route qualifier
+        ext.push(tok);
+      }
+      if(!ext.length) continue;
+      const askedKey=[...sp.words,...ext.map(_stripAl)].join(' ');
+      if(_regKeys.has(askedKey)) continue;
+      const _orig=String(q||'').replace(/[؟?!,،؛:"'«»()\[\]{}_-]/g,' ')
+        .split(/\s+/).filter(Boolean);
+      const asked=(_orig.length===_toks.length
+        ?_orig.slice(sp.i,sp.end+ext.length):_toks.slice(sp.i,sp.end+ext.length)).join(' ');
+      if(!_bad.some(b=>b.asked===asked)) _bad.push({asked,e:sp.e});
+    }
+    if(_bad.length&&!any('تصبح علي خير','تصبحوا علي خير','مع السلامه','الي اللقاء',
+        'السلام عليكم','سلام عليكم','صباح الخير','مساء الخير'))
+      return done(pre+_bad.map(b=>'الاسم «'+b.asked+'» مش مسجل عندي — الأقرب المسجل '
+        +b.e.kind+' «'+b.e.name+'». قصدك هو؟ قولي الاسم زي ما هو مسجل بالظبط وأنا أجيب رقمه، '
+        +'ومش هديك رقم «'+b.e.name+'» على إنه رقم «'+b.asked+'».').join(' '),
+        {topic:'namecheck'});
+  }
+  // ── مقارنة آخر شهرين بالفهم (مثال المالك 2026-12-26) ─────────────────
+  // «قارن مبيعات المندوب فلان آخر شهرين»: الشهر الأول ثم الثاني ثم
+  // المقارنة. فهمٌ لا جملة محفوظة: مقياس (مبيعات/تحصيل/مرتجعات/عمولة)
+  // × شخص (مندوب/عميل/الكل) × شهران، بأي ترتيب كلام. الأرقام من
+  // compare2m الذي يبنيه asstData من دفتر المندوب/العميل نفسه بثلاث
+  // نوافذ: الشهر الأول كاملًا، ونفس عدد أيام الشهر الثاني منه
+  // (للمقارنة العادلة)، والشهر الثاني حتى اليوم.
+  {
+    const _cmp=data.compare2m||null;
+    const _twoM=any('اخر شهرين','آخر شهرين','الشهرين اللي فاتوا','الشهرين الماضيين','شهرين')
+      ||(any('الشهر ده','الشهر الحالي')&&any('الشهر اللي فات','الشهر الماضي','مقابل الماضي','مقابل اللي فات'))
+      ||any('الشهر الحالي مقابل الماضي','الشهر ده مقابل اللي فات');
+    const _cmpWord=any('قارن','مقارنه','مقارنة','الفرق بين','مقابل','زاد ولا قل','زادت ولا قلت','زاد ولا نقص','احسن من الشهر','افضل من الشهر','اداء','أداء');
+    const _metric=any('عموله','عمولة')?['comm','عمولة']
+      :any('تحصيل')?['collections','تحصيلات']
+      :any('مرتجع')?['returns','مرتجعات']
+      :any('مبيعات','باع','بيعنا','بيعات')?['sales','مبيعات']:null;
+    if(_cmp&&_twoM&&(_cmpWord||_metric||any('مندوب','عميل')||nameHit(delegates)||nameHit(clients))){
+      const [mk,mlabel]=_metric||['sales','مبيعات'];
+      if(mk==='comm'&&any('عميل','عملاء')&&!any('مندوب','المناديب'))
+        return done(pre+'العمولة للمندوب على المحصّل فعليًا، مش للعميل. قولي اسم المندوب وأقارن عمولته آخر شهرين.',{topic:'delegates'});
+      const _rowsD=_cmp.delegates||[], _rowsC=_cmp.clients||[];
+      const _hitIn=rows=>{
+        const exact=rows.filter(r=>{ const v=asstNorm(r.name);
+          return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' ل'+v+' ')
+            ||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' للمندوب '+v+' ')
+            ||(' '+t+' ').includes(' للعميل '+v+' ')); });
+        if(exact.length) return exact.filter(r=>!exact.some(o=>o!==r
+          &&asstNorm(o.name).startsWith(asstNorm(r.name)+' ')));
+        return rows.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
+          return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')
+            ||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
+      };
+      let _kind=null,_hits=[];
+      const _hD=_hitIn(_rowsD), _hC=_hitIn(_rowsC);
+      if(any('مندوب','المناديب')&&!any('عميل','عملاء')){ _kind='مندوب'; _hits=_hD; }
+      else if(any('عميل','عملاء')&&!any('مندوب','المناديب')){ _kind='عميل'; _hits=_hC; }
+      else if(_hD.length&&_hC.length){ _kind='الاتنين'; _hits=[..._hD.map(r=>({...r,_k:'مندوب'})),..._hC.map(r=>({...r,_k:'عميل'}))]; }
+      else if(_hD.length){ _kind='مندوب'; _hits=_hD; }
+      else if(_hC.length){ _kind='عميل'; _hits=_hC; }
+      if(!_hits.length&&any('مبيعاته','مبيعاتها','تحصيلاته','عمولته','اداءه','أداءه')){
+        const cd=byName(_rowsD,ctx.delegateName), cc=byName(_rowsC,ctx.clientName);
+        if(cd){ _kind='مندوب'; _hits=[cd]; } else if(cc){ _kind='عميل'; _hits=[cc]; }
+      }
+      const _val=(r,w)=>Number(r&&r[w]&&r[w][mk])||0;
+      const _cnt=(r,w)=>mk==='sales'?' ('+(Number(r&&r[w]&&r[w].count)||0)+' فاتورة)':'';
+      const _line=(r,kind)=>{
+        const prev=_val(r,'prev'), prevSame=_val(r,'prevSame'), cur=_val(r,'cur');
+        const diff=Math.round((cur-prevSame)*100)/100;
+        const pct=prevSame>0?(' ('+(diff>=0?'+':'')+(diff/prevSame*100).toFixed(1)+'%)')
+          :(prevSame===0&&cur!==0?' (مفيش أساس في نفس أيام الشهر الأول لحساب نسبة)':'');
+        const verdict=diff>0?'زادت':diff<0?'قلّت':'ثابتة';
+        const fz=(Number(r.prev&&r.prev.frozenSales)||0)+(Number(r.cur&&r.cur.frozenSales)||0);
+        return mlabel+' '+kind+' '+r.name
+          +' — الشهر الأول ('+_cmp.prevLabel+'، '+_cmp.prevFrom+' إلى '+_cmp.prevTo+'): '+money(prev)+_cnt(r,'prev')
+          +' | الشهر الثاني ('+_cmp.curLabel+'، '+_cmp.curFrom+' إلى '+_cmp.curTo+'): '+money(cur)+_cnt(r,'cur')
+          +' | المقارنة العادلة بنفس عدد الأيام من الشهر الأول (حتى '+_cmp.prevSameTo+'): '+money(prevSame)+_cnt(r,'prevSame')
+          +' | الفرق: '+(diff>=0?'+':'-')+money(Math.abs(diff))+pct+' — '+verdict
+          +(mk==='comm'?' (العمولة على المحصّل فعليًا فقط)':'')
+          +(fz||r.frozen?' (شامل مجمّد موسوم كما في الدفتر)':'')+'.';
+      };
+      if(_hits.length===1)
+        return done(pre+_line(_hits[0],_hits[0]._k||_kind),
+          _kind==='عميل'?{topic:'client',clientName:_hits[0].name}:{topic:'delegates',delegateName:_hits[0].name});
+      if(_hits.length>1)
+        return done(pre+'اسم مكرر — لقيت '+_hits.length+' مطابقات: '
+          +_hits.map(r=>_line(r,r._k||_kind)).join(' '),{topic:'sales'});
+      if(any('مندوب','المناديب')&&!any('كلهم','كل المندوبين','جميع')&&!any('مبيعات الشركه','اجمالي'))
+        return done(pre+'أقارن مبيعات مندوب مين آخر شهرين؟ قولي اسمه زي ما هو مسجل، أو قولي «كل المندوبين».',{topic:'delegates'});
+      // بلا اسم: إجمالي الشركة ثم المناديب مرتبين بمبيعات الشهر الثاني
+      const _tot=_cmp.total||{prev:{},prevSame:{},cur:{}};
+      const _dl=_rowsD.filter(r=>!r.orphan&&r.name!=='بلا مندوب'
+          &&(_val(r,'prev')||_val(r,'cur')||_val(r,'prevSame')))
+        .slice().sort((a,b)=>_val(b,'cur')-_val(a,'cur'));
+      const _shown=_dl.slice(0,10);
+      const _noDl=_rowsD.filter(r=>r.orphan||r.name==='بلا مندوب')
+        .reduce((a,r)=>a+_val(r,'cur'),0);
+      return done(pre+_line({name:'الشركة كلها',..._tot},'إجمالي')
+        +(_noDl?' (إجمالي الشهر الثاني شامل بلا مندوب/مندوب يتيم: '+money(_noDl)+'، وقائمة المناديب المسجلين تحت.)':'')
+        +(_shown.length?' المناديب: '+_shown.map(r=>r.name+' — الأول '+money(_val(r,'prev'))
+          +'، الثاني '+money(_val(r,'cur'))).join('؛ ')+'.':'')
+        +(_dl.length>_shown.length?' (عرضت أعلى '+_shown.length+' من '+_dl.length+' مندوب لهم حركة.)':''),
+        {topic:'sales'});
+    }
+  }
+  // ── ترتيب عام بالفهم: أعلى/أقل × كيان × مقياس × نطاق × فترة ─────────
+  // أمثلة المالك: أحسن خط للمندوب فلان (مبيعات وتحصيل منفصلين)،
+  // أقل/أحسن/أسوأ خط، أحسن عميل، أعلى عميل مبيعات في الشركة، أعلى
+  // عميل مبيعات عند المندوب فلان — وبصيغ كلام مختلفة. الأرقام من
+  // دفاتر البرنامج (delegateRoutes/clientPeriods/delegateClients).
+  {
+    // Ranking words match as WHOLE tokens only: substring matching read
+    // «أسوان» (اسوان) as «أسوأ» (اسوا) and «عاقل» as «أقل», so a named
+    // route/client was silently answered with a ranking. A registered
+    // route name right after «خط/خط السير» («خط أسوان»، «خط الأول»)
+    // is a name, not a ranking word, and is stripped before detection;
+    // an explicit ranking word before «خط» («أسوأ/أقل خط») still ranks.
+    let _tRank=' '+t+' ';
+    const _rnames=[...new Set([...(data.routes||[]).map(r=>r.route),
+      ...Object.values(data.delegateRoutes||{})
+        .flatMap(w=>(w&&w.rows||[]).flatMap(r=>(r.routes||[]).map(x=>x.route)))])];
+    for(const rn of _rnames){ const v=asstNorm(rn); if(!v) continue;
+      for(const px of ['خط السير ','خط سير ','خط '])
+        for(const form of [v,'ال'+v.replace(/^ال/,'')])
+          _tRank=_tRank.split(' '+px+form+' ').join(' '+px+' '); }
+    const _hasRank=(...ws)=>ws.some(w=>{ const v=asstNorm(w);
+      return [' '+v+' ',' ال'+v.replace(/^ال/,'')+' ',' و'+v+' ',
+        ' وال'+v.replace(/^ال/,'')+' '].some(x=>_tRank.includes(x)); });
+    const _hi=_hasRank('اكبر','اعلي','احسن','افضل','اكتر','اقوي','الاول');
+    const _lo=_hasRank('اقل','اصغر','اسوا','اضعف','الاخير','اوحش');
+    // «خط» as a whole token, sentence-final included: any('خط ') missed
+    // the bare «أسوأ خط» / «ايه أحسن خط؟» (no trailing space), so they
+    // listed every route instead of ranking; a qualifier after «خط»
+    // («في الشركة») was the only thing that made ranking fire.
+    const _routeQ=any('خط السير','خطوط السير','خط سير','خطوط')||has('خط');
+    const _bestRouteQ=_routeQ&&(_hi||_lo||any('احسن خط','افضل خط'));
+    const _rankQ=(_hi||_lo)&&any('عميل','عملاء','مندوب','مناديب','خط','صنف','اصناف');
+    if((_bestRouteQ||_rankQ)&&(data.delegateRoutes||data.clientPeriods)){
+      if(any('الاسبوع ده','الأسبوع ده','اخر اسبوع','آخر أسبوع','السنه دي','السنة دي','من اول السنه'))
+        return done(pre+'الترتيب ده متاح للشهر الحالي حتى اليوم، أو الشهر اللي فات كامل، أو آخر 30 يوم، أو كل المسجل — اختر فترة منهم وأنا أجيبه من الدفتر.',{topic:'sales'});
+      const _winKey=any('الشهر اللي فات','الشهر الماضي')?'prevMonth'
+        :any('اخر 30','آخر 30','اخر شهر')?'last30'
+        :any('كل المسجل','من الاول','من الأول','اجمالي','إجمالي','كل الفتره','كل الفترة')?'all':'month';
+      const _winLbl={month:'الشهر الحالي حتى اليوم',prevMonth:'الشهر اللي فات كامل',
+        last30:'آخر 30 يوم',all:'كل المسجل حتى اليوم'}[_winKey];
+      const _dir=_lo&&!_hi?-1:1;
+      const _dirLbl=_dir>0?'أعلى':'أقل';
+      const _metricR=any('تحصيل','قبض')?['paid','تحصيل']
+        :any('مرتجع')?['returns','مرتجعات']
+        :any('عموله','عمولة')?['comm','عمولة']
+        :any('مديون','عليه','ديون')?['debt','مديونية']:['sales','مبيعات'];
+      const _top=(rows,key)=>{
+        const act=rows.filter(r=>Number(r.count)>0||Number(r.sales)!==0
+          ||Number(r.paid||r.collections)!==0||Number(r.returns)!==0
+          ||Number(r[key])!==0);
+        const pool=(act.length?act:rows).slice()
+          .sort((a,b)=>_dir*((Number(b[key])||0)-(Number(a[key])||0)));
+        if(!pool.length) return {pool:[],winners:[]};
+        const best=Number(pool[0][key])||0;
+        return {pool,winners:pool.filter(r=>(Number(r[key])||0)===best)};
+      };
+      const _hitsIn=(rows,nameOf)=>{
+        let exact=rows.filter(r=>{ const v=asstNorm(nameOf(r));
+          return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' ل'+v+' ')
+            ||(' '+t+' ').includes(' و'+v+' ')); });
+        exact=exact.filter(r=>!exact.some(o=>o!==r
+          &&asstNorm(nameOf(o)).startsWith(asstNorm(nameOf(r))+' ')));
+        if(exact.length) return exact;
+        return rows.filter(r=>{ const w=asstNorm(nameOf(r)).split(' ')[0];
+          return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')
+            ||(' '+t+' ').includes(' ل'+w+' ')); });
+      };
+      // ── خطوط: للمندوب فلان أو للشركة، مبيعات وتحصيل منفصلين دائمًا
+      if(_routeQ){
+        const _dr=(data.delegateRoutes||{})[_winKey];
+        if(_dr){
+          const _dHits=_hitsIn(_dr.rows,r=>r.name);
+          const _routeLine=(routes,who)=>{
+            const s=_top(routes,'sales'), c=_top(routes,'paid');
+            if(!s.pool.length) return 'مفيش حركة خطوط '+who+' في '+_winLbl+'.';
+            const nm=w=>w.map(r=>'خط '+r.route).join(' و');
+            const tie=w=>w.length>1?' (تعادل بين '+w.length+' خطوط)':'';
+            return who+' في '+_winLbl+' (بين اللي ليهم حركة في الفترة)'
+              +' — '+_dirLbl+' خط مبيعات: '+nm(s.winners)
+              +' ('+money(s.winners[0].sales)+'، '+(s.winners[0].count||0)+' فاتورة)'+tie(s.winners)
+              +' | '+_dirLbl+' خط تحصيل: '+nm(c.winners)
+              +' ('+money(c.winners[0].paid)+')'+tie(c.winners)+'.';
+          };
+          if(_dHits.length===1)
+            return done(pre+_routeLine(_dHits[0].routes||[],'للمندوب '+_dHits[0].name),
+              {topic:'delegates',delegateName:_dHits[0].name});
+          if(_dHits.length>1)
+            return done(pre+'اسم مكرر — لقيت '+_dHits.length+' مطابقات: '
+              +_dHits.map(r=>_routeLine(r.routes||[],'للمندوب '+r.name)).join(' '),{topic:'routes'});
+          if(any('مندوب')&&!any('كلهم','الشركه','الشركة'))
+            return done(pre+'أحسن خط لمندوب مين؟ قولي اسمه زي ما هو مسجل، أو اسأل عن خطوط الشركة كلها.',{topic:'routes'});
+          const _agg=new Map();
+          _dr.rows.forEach(r=>(r.routes||[]).forEach(rt=>{
+            const x=_agg.get(rt.route)||{route:rt.route,sales:0,paid:0,returns:0,count:0};
+            x.sales=Math.round((x.sales+(Number(rt.sales)||0))*100)/100;
+            x.paid=Math.round((x.paid+(Number(rt.paid)||0))*100)/100;
+            x.returns=Math.round((x.returns+(Number(rt.returns)||0))*100)/100;
+            x.count+=Number(rt.count)||0; _agg.set(rt.route,x); }));
+          return done(pre+_routeLine([..._agg.values()],'لخطوط الشركة كلها'),{topic:'routes'});
+        }
+      }
+      // ── عميل: عند المندوب فلان أو في الشركة كلها
+      if(any('عميل','عملاء')){
+        const _dc=(data.delegateClients||{})[_winKey]||[];
+        const _dNames=[...new Map(_dc.map(r=>[asstNorm(r.delegate),{name:r.delegate}])).values()];
+        const _dHits=_hitsIn(_dNames,r=>r.name);
+        const _mk=_metricR[0]==='paid'?'collections':_metricR[0];
+        const _custLine=(rows,who)=>{
+          const pool=rows.filter(r=>_mk==='debt'?(Number(r.debt)>0)
+            :(Number(r.count)>0||Number(r.sales)!==0||Number(r[_mk])!==0));
+          const {winners}=_top(pool.length?pool:rows,_mk);
+          if(!winners.length) return 'مفيش حركة عملاء '+who+' في '+_winLbl+'.';
+          return _dirLbl+' عميل '+_metricR[1]+' '+who+' في '+_winLbl
+            +(_dir<0?' (بين اللي ليهم حركة في الفترة)':'')+': '
+            +winners.map(r=>r.client||r.name).join(' و')
+            +' ('+money(winners[0][_mk])+(winners[0].count!==undefined&&_mk==='sales'?'، '+winners[0].count+' فاتورة':'')+')'
+            +(winners.length>1?' (تعادل بين '+winners.length+' عملاء)':'')+'.';
+        };
+        if(_mk==='debt'&&_dHits.length)
+          return done(pre+'مديونية عملاء مندوب بعينه بتظهر في «آخر فاتورة بالخط» وكشف العميل، ومش هديك تعادل صفر وهمي. اسألني عن أعلى عميل مديونية في الشركة كلها.',{topic:'clients'});
+        if(_dHits.length===1)
+          return done(pre+_custLine(_dc.filter(r=>asstNorm(r.delegate)===asstNorm(_dHits[0].name)),
+            'عند المندوب '+_dHits[0].name),{topic:'delegates',delegateName:_dHits[0].name});
+        if(_dHits.length>1)
+          return done(pre+'اسم مكرر — لقيت '+_dHits.length+' مطابقات: '
+            +_dHits.map(d=>_custLine(_dc.filter(r=>asstNorm(r.delegate)===asstNorm(d.name)),
+              'عند المندوب '+d.name)).join(' '),{topic:'clients'});
+        if(any('مندوب')&&!any('الشركه','الشركة','كلهم'))
+          return done(pre+'أعلى عميل عند مندوب مين؟ قولي اسمه زي ما هو مسجل، أو اسأل عن الشركة كلها.',{topic:'clients'});
+        const _cp=(data.clientPeriods||{})[_winKey]||[];
+        if(_cp.length)
+          return done(pre+_custLine(_cp.map(r=>({...r,client:r.name})),'في الشركة كلها'),{topic:'clients'});
+      }
+      // ── مندوب: أعلى/أقل مبيعات أو تحصيل أو عمولة
+      if(any('مندوب','مناديب')){
+        const _dp=(data.delegatePeriods||{})[_winKey]||[];
+        const _mk=_metricR[0]==='paid'?'collections':_metricR[0];
+        const rows=_dp.filter(r=>!r.orphan&&r.name!=='بلا مندوب');
+        const {winners}=_top(rows,_mk);
+        if(winners.length)
+          return done(pre+_dirLbl+' مندوب '+_metricR[1]+' في '+_winLbl+': '
+            +winners.map(r=>r.name).join(' و')+' ('+money(winners[0][_mk])+')'
+            +(winners.length>1?' (تعادل)':'')
+            +(_dir<0?' (بين المناديب اللي لهم حركة في الفترة)':'')
+            +(_mk==='comm'?' — العمولة على المحصّل فعليًا فقط':'')+'.',
+            {topic:'delegates',delegateName:winners[0].name});
+      }
+    }
+  }
+  // ── 1.3.29 ledger-faithful period figures ─────────────────────────────
+  // Custom period / average / collection % are computed from the same
+  // dated rows the pages' ledger (acctClientLedger) sums: a reversal and
+  // its cancelled original cancel together (signed net/paid, count -1),
+  // a collection with no client never enters, a reversed paid amount is
+  // subtracted, frozen/orphan rows are included AND named, exactly as
+  // the ledger's history total does. asstData supplies those rows
+  // unfiltered (reversals, orphans, frozen flags) from the book itself.
+  {
+    const _validDate=(y,m,d)=>{ const dt=new Date(Date.UTC(y,m-1,d));
+      return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d; };
+    const _isoOf=(y,m,d)=>y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    const _dates=[]; let _badDate=null;
+    // Arabic-Indic digits («٢٠٢٦-١٢-٢٠») are dates too, impossible ones
+    // («٢٠٢٦-٠٢-٣٠») get the same warning as Latin digits.
+    const _qD=String(q||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d))
+      .replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
+    for(const m of _qD.matchAll(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})|(\d{1,2})[-/](\d{1,2})[-/](\d{4})/g)){
+      const y=+(m[1]||m[6]),mo=+(m[2]||m[5]),d=+(m[3]||m[4]);
+      if(_validDate(y,mo,d)) _dates.push(_isoOf(y,mo,d)); else _badDate=m[0];
+    }
+    const _monthsAr={'يناير':1,'فبراير':2,'مارس':3,'ابريل':4,'أبريل':4,'مايو':5,'يونيو':6,'يوليو':7,'اغسطس':8,'أغسطس':8,'سبتمبر':9,'اكتوبر':10,'أكتوبر':10,'نوفمبر':11,'ديسمبر':12};
+    for(const m of _qD.matchAll(/(\d{1,2})\s+(يناير|فبراير|مارس|ابريل|أبريل|مايو|يونيو|يوليو|اغسطس|أغسطس|سبتمبر|اكتوبر|أكتوبر|نوفمبر|ديسمبر)\s+(\d{4})/g)){
+      const d=+m[1],mo=_monthsAr[m[2]],y=+m[3];
+      if(_validDate(y,mo,d)) _dates.push(_isoOf(y,mo,d)); else _badDate=m[0];
+    }
+    if(_badDate) return done(pre+'⚠️ التاريخ «'+_badDate+'» مش تاريخ حقيقي في التقويم، فمش هقدر أحسب بيه. اكتب تاريخ صحيح وأنا أجيب الرقم من البرنامج.');
+    const _signed=(r,v)=>Number(v)||0; // ledger sums the stored sign
+    const _hasClient=r=>!(r&&(r.client===null||r.client===''));
+    const _clientByNorm=new Map(clients.map(c=>[asstNorm(c.name),c]));
+    const _rowNote=rows=>{ const fz=new Set(),or=new Set();
+      for(const r of rows){ if(!r||!r.client) continue;
+        const c=_clientByNorm.get(asstNorm(r.client));
+        if(r.frozen||(c&&(c.blacklisted||c.frozen))) fz.add(r.client);
+        if(r.orphan||(clients.length&&!c)) or.add(r.client); }
+      const bits=[]; if(fz.size) bits.push('شامل مجمّد موسوم: '+[...fz].join('، '));
+      if(or.size) bits.push('شامل عميل يتيم: '+[...or].join('، '));
+      return bits.length?' ('+bits.join('؛ ')+' — كما في دفتر البرنامج)':''; };
+    let _namedClient=nameHit(clients);
+    const _delegateHit=nameHit(delegates);
+    const _commAsk=any('عموله','عمولة','عمولته');
+    // «عمولة كريم حسن الشهر ده» where كريم حسن is BOTH client and
+    // delegate: the commission question names the delegate.
+    let _namedDelegate=_commAsk?_delegateHit:(!_namedClient?_delegateHit:null);
+    if(_commAsk&&_namedDelegate) _namedClient=null;
+    let _partialNote='';
+    const _firstHits=list=>{ const out=[];
+      for(const x of list){ if(!x||!x.name) continue;
+        const w=asstNorm(x.name).split(' ')[0].replace(/^ال/,'');
+        if(w.length>2&&t.split(' ').some(tok=>tok===w||tok==='ال'+w||tok==='و'+w||tok==='ل'+w))
+          out.push(x); }
+      return out; };
+    const _today=data.today||null;
+    const _shift=(iso,n)=>{ const d=new Date(iso+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n);
+      return d.toISOString().slice(0,10); };
+    let _from=null,_to=null,_label='',_stdKey=null,_swapNote='',_relDay=null;
+    const _wordN2={'ثلاثين':30,'تلاتين':30,'سبعه':7,'سبعة':7,'عشره':10,'عشرة':10,'خمسه':5,'خمسة':5,'ثلاثه':3,'تلاته':3};
+    const _lastN=/(?:اخر)\s+(\d{1,3}|ثلاثين|تلاتين|سبعه|سبعة|عشره|عشرة|خمسه|خمسة|ثلاثه|تلاته)\s*(?:يوما|يوم|ايام)/.exec(t);
+    if(_dates.length>=2){ _from=_dates[0]<_dates[1]?_dates[0]:_dates[1];
+      _to=_dates[0]<_dates[1]?_dates[1]:_dates[0]; _label='من '+_from+' إلى '+_to;
+      if(_dates[0]>_dates[1]) _swapNote=' (كتبت البداية بعد النهاية فحسبتها من الأصغر للأكبر)'; }
+    else if(_dates.length===1){ _from=_to=_dates[0]; _label='يوم '+_from; }
+    else if(_lastN&&_today){ const n=/^\d+$/.test(_lastN[1])?Number(_lastN[1]):_wordN2[_lastN[1]];
+      if(n>0){ _from=_shift(_today,-(n-1)); _to=_today; _label='آخر '+n+' يوم';
+        if(n===30) _stdKey='last30'; if(n===7) _stdKey='week'; } }
+    else if(any('اخر 3 شهور','اخر تلات شهور','اخر ثلاث شهور','اخر شهر')&&_today){
+      if(any('اخر شهر')&&!any('3 شهور','تلات شهور','ثلاث شهور')){
+        _from=_shift(_today,-29); _to=_today; _label='آخر 30 يوم'; _stdKey='last30'; }
+      else { _from=_shift(_today,-89); _to=_today; _label='آخر ثلاثة شهور'; _stdKey='last3m'; } }
+    else if(any('الاسبوع اللي فات','الاسبوع الماضي')&&_today){
+      const _dow=new Date(_today+'T00:00:00Z').getUTCDay(); // Sat=6
+      const _startThis=_shift(_today,-((_dow+1)%7));
+      _from=_shift(_startThis,-7); _to=_shift(_startThis,-1);
+      _label='الأسبوع اللي فات (من '+_from+' إلى '+_to+')'; _stdKey='prevWeek'; }
+    else if(any('اخر اسبوع','الاسبوع ده','الاسبوع الحالي')&&_today){
+      _from=_shift(_today,-6); _to=_today; _label='آخر 7 أيام'; _stdKey='week'; }
+    else if(any('الشهر اللي فات','الشهر الماضي')&&_today){
+      const d=new Date(_today+'T00:00:00Z'); const first=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-1,1));
+      const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),0));
+      _from=first.toISOString().slice(0,10); _to=last.toISOString().slice(0,10);
+      _label='الشهر اللي فات'; _stdKey='prevMonth'; }
+    else if(any('الشهر ده','الشهر الحالي','من اول الشهر')&&_today){
+      _from=_today.slice(0,7)+'-01'; _to=_today; _label='الشهر الحالي حتى اليوم'; _stdKey='month'; }
+    else if(any('السنه دي','السنه الحاليه','من اول السنه')&&_today){
+      _from=_today.slice(0,4)+'-01-01'; _to=_today; _label='السنة الحالية حتى اليوم'; _stdKey='year'; }
+    else if(any('اول امبارح','قبل امبارح','امبارح الاول','امس الاول')&&_today){
+      _from=_to=_shift(_today,-2); _label='أول امبارح ('+_from+')'; _relDay='dayBefore'; }
+    else if(any('امبارح','امس')&&(_today||data.yesterday)){ _from=_to=data.yesterday||_shift(_today,-1);
+      _label='امبارح ('+_from+')'; _relDay='yesterday'; }
+    else if(any('النهارده','اليوم')&&_today){ _from=_to=_today;
+      _label='النهارده ('+_today+')'; _relDay='today'; }
+    const _figures=(from,to,whoC,whoD)=>{
+      const inP=d=>d&&d>=from&&d<=to;
+      const _wc=whoC===undefined?_namedClient:whoC;
+      const _wd=whoD===undefined?_namedDelegate:whoD;
+      const who=r=>(!_wc||(_wc.id!=null&&r.clientId!=null
+          ?String(r.clientId)===String(_wc.id)
+          :asstNorm(r.client)===asstNorm(_wc.name)))
+        &&(!_wd||(_wd.id!=null&&r.delegateId!=null
+          ?String(r.delegateId)===String(_wd.id)
+          :asstNorm(r.delegate)===asstNorm(_wd.name)));
+      const invs=(data.invoices||[]).filter(r=>inP(r.date)&&_hasClient(r)&&who(r));
+      const cols=(data.collectionsRows||[]).filter(r=>inP(r.date)&&_hasClient(r)&&who(r));
+      const rets=(data.returnsRows||[]).filter(r=>inP(r.date)&&_hasClient(r)&&who(r));
+      const exps=(data.expensesRows||[]).filter(r=>inP(r.date));
+      const sales=invs.reduce((a,r)=>a+_signed(r,r.net),0);
+      const count=invs.reduce((a,r)=>a+(r.kind==='reversal'?-1:1),0);
+      const paid=invs.reduce((a,r)=>a+_signed(r,r.paid),0);
+      const colSum=cols.reduce((a,r)=>a+_signed(r,r.amount),0);
+      const invIds=new Set(invs.map(r=>String(r.id)));
+      const revOut=invs.some(r=>r.kind==='reversal'&&r.reversalOf!=null&&!invIds.has(String(r.reversalOf)));
+      return {sales,count,collections:paid+colSum,
+        returns:rets.reduce((a,r)=>a+_signed(r,r.total),0),
+        retCount:new Set(rets.map(r=>r.docId!=null?String(r.docId):('row'+rets.indexOf(r)))).size,retNet:rets.reduce((a,r)=>a+(r.netDeducted!==undefined?Number(r.netDeducted)||0:_signed(r,r.total)),0),
+        expenses:exps.reduce((a,r)=>a+_signed(r,r.amount),0),
+        note:_rowNote([...invs,...cols,...rets])
+          +(revOut?' (شامل مستند عكسي أصله خارج الفترة كما في الدفتر)':'')};
+    };
+    // A first name only («مبيعات كريم الشهر ده») or an unknown name
+    // («مبيعات خالد الشهر ده») inside a period must never silently
+    // answer the company total: one partial match is answered for that
+    // person and named as the only match; several are listed to
+    // choose; an unknown name is said to be unknown, with no figure.
+    if(_from&&!_namedClient&&!_namedDelegate
+       &&(_commAsk||any('مبيعات','تحصيل','مرتجع','نسبه','متوسط','بيعنا','بعنا'))
+       &&!any('خط السير','خطوط السير','خط سير','خطوط','مورد','الموردين')&&!has('خط')){
+      const _pc=_commAsk?[]:_firstHits(clients), _pd=_firstHits(delegates);
+      const _all=[..._pc.map(x=>({x,k:'عميل'})),..._pd.map(x=>({x,k:'مندوب'}))];
+      const _uniq=[...new Map(_all.map(o=>[o.k+asstNorm(o.x.name)+(o.x.id??''),o])).values()];
+      if(_uniq.length===1){
+        if(_uniq[0].k==='عميل') _namedClient=_uniq[0].x; else _namedDelegate=_uniq[0].x;
+        _partialNote=' (الاسم المسجل الوحيد المطابق: '+_uniq[0].x.name+')';
+      } else if(_uniq.length>1){
+        return done(pre+'الاسم ده مطابق لأكتر من واحد — قصدك مين؟ '
+          +_uniq.map(o=>o.k+' '+o.x.name).join('، ')
+          +'. قولي الاسم كامل زي ما هو مسجل وأنا أجيب رقمه لوحده.',{topic:'sales'});
+      } else {
+        const _vocab=new Set(('مبيعات تحصيلات تحصيل مرتجعات مرتجع مصروفات مصروف عموله نسبه متوسط فاتوره فواتير الشهر ده دي الحالي اللي فات الماضي اخر يوم يوما ايام اسبوع الاسبوع سنه السنه النهارده امبارح امس كام ايه من الي الى في علي عن عند المندوب العميل مندوب عميل الشركه كلها اجمالي ربح ربحها ارباح مكسب مبيعاته مبيعاتها تحصيلاته عمولته الفرق والنهارده وامبارح بينهم بيعنا بعنا قبضنا اتحصل دخل دخلت فلوس الفلوس ثلاثين تلاتين سبعه عشره خمسه ثلاثه تلاته اول من اول حتي حتى تاريخ بين و هو هي ده دي كل جميع احسن اعلي اقل اكبر اصغر خط سير خطوط مورد الموردين سعر اسعار بكام صنف اصناف مخزون رصيد مديونيه عليه عليها').split(' '));
+        const _known=new Set();
+        [...clients,...delegates,...products,...(data.suppliers||[]),
+         ...(data.routes||[]).map(r=>({name:r.route})),
+         ...(data.expensesRows||[]).map(r=>({name:r.name||''}))]
+          .forEach(x=>asstNorm(x&&x.name).split(' ').forEach(w=>{ if(w) _known.add(w.replace(/^ال/,'')); }));
+        const _cand=t.split(' ').filter(w=>{ const w2=w.replace(/^و/,'');
+          return w.length>2&&/^[\u0600-\u06FF]+$/.test(w)
+          &&!_vocab.has(w)&&!_vocab.has(w2)&&!_vocab.has(w2.replace(/ه$/,''))
+          &&!_vocab.has(w.replace(/^ال/,''))
+          &&!_known.has(w.replace(/^ال/,''))&&!_known.has(w.replace(/^[ولب]/,'').replace(/^ال/,'')); });
+        if(_cand.length)
+          return done(pre+'الاسم «'+_cand[0].replace(/^[ول]/,'')+'» مش معروف عندي — مش مسجل عميل ولا مندوب بالاسم ده، فمش هديك إجمالي الشركة على إنه رقمه. قولي الاسم زي ما هو مسجل بالظبط.',{topic:'sales'});
+      }
+    }
+    if(_commAsk&&_from){
+      const _dp=_stdKey&&data.delegatePeriods?data.delegatePeriods[_stdKey]:null;
+      if(_dp&&_namedDelegate){
+        const _rows=_dp.filter(r=>asstNorm(r.name)===asstNorm(_namedDelegate.name));
+        if(_rows.length===1)
+          return done(pre+'عمولة المندوب '+_rows[0].name+' '+_label+': '+money(_rows[0].comm)
+            +' (على المحصّل فعليًا فقط، كما في دفتر المندوب)'+_partialNote+'.',{topic:'delegates',delegateName:_rows[0].name});
+        if(_rows.length>1)
+          return done(pre+'اسم مكرر — لقيت '+_rows.length+' مطابقات: '
+            +_rows.map(r=>'عمولة المندوب '+r.name+' '+_label+': '+money(r.comm)).join('؛ ')+'.',{topic:'delegates'});
+      }
+      if(_dates.length)
+        return done(pre+'عمولة فترة بتاريخ محدد بتتحسب في «تقرير المندوبين» باختيار الفترة هناك، ومش هديك رقم كل الزمن على إنه رقم الفترة.',{topic:'delegates'});
+      if(_namedDelegate&&_dp)
+        return done(pre+'عمولة المندوب '+_namedDelegate.name+' '+_label
+          +': مفيش عمولة محسوبة له في الفترة دي في دفتر المندوب (العمولة على المحصّل فعليًا فقط)'+_partialNote+'.',
+          {topic:'delegates',delegateName:_namedDelegate.name});
+      if(_namedDelegate)
+        return done(pre+'عمولة المندوب '+_namedDelegate.name+' للفترة دي مش محسوبة عندي هنا، ومش هديك رقم كل الزمن على إنه رقم الفترة. اسأل عن الشهر الحالي أو الشهر اللي فات أو آخر 30 يوم، أو افتح «تقرير المندوبين».',{topic:'delegates',delegateName:_namedDelegate.name});
+      return done(pre+'عمولة مين؟ قولي اسم المندوب زي ما هو مسجل وأنا أجيب عمولته '+_label+' على المحصّل فعليًا فقط.',{topic:'delegates'});
+    }
+    // Anti-misleading guards: never answer a different question.
+    if(any('توقع','متوقع','الشهر الجاي','الشهر القادم','بكره هنبيع','هنبيع كام'))
+      return done(pre+'مش بقدر أتوقع مبيعات لسه ما حصلتش. أقدر أقولك مبيعات النهارده أو الشهر الحالي من البيانات المسجلة.');
+    if((any('سوق','عند التجار','في المحلات','بره البرنامج','خارج البرنامج','منافسين','بره','برا')||any('بتتباع بكام بره'))&&any('سعر','اسعار','بكام','بتتباع')){
+      const pr=nameHit(products);
+      return done(pre+'سعر السوق مش مسجل في البرنامج ومش هقدر أجاوب بيه.'
+        +(pr?(' اللي عندي سعر '+pr.name+' المسجل في البرنامج: '+money(pr.price)+' (ده سعر البرنامج، مش سعر سوق).')
+             :' أقدر أقولك السعر المسجل في البرنامج لأي صنف باسمه.'));
+    }
+    // Expenses by item name (e.g. «مصروفات الضرايب»): answer from the dated
+    // expense rows when a matching item exists; never blanket-block.
+    const _expRows=data.expensesRows||[];
+    const _expNames=[...new Set(_expRows.map(r=>r&&r.name).filter(Boolean))];
+    const _expHitNames=()=>{ let h=_expNames.filter(n=>{ const v=asstNorm(n);
+        return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' ال'+v+' ')
+          ||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' وال'+v+' ')); });
+      return h.filter(n=>!h.some(o=>o!==n&&asstNorm(o).startsWith(asstNorm(n)+' '))); };
+    const _expAnswer=(hitNames,partialTok)=>{
+      const per=hitNames.map(n=>{ const sel=_expRows.filter(r=>asstNorm(r.name)===asstNorm(n)
+          &&(!_from||(r.date>=_from&&r.date<=_to)));
+        return {n,sum:sel.reduce((a,r)=>a+_signed(r,r.amount),0),c:sel.length}; });
+      const sum=per.reduce((a,x)=>a+x.sum,0), cnt=per.reduce((a,x)=>a+x.c,0);
+      const others=partialTok?[]:_expNames.filter(n=>!hitNames.includes(n)
+        &&hitNames.some(h=>asstNorm(n).split(' ').includes(asstNorm(h))));
+      return done(pre+'مصروفات '+hitNames.join(' و')+(_from?' '+_label:' المسجلة')+': '+money(sum)
+        +(per.length>1?' ('+per.map(x=>x.n+' '+money(x.sum)).join('، ')+')':'')
+        +' ('+cnt+' مصروف)'
+        +(partialTok?' — ده أقرب اسم مسجل لـ«'+partialTok+'»':'')
+        +(others.length?' — وفيه بنود تانية فيها الاسم ده: '+others.join('، ')
+          +'، مش داخلة في الرقم، اسأل باسمها الكامل لو قصدكها':'')
+        +'.',{topic:'expenses'}); };
+    if(any('مصروفات','مصروف','مصاريف','صرفنا')){
+      const rows=_expRows;
+      const names=_expNames;
+      // longest item name wins («بنزين 92» not «بنزين»); several named
+      // items are summed together («بنزين وضرايب»), none swallowed.
+      let hitNames=_expHitNames();
+      const hitName=hitNames[0]||null;
+      const tokM=/مصروفات?\s+(?:ال)?(\S+)/.exec(t);
+      const stop=new Set(['كام','النهارده','امبارح','امس','الشهر','شهر','اليوم','يوم','السنه','سنه','الاسبوع','اسبوع','اجمالي','من','في','اخر','ده','دي','كلها','كلهم','الحالي','الماضي','اللي','نهارده','فين','ازاي','ايه','امتي','هل','عند','علي','بتاعه','بتاعت','كل','اي','مين','ليه','ازاى']);
+      const tok=tokM&&!stop.has(tokM[1])?tokM[1]:null;
+      if(hitName) return _expAnswer(hitNames,null);
+      if(tok&&!/^\d{4}/.test(tok)){
+        // «مصروفات الضرايب» with only «ضرائب ورسوم» registered: answer
+        // the partial match and name it, never a misleading «مفيش».
+        const partial=names.filter(n=>asstNorm(n).split(' ').includes(tok)
+          ||asstNorm(n).startsWith(tok+' '));
+        if(partial.length) return _expAnswer(partial,tok);
+        return done(pre+'مفيش مصروفات مسجلة في البرنامج باسم «'+tok+'». لو سجلتها باسم تاني قولي الاسم زي ما هو في صفحة «المصروفات».',{topic:'expenses'});
+      }
+    }
+    // Bare expense-item name («الضرايب امبارح كام؟») is an expenses
+    // question when that item is registered.
+    if(!any('مبيعات','تحصيل','مرتجع','عموله','سعر','مخزون','رصيد','مديون')){
+      const _bare=_expHitNames();
+      if(_bare.length&&any('كام','امبارح','امس','النهارده','الشهر','اخر'))
+        return _expAnswer(_bare,null);
+      const _tokB=t.split(' ').map(w=>w.replace(/^ال/,''))
+        .find(w=>_expNames.some(n=>asstNorm(n).split(' ').includes(w)
+          &&!_bare.includes(n)));
+      if(_tokB&&any('كام','امبارح','امس','النهارده','الشهر'))
+        return _expAnswer(_expNames.filter(n=>asstNorm(n).split(' ').includes(_tokB)),_tokB);
+    }
+    if(any('ضرايب','ضرائب','زكاه','زكاة'))
+      return done(pre+'البيانات دي مش مسجلة في البرنامج كده. لو مسجلها كمصروف باسمها اسألني «مصروفات» + اسمها وأنا أجمعها من المصروفات المسجلة.');
+    if(any('الفرق بين مبيعات امبارح والنهارده','الفرق بين مبيعات النهارده وامبارح','فرق مبيعات اليوم وامبارح')){
+      const d=(Number(data.todaySales)||0)-(Number(data.yesterdaySales)||0);
+      return done(pre+'الفرق بين مبيعات النهارده وامبارح: '+(d>=0?'+':'-')+money(Math.abs(d))
+        +' (النهارده '+money(data.todaySales)+'، امبارح '+money(data.yesterdaySales)+').',{topic:'sales'}); }
+    const _dupClient=_namedClient?clients.filter(c=>asstNorm(c.name)===asstNorm(_namedClient.name)):[];
+    const _dupDelegate=_namedDelegate?delegates.filter(d=>asstNorm(d.name)===asstNorm(_namedDelegate.name)):[];
+    const _metric=any('نسبه التحصيل','نسبه تحصيل','نسبة التحصيل','نسبه اللي اتحصل','نسبة اللي اتحصل')?'pct'
+      :any('متوسط')?'avg'
+      :any('تحصيل','قبضنا','الفلوس اللي دخلت','فلوس دخلت','اللي اتحصل','اتحصل كام','دخل من العملاء','دخلت من العملاء')?'collections'
+      :any('مرتجع')?'returns'
+      :any('مصروف','مصروفات','مصاريف','صرفنا')?'expenses'
+      :any('مبيعات','بيعنا','بعنا','فواتير')?'sales':null;
+    const _routeAsk=any('خط السير','خطوط السير','خط سير','خطوط')||has('خط');
+    const _supAsk=any('مورد','الموردين','الموردون');
+    if(_metric&&!_routeAsk&&!(_supAsk&&_metric!=='pct')){
+      // Collection % with no period named = current month, from the ledger.
+      if(_metric==='pct'&&!_from&&_today){ _from=_today.slice(0,7)+'-01'; _to=_today;
+        _label='الشهر الحالي حتى اليوم'; _stdKey='month'; }
+      // Plain today/yesterday sales keep the ledger totals below unless a
+      // client/delegate is named (then the dated rows answer for them).
+      const plainRel=_relDay&&_metric==='sales'&&!_namedClient&&!_namedDelegate;
+      if(_from&&!plainRel){
+        const std=(!_namedClient&&!_namedDelegate&&_stdKey&&data.periods&&data.periods[_stdKey])
+          ?data.periods[_stdKey]:null;
+        // Standard-period answers name frozen/orphan exactly like the
+        // explicit-date ones, from the real periods data.
+        const _stdNote=std?(std.note||(()=>{ const bits=[];
+            if(std.frozenNames&&std.frozenNames.length) bits.push('شامل مجمّد موسوم: '+std.frozenNames.join('، '));
+            if(std.orphanNames&&std.orphanNames.length) bits.push('شامل عميل يتيم: '+std.orphanNames.join('، '));
+            return bits.length?' ('+bits.join('؛ ')+' — كما في دفتر البرنامج)':''; })()):'';
+        const f=std?{sales:Number(std.sales)||0,count:Number(std.count)||0,
+            collections:Number(std.collections)||0,returns:Number(std.returns)||0,
+            retCount:(std.retCount!==undefined&&std.retCount!==null)?Number(std.retCount):null,
+            expenses:Number(std.expenses)||0,note:_stdNote}
+          :_figures(_from,_to);
+        const who=_namedClient?(' للعميل '+_namedClient.name)
+          :_namedDelegate?(' للمندوب '+_namedDelegate.name):'';
+        const tail=_swapNote+f.note+_partialNote;
+        const _profitNote=any('ربح','ارباح','مكسب')
+          ?' وبالنسبة للربح: ريكاز بلا تكاليف/أرباح، فمفيش رقم ربح مسجل في البرنامج.':'';
+        // Duplicate name: each match answered separately by id, never
+        // merged into one figure (and never only the first shown).
+        const _dups=_dupClient.length>1?_dupClient.map(c=>({x:c,k:'عميل'}))
+          :_dupDelegate.length>1?_dupDelegate.map(d=>({x:d,k:'مندوب'})):null;
+        if(_dups&&_metric!=='expenses'){
+          const _lineFor=(ff,who2)=>{
+            if(_metric==='pct') return 'نسبة التحصيل '+_label+who2+': '
+              +(ff.sales>0?(ff.collections/ff.sales*100).toFixed(1)+'% (محصّل '+money(ff.collections)+' من مبيعات '+money(ff.sales)+')'
+                :'مش محسوبة (مبيعات '+money(ff.sales)+')');
+            if(_metric==='avg') return 'متوسط الفاتورة '+_label+who2+': '
+              +money(ff.count>0?ff.sales/ff.count:0)+' ('+ff.count+' فاتورة)';
+            if(_metric==='collections') return 'تحصيلات '+_label+who2+': '+money(ff.collections);
+            if(_metric==='returns') return 'مرتجعات إجمالية '+_label+who2+': '+money(ff.returns)
+              +(ff.retCount!==null&&ff.retCount!==undefined?' ('+ff.retCount+' مرتجع)':'');
+            return 'مبيعات '+_label+who2+': '+money(ff.sales)+' ('+ff.count+' فاتورة)';
+          };
+          return done(pre+'اسم مكرر — لقيت '+_dups.length+' مطابقات بنفس الاسم، كل واحد لوحده: '
+            +_dups.map((o,i)=>_lineFor(
+                _figures(_from,_to,o.k==='عميل'?o.x:null,o.k==='مندوب'?o.x:null),
+                ' لل'+o.k+' '+o.x.name+(o.x.route?' (خط '+o.x.route+')':' (مطابقة '+(i+1)+')'))
+              ).join('؛ ')+'.'+_swapNote+_profitNote,{topic:'sales'});
+        }
+        if(_metric==='pct'){
+          if(!(f.sales>0)) return done(pre+'نسبة التحصيل '+_label+who+': مفيش مبيعات في الفترة دي فالنسبة مش محسوبة (مبيعات '+money(f.sales)+'، محصّل '+money(f.collections)+').'+tail,{topic:'sales'});
+          return done(pre+'نسبة التحصيل '+_label+who+': '+(f.collections/f.sales*100).toFixed(1)
+            +'% (محصّل '+money(f.collections)+' من مبيعات '+money(f.sales)+').'+tail,{topic:'sales'}); }
+        if(_metric==='avg')
+          return done(pre+'متوسط الفاتورة '+_label+who+': '
+            +money(f.count>0?f.sales/f.count:0)+' ('+f.count+' فاتورة).'+tail,{topic:'sales'});
+        if(_metric==='collections')
+          return done(pre+'تحصيلات '+_label+who+': '+money(f.collections)+'.'+tail,{topic:'sales'});
+        if(_metric==='returns')
+          return done(pre+'مرتجعات إجمالية '+_label+who+': '+money(f.returns)
+            +(f.retNet!==undefined&&Math.abs(f.retNet-f.returns)>0.004
+              ?' (المخصوم من الرصيد '+money(f.retNet)+'، والباقي مسترد نقدًا)':'')
+            +(f.retCount!==null?' ('+f.retCount+' مرتجع)':'')+'.'+tail,{topic:'sales'});
+        if(_metric==='expenses')
+          return done(pre+'مصروفات '+_label+': '+money(f.expenses)+'.'+_swapNote,{topic:'expenses'});
+        return done(pre+'مبيعات '+_label+who+': '+money(f.sales)
+          +' ('+f.count+' فاتورة).'+tail+_profitNote,{topic:'sales'});
+      }
+      if(_metric==='avg'&&!_from){
+        // Overall average: no future invoice, and a cancelled original and
+        // its reversal are excluded together.
+        const all=data.invoices||[];
+        const cancelled=new Set(all.filter(r=>r.kind==='reversal'&&r.reversalOf!=null)
+          .map(r=>String(r.reversalOf)));
+        const invs=all.filter(r=>_hasClient(r)&&r.kind!=='reversal'
+          &&!cancelled.has(String(r.id))
+          &&(!_today||!r.date||r.date<=_today)
+          &&(!_namedClient||asstNorm(r.client)===asstNorm(_namedClient.name))
+          &&(!_namedDelegate||asstNorm(r.delegate)===asstNorm(_namedDelegate.name)));
+        const sales=invs.reduce((a,r)=>a+(Number(r.net)||0),0);
+        const who=_namedClient?(' للعميل '+_namedClient.name)
+          :_namedDelegate?(' للمندوب '+_namedDelegate.name):'';
+        return done(pre+'متوسط الفاتورة'+who+': '+money(invs.length?sales/invs.length:0)
+          +' ('+invs.length+' فاتورة، بلا فواتير مستقبلية وبلا الملغي وعكسيه).'+_rowNote(invs),{topic:'sales'});
+      }
+    }
+    // Suppliers: balance sign labelled correctly, opening/returns shown so
+    // the balance foots, orphan supplier named, longest name wins so
+    // «النور الجديد» is never a false duplicate of «النور».
+    if(_supAsk&&any('رصيد','مشتريات','كام','كلهم','اجمالي','مدفوع','عليه','ليهم','مرتجع')){
+      const sups=data.suppliers||[];
+      const inQ=n=>{ const v=asstNorm(n);
+        return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' ل'+v+' ')
+          ||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' وال'+v+' ')); };
+      let hits=sups.filter(r=>inQ(r.name)
+        ||(r.orphan&&any('يتيم')&&t.includes(String(r.name).match(/\((\d+)\)/)?.[1]||'\0')));
+      hits=hits.filter(r=>!hits.some(o=>o!==r
+        &&asstNorm(o.name).startsWith(asstNorm(r.name)+' ')));
+      let _simOnly=false;
+      if(!hits.length){ // similar: first word named, e.g. «المورد النور»
+        const sim=sups.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
+          return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')
+            ||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
+        if(sim.length){ hits=sim; _simOnly=true; }
+      }
+      const line=r=>{ const bal=Number(r.balance)||0;
+        const lbl=bal>0?' (دين على الشركة/الموزّع للمورد)'
+          :bal<0?' (لنا عند المورد — مدفوع زيادة/دائن لنا)':' (مصفّى)';
+        const parts=[];
+        if(r.opening!==undefined&&Number(r.opening)!==0)
+          parts.push('افتتاحي '+money(r.opening)+' (شامل مخزون افتتاحي باسم المورد إن وجد، وهو دين على الشركة)');
+        parts.push('مشتريات '+money(r.purchases));
+        if(r.returns!==undefined&&Number(r.returns)!==0)
+          parts.push('مرتجعات مشتريات '+money(r.returns)+' تخفض الدين'
+            +(Number(r.cashBack)?' (منها مسترد نقدًا '+money(r.cashBack)+' لا يخفض الدين مرتين)':''));
+        parts.push('مدفوع '+money(r.paid));
+        return 'المورد '+r.name+(r.orphan?' ⚠️ (مورد يتيم — مستندات بلا مورد مسجل)':'')
+          +': الرصيد '+money(bal)+lbl+'، '+parts.join('، ')+'.'; };
+      const periodNote=(_dates.length||_label)
+        ?' (تنبيه: المشتريات والرصيد دول إجمالي كل المسجل حتى النهارده كما في صفحة الموردين، مش أرقام الفترة اللي سألت عنها)':'';
+      // Period purchases from the dated supplier rows asstData supplies
+      // (same documents acctSupplierLedger sums), balance stays current
+      // and is labelled as such.
+      if(hits.length===1&&_dates.length&&data.supplierRows){
+        const nm=asstNorm(hits[0].name);
+        const inP2=r=>asstNorm(r.supplier)===nm&&r.date>=_from&&r.date<=_to;
+        const pur=(data.supplierRows.purchases||[]).filter(r=>inP2(r)&&r.kind!=='openingStock');
+        const pay=(data.supplierRows.payments||[]).filter(inP2);
+        const ret=(data.supplierRows.returns||[]).filter(inP2);
+        const sum2=(rows,k)=>rows.reduce((a,r)=>a+(Number(r[k])||0),0);
+        return done(pre+'مشتريات المورد '+hits[0].name+' '+_label+': '+money(sum2(pur,'net'))
+          +' ('+pur.length+' فاتورة شراء)، مدفوع في الفترة '+money(sum2(pur,'paid')+sum2(pay,'amount'))
+          +(ret.length?'، مرتجعات مشتريات في الفترة '+money(sum2(ret,'total')):'')
+          +'. والرصيد الحالي كله: '+money(hits[0].balance)
+          +(Number(hits[0].balance)>0?' (دين على الشركة/الموزّع للمورد)'
+            :Number(hits[0].balance)<0?' (لنا عند المورد — مدفوع زيادة/دائن لنا)':' (مصفّى)')
+          +' — الرصيد ده الحالي، مش رصيد الفترة.',{topic:'suppliers'});
+      }
+      if(hits.length===1) return done(pre+line(hits[0])+periodNote,{topic:'suppliers'});
+      if(hits.length>1){
+        const sameName=new Set(hits.map(r=>asstNorm(r.name))).size<hits.length;
+        return done(pre+(sameName?'اسم مكرر — لقيت '+hits.length+' مطابقات: '
+            :_simOnly?'أسماء متشابهة — لقيت '+hits.length+' مطابقات: ':'')
+          +hits.map(line).join(' ')+periodNote,{topic:'suppliers'}); }
+      // «الموردين اللي ليهم فلوس عندنا»: only those owed money, never
+      // the negative (لنا عندهم) or settled ones mixed in silently.
+      if(sups.length&&any('ليهم فلوس','لهم فلوس','ليهم عندنا','لهم عندنا','اللي ليهم','اللي لهم')){
+        const owed=sups.filter(r=>Number(r.balance)>0);
+        return done(pre+(owed.length
+          ?'الموردون اللي ليهم فلوس عندنا (دين على الشركة): '+owed.map(line).join(' ')
+          :'مفيش موردين ليهم فلوس عندنا — مفيش رصيد مورد موجب مسجل.'),{topic:'suppliers'});
+      }
+      if(sups.length&&any('لينا عندهم','لنا عندهم','اللي لينا','اللي لنا')){
+        const ours=sups.filter(r=>Number(r.balance)<0);
+        return done(pre+(ours.length
+          ?'الموردون اللي لنا عندهم (مدفوع زيادة/دائن لنا): '+ours.map(line).join(' ')
+          :'مفيش موردين لنا عندهم فلوس مسجلة.'),{topic:'suppliers'});
+      }
+      if(sups.length&&any('كلهم','اجمالي','الموردين','الموردون','كام'))
+        return done(pre+'الموردون: '+sups.map(line).join(' ')+periodNote,{topic:'suppliers'});
+      return done(pre+(sups.length?'رصيد مورد مين؟ قولي اسمه زي ما هو مسجل.':'المورد كيان منفصل، ومفيش موردين مسجلين لسه.'),{topic:'suppliers'});
+    }
+    // Routes: same figures and period as the route report (document route
+    // snapshot, current month to today by default), frozen/credit named.
+    if(_routeAsk){
+      const routes=data.routes||[];
+      const inQ=n=>{ const v=asstNorm(n);
+        return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' ل'+v+' ')
+          ||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' وال'+v+' ')); };
+      let hits=routes.filter(r=>inQ(r.route));
+      hits=hits.filter(r=>!hits.some(o=>o!==r
+        &&asstNorm(o.route).startsWith(asstNorm(r.route)+' ')));
+      const line=r=>{
+        const bits=[];
+        if(r.count!==undefined) bits.push(r.count+' فاتورة');
+        if(!r.count&&!Number(r.sales)) bits.push('بلا حركة في فترة التقرير');
+        else if(r.clients!==undefined) bits.push(r.clients+' عميل لهم حركة في الفترة');
+        bits.push('مبيعات '+money(r.sales));
+        if(r.returns!==undefined) bits.push('مرتجعات إجمالية '+money(r.returns));
+        if(r.paid!==undefined) bits.push('تحصيلات '+money(r.paid));
+        if(r.debt!==undefined) bits.push('مديونية '+money(r.debt)
+          +(Number(r.credit)?' ودائن '+money(r.credit)+' (المديونية مدين فقط، الدائن منفصل كما في التقرير)':''));
+        if(r.frozenNames&&r.frozenNames.length)
+          bits.push('شامل مجمّد موسوم: '+r.frozenNames.join('، '));
+        if(r.orphanNames&&r.orphanNames.length)
+          bits.push('شامل عميل يتيم: '+r.orphanNames.join('، '));
+        return 'خط '+r.route+': '+bits.join('، ')+'.'; };
+      const periodLbl=(routes[0]&&routes[0].periodLabel)
+        ?(' ('+routes[0].periodLabel+'، كما في تقرير خطوط السير بخط المستند المحفوظ)'):'';
+      const askedOther=_dates.length||(_label&&routes[0]&&routes[0].periodLabel
+        &&!routes[0].periodLabel.includes(_label.replace(/ \(.*\)/,'')));
+      const otherNote=askedOther
+        ?' تنبيه: الرقم ده لفترة التقرير الحالية، ولفترة تانية افتح «تقرير خطوط السير» واختر الفترة هناك.':'';
+      if(hits.length===1) return done(pre+line(hits[0])+periodLbl+otherNote,{topic:'routes'});
+      if(hits.length>1) return done(pre+'أسماء خطوط متشابهة — لقيت '+hits.length
+        +' مطابقات: '+hits.map(line).join(' ')+periodLbl+otherNote,{topic:'routes'});
+      // A named route that matched nothing is said so, not silently
+      // replaced by the other routes.
+      const _rtTok=/(?:خط السير|خط سير|خط)\s+(\S+(?:\s+\S+)?)/.exec(t);
+      const _rtStop=new Set(['السير','كام','ايه','اللي','في','من','كلها','كلهم','احسن','الاحسن','اعلي','الاعلي','اقل','الاقل','اسوا','الاسوا','افضل','الافضل','اكبر','الاكبر','الشهر','النهارده','امبارح','مديونيه','مبيعات','تحصيل','عند','للمندوب','في الشركه']);
+      const _rtName=_rtTok?_rtTok[1].split(' ')
+        .filter((w,i)=>i===0||!_rtStop.has(w)).join(' '):'';
+      if(_rtTok&&!_rtStop.has(_rtTok[1].split(' ')[0])&&routes.length)
+        return done(pre+'مفيش خط سير مسجل باسم «'+_rtName+'» في بيانات البرنامج. الخطوط المسجلة: '
+          +routes.map(r=>r.route).join('، ')+'.',{topic:'routes'});
+      if(routes.length) return done(pre+'خطوط السير'+periodLbl+': '
+        +routes.map(line).join(' ')+otherNote,{topic:'routes'});
+      return done(pre+'مفيش خطوط سير لها حركة في فترة التقرير الحالية (الشهر الحالي حتى اليوم).',{topic:'routes'});
+    }
+  }
   const shopWords=any('مبيعات','رصيد','سعر','مخزون','عميل','عملاء','صنف','اصناف','مندوب','عهده','مصروف','مصروفات','مديون','فاتوره','فواتير','مرتجع','تحديث','نسخه','موبايل','تلفون','تليفون','هاتف','رقم','كام','فين','ازاي','قربت','نواقص','ديون','ربح','ارباح','تكلفه','مورد','فلوس','مستحق','لينا','باقي علي','متاخر','راكد','قارن','مقارنه','الشهر','اكبر');
   if(!shopWords){
     if(any('الحمد لله','تمام الحمد','بخير','انا تمام','كويس الحمد')) return done('دايمًا يا رب 🙏 لو محتاج أي حاجة من بيانات الشركة/الموزّع أنا جاهز.');
-    if(thanks&&!greet) return done('العفو، تحت أمرك في أي وقت 🌹');
+    if(thanks&&!greet) return done('العفو، تحت أمرك في أي وقت ❤️');
     if(has('باي')||any('مع السلامه','الي اللقاء','تصبح علي خير','تصبحوا علي خير','اشوفك بعدين')) return done('مع السلامة 👋 ربنا يوفقك، وأنا موجود وقت ما تحتاجني.');
     if(any('انت مين','مين انت','اسمك ايه','انت ايه','بتعمل ايه','تقدر تعمل ايه','ساعدني','مساعده','help')) return done(pre+'أنا مساعد الشركة/الموزّع 🤖');
     if(any('ربنا يوفقك','بالتوفيق','ربنا يبارك')) return done('آمين، ولك بالمثل 🙏');
@@ -12323,7 +13292,7 @@ function asstAnswerCtx(q,data,ctxIn){
     if(ctx.topic==='sales'&&any('وبكره','بكره'))
       return done(pre+'بكره لسه ما حصلش 😄 أقدر أقولك مبيعات النهارده وامبارح من البيانات المسجلة.',{topic:'sales'});
     if(greet) return done(greet+' أقدر أساعدك في إيه؟');
-    if(thanks) return done('العفو، تحت أمرك في أي وقت 🌹');
+    if(thanks) return done('العفو، تحت أمرك في أي وقت ❤️');
   }
   if(ctx.topic==='sales'&&has('وامبارح','امبارح','وامس','امس')&&!any('مبيعات اليوم','النهارده'))
     return done(pre+'مبيعات امبارح: '+money(data.yesterdaySales)+' ('+(data.yesterdayInvoices||0)+' فاتورة).',{topic:'sales'});
@@ -12380,7 +13349,11 @@ function asstAnswerCtx(q,data,ctxIn){
       +rows.slice(0,10).map(r=>r.name+' ('+r.stock+')').join('؛ ')+(rows.length>10?' …':'')+'.',{topic:'products'});
   }
   if(_cond&&any('فاتوره','فواتير')){
-    const rows=(data.invoices||[]).filter(r=>_cond.gt?Number(r.net)>_cond.v:Number(r.net)<_cond.v)
+    const _canc=new Set((data.invoices||[]).filter(r=>r.kind==='reversal'&&r.reversalOf!=null)
+      .map(r=>String(r.reversalOf)));
+    const rows=(data.invoices||[]).filter(r=>r.kind!=='reversal'&&!_canc.has(String(r.id))
+      &&(r.client!==null&&r.client!=='')
+      &&(_cond.gt?Number(r.net)>_cond.v:Number(r.net)<_cond.v))
       .sort((a,b)=>_cond.gt?b.net-a.net:a.net-b.net);
     if(!rows.length) return done(pre+'مفيش فواتير '+(_cond.gt?'فوق':'أقل من')+' '+money(_cond.v)+'.',{topic:'sales'});
     return done(pre+'فواتير '+(_cond.gt?'فوق':'أقل من')+' '+money(_cond.v)+' ('+rows.length+'): '
@@ -12398,14 +13371,15 @@ function asstAnswerCtx(q,data,ctxIn){
   // مديونية/عمولة بالاسم — نفس قاعدة التكرار والتشابه، أرقام البرنامج فقط.
   const _hitsOf=list=>{ const inQ=n=>{ const v=asstNorm(n);
       return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' ل'+v+' ')); };
-    let h=list.filter(r=>inQ(r.name));
+    let h=_longestOnly(list.filter(r=>inQ(r.name)));
     if(!h.length) h=list.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
       return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
     return h; };
   if(any('عموله','عمولته','عمولتها','عمولات')){
     const hits=_hitsOf(data.delegateSales||[]);
     const line=r=>'عمولة المندوب '+r.name+': '+money(r.comm)
-      +(r.payable!==undefined?'، المتبقي '+money(r.payable):'');
+      +(r.payable!==undefined?'، المتبقي '+money(r.payable):'')
+      +' (كل المسجل حتى النهارده، على المحصّل فعليًا فقط)';
     if(hits.length){
       if(hits.length===1) return done(pre+line(hits[0])+'.',{topic:'delegates',delegateName:hits[0].name});
       return done(pre+'اسم مكرر — لقيت '+hits.length+' مطابقات: '+hits.map(line).join('؛ ')+'.',{topic:'delegates'});
@@ -12428,7 +13402,11 @@ function asstAnswerCtx(q,data,ctxIn){
   if(any('اخر فاتوره','آخر فاتوره','احدث فاتوره')||(any('فاتوره')&&any('الاخيره','اخيره'))){
     const hits=_hitsOf(clients);
     if(hits.length){
-      const line=r=>{ const invs=(data.invoices||[]).filter(i=>asstNorm(i.client)===asstNorm(r.name)&&i.date)
+      const _cancelled=new Set((data.invoices||[]).filter(i=>i.kind==='reversal'&&i.reversalOf!=null)
+        .map(i=>String(i.reversalOf)));
+      const line=r=>{ const invs=(data.invoices||[]).filter(i=>asstNorm(i.client)===asstNorm(r.name)&&i.date
+            &&i.kind!=='reversal'&&!_cancelled.has(String(i.id))
+            &&(!data.today||i.date<=data.today))
           .sort((a,b)=>a.date<b.date?-1:1); const last=invs[invs.length-1];
         return last?('آخر فاتورة لـ'+r.name+': '+last.date+'، '+money(last.net)
           +(last.ref?'، رقم الفاتورة '+last.ref:'')):('مفيش فواتير مسجلة لـ'+r.name); };
@@ -12446,7 +13424,7 @@ function asstAnswerCtx(q,data,ctxIn){
     const _all=[...(data.clientSales||data.topSalesClients||[]).map(r=>({kind:'عميل',name:r.name,sales:r.sales,count:r.count})),
       ...(data.delegateSales||[]).map(r=>({kind:'مندوب',name:r.name,sales:r.sales,count:r.count}))];
     const _inQ=n=>{ const v=asstNorm(n); return v&&((' '+t+' ').includes(' '+v+' ')||(' '+t+' ').includes(' و'+v+' ')||(' '+t+' ').includes(' ل'+v+' ')); };
-    let _hits=_all.filter(r=>_inQ(r.name));
+    let _hits=_longestOnly(_all.filter(r=>_inQ(r.name)));
     if(!_hits.length){ // متشابه: أول كلمة من الاسم في السؤال
       _hits=_all.filter(r=>{ const w=asstNorm(r.name).split(' ')[0];
         return w&&w.length>2&&((' '+t+' ').includes(' '+w+' ')||(' '+t+' ').includes(' ل'+w+' ')||(' '+t+' ').includes(' و'+w+' ')); });
@@ -12614,7 +13592,7 @@ function asstAnswerCtx(q,data,ctxIn){
   if(any('تحديث')) return done(pre+'التحديث من «الإعدادات» ثم زر «البحث عن تحديثات» ⬆️');
   if(any('نسخه احتياطيه','نسخ احتياطي','تصدير','استيراد')) return done(pre+'النسخ الاحتياطي والتصدير والاستيراد في «الإعدادات» 💾');
   if(greet) return done(greet+' أقدر أساعدك في إيه؟');
-  if(thanks) return done('العفو، تحت أمرك في أي وقت 🌹');
+  if(thanks) return done('العفو، تحت أمرك في أي وقت ❤️');
   return done(pre+'مش فاهم قصدك بالظبط 🙏 تقصد: مبيعات اليوم؟ ولا مديونية عميل؟ ولا مخزون صنف؟',
     {topic:'unknown',suggest:['مبيعات اليوم','أكبر 5 عملاء مديونية','قربت تخلص']});
 }
@@ -12627,13 +13605,14 @@ const ASST_INTENTS={sales_total:'اجمالي مبيعات ',debt:'مديوني�
   top_debtors:'اكبر 5 عملاء مديونيه',top_sales:'اكبر 5 عملاء مبيعات',overdue:'فواتير متاخره كام',
   stagnant:'اصناف راكده',low_stock:'ايه اللي قرب يخلص',expenses:'المصروفات كام النهارده',
   clients_count:'عدد العملاء',products_count:'عدد الاصناف',delegates_count:'عدد المندوبين',
-  month_compare:'قارن الشهر بالشهر'};
+  month_compare:'قارن الشهر بالشهر',
+  delegate_month_compare:'قارن مبيعات المندوب آخر شهرين '};
 function asstIntentParse(modelText){
   const m=/\{[^{}]*\}/.exec(String(modelText||'')); if(!m) return null;
   let o; try{ o=JSON.parse(m[0]); }catch(e){ return null; }
   if(!o||!(o.intent in ASST_INTENTS)) return null;
   const name=String(o.name||'').replace(/[0-9٠-٩{}<>]/g,'').trim().slice(0,60);
-  const needName=['sales_total','debt','commission','last_invoice','phone','custody','stock','price'].includes(o.intent);
+  const needName=['sales_total','debt','commission','last_invoice','phone','custody','stock','price','delegate_month_compare'].includes(o.intent);
   if(needName&&!name) return null;
   return {intent:o.intent,name};
 }
@@ -12655,13 +13634,13 @@ function asstRenderChips(){ const c=document.getElementById('asstChips'); if(c) 
 function asstChip(q){ const quick=document.getElementById('asstQuick');
   if(quick&&quick.style.display!=='none'){ const i=document.getElementById('asstQuickInput'); if(i)i.value=q; asstQuickSend(); }
   else { const i=document.getElementById('asstInput'); if(i)i.value=q; asstSend(); } }
-function asstInit(){ asstVoiceRefresh(); asstRenderChips(); asstVoiceUi();
+function asstInit(){ try{ localStorage.removeItem('rikazAsstVoice'); }catch(e){} asstRenderChips();
   if(_asstInit) { const i=document.getElementById('asstInput'); if(i)i.focus(); return; } _asstInit=true;
   asstPush('bot','أهلًا بيك 👋');
   const i=document.getElementById('asstInput'); if(i)i.focus(); }
 // 1.3.5 بند 44: سؤال سريع Ctrl+K فوق أي شاشة، Esc أو ضغط بره يقفل
 function asstQuickOpen(){ const o=document.getElementById('asstQuick'); if(!o)return;
-  o.style.display='flex'; asstRenderChips(); asstVoiceUi();
+  o.style.display='flex'; asstRenderChips();
   const i=document.getElementById('asstQuickInput'); if(i){ i.value=''; i.focus(); } }
 function asstQuickClose(){ const o=document.getElementById('asstQuick'); if(o)o.style.display='none'; }
 function asstQuickKey(event){ if(event.key==='Enter') asstQuickSend(); else if(event.key==='Escape') asstQuickClose(); }
@@ -12670,10 +13649,10 @@ async function asstQuickSend(){ const i=document.getElementById('asstQuickInput'
   const log=document.getElementById('asstQuickLog');
   const push=(who,text)=>{ if(!log)return; const d=document.createElement('div'); d.textContent=text;
     d.style.cssText='padding:9px 13px;border-radius:12px;max-width:85%;line-height:1.7;'+(who==='me'?'align-self:flex-start;background:var(--g);color:#fff':'align-self:flex-end;background:var(--bgc2);border:1px solid var(--brd);color:var(--tx)');
-    log.appendChild(d); log.scrollTop=log.scrollHeight; if(who==='bot')asstSpeak(text); };
+    log.appendChild(d); log.scrollTop=log.scrollHeight; };
   push('me',q);
   const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
-  push('bot',await asstPackRephrase(q,r.text));
+  push('bot',r.text);
   if(r.ctx&&r.ctx.suggest){ const qc=document.getElementById('asstQuickChips'); if(qc)qc.innerHTML=asstChipsHtml(r.ctx.suggest); } }
 document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&String(e.key||'').toLowerCase()==='k'){ e.preventDefault(); asstQuickOpen(); }
@@ -12718,186 +13697,30 @@ function asstBallInit(){ const ball=document.getElementById('asstBall'); if(!bal
     if(ball.style.top) asstBallSave(asstBallPlace(ball,r.left,r.top)); }); }
 asstBallInit();
 
-// 1.3.15: الصوت المصري النسائي tiny-voca — يُنزَّل أول مرة على جهاز العميل
-// (ليس في المثبّت) ببصمة لكل ملف، ثم يعمل أوفلاين. الزر المتوهج بجانب
-// خانة الكتابة: ضغطة تبدأ التنزيل، وبعد الجاهزية يشغّل/يوقف القراءة.
-// بلا حزمة/عند أي فشل: صوت ويندوز العربي الاحتياطي.
-const ASST_VOICE_FILES=[
-  {path:'code/arz_frontend/__init__.py',size:491,sha256:'40dc0249e44006738683171d8763760813c675742d29e8073806f0349792c0aa',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/__init__.py'},
-  {path:'code/arz_frontend/clean.py',size:4198,sha256:'18c57b37904acd0f85a6896f3601f3a9bf5b15557fb5504fc61074b9e37c7ded',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/clean.py'},
-  {path:'code/arz_frontend/gender.py',size:86657,sha256:'61d5ef229e6592bee164a50bf6b257c2a65bc1be49366e5df6882873202cb5b2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/gender.py'},
-  {path:'code/arz_frontend/homographs.py',size:24021,sha256:'6beb4dc66a31d047da9dd36667c182992bc02f284a345705ab2c61b163157233',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/homographs.py'},
-  {path:'code/arz_frontend/latin.py',size:28094,sha256:'910b19a760a41fe176575f635c4fc984366780b3728c0f8a9236bd1bc75fd8f2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/latin.py'},
-  {path:'code/arz_frontend/lexdata.py',size:6371,sha256:'115edd15d170933cc1f5b2230f986fbf59ba2a5c6c57099d4b0d3462d9a42288',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/lexdata.py'},
-  {path:'code/arz_frontend/lexicon.py',size:25561,sha256:'a0b098419a1ef9089f7fbabcf72709f387878aca5e1c9a7175e13bd5b61698b2',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/lexicon.py'},
-  {path:'code/arz_frontend/normalize.py',size:49374,sha256:'d07b04d983ac6903cd03178bb81933849cf907b2a3f7b3fd0c0b68b82a6024da',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/normalize.py'},
-  {path:'code/arz_frontend/numbers.py',size:8467,sha256:'85424a5cf9966c551f8ede92d53ecbc6b08adf05cdf1aff719472a80a20075a3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/numbers.py'},
-  {path:'code/arz_frontend/phonemize.py',size:8841,sha256:'861561364b5b56496c983cdb382ecbd74c0f5727c1bb5913b10879a16d7b2311',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/phonemize.py'},
-  {path:'code/arz_frontend/pipeline.py',size:34291,sha256:'ddef7c700b7fa6d94a931e3c11ab8881501a988ba885c18a7c99916ff84b48ac',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/pipeline.py'},
-  {path:'code/arz_frontend/postprocess.py',size:11985,sha256:'019e46ea9ca1fc6430dc46b79d358d279f2b208c047bc9b9079bc88b5466b65c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/postprocess.py'},
-  {path:'code/arz_frontend/sandhi.py',size:28305,sha256:'b1c765b7e33a256f88bfe2c24553c70a8394890d09c3c7acad7f644adb3f7c39',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/sandhi.py'},
-  {path:'code/arz_frontend/variants.py',size:41066,sha256:'151c945b070972fa19a9c419d18c9d413fe6303b7d375e6717b2a860d6c2beee',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/variants.py'},
-  {path:'code/arz_frontend/vocab.py',size:5325,sha256:'6ceb3be661f7cdb866b74a98b438afbbe95df303eca3eb430308ec83acabe75c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/arz_frontend/vocab.py'},
-  {path:'code/dizione/__init__.py',size:2503,sha256:'24217fbe139a40de36a7cbb73dafb771559c87194c9ce9098e8e65b9d7f4a4f3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/__init__.py'},
-  {path:'code/dizione/__main__.py',size:1756,sha256:'7283fe453b4d25042748b617a0b5f436d2965dac1f2cddc2d1d6c859fff5a3b1',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/__main__.py'},
-  {path:'code/dizione/align.py',size:6351,sha256:'9c14ba39de859f8008df6138dbd8cbed50f254043ddadfd4ebfef1dd3ca9b794',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/align.py'},
-  {path:'code/dizione/convert.py',size:19987,sha256:'a88320f514615ec5e790983ddd800f9de6849af096fa36d0b4c962122d986405',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/convert.py'},
-  {path:'code/dizione/engine.py',size:14588,sha256:'2d85a4a9d6295c085caf3676a791e470b613abcf4ddaf284d6afce84288a1c1a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/engine.py'},
-  {path:'code/dizione/g2p.py',size:4096,sha256:'7eae21ddbb9722f45e68f514eeaf6720cec9b7b230b9215b2dd05b84a80ea79a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/g2p.py'},
-  {path:'code/dizione/homographs.py',size:9701,sha256:'3d194cedfaab6351e7f70690b22fe46ca30d29edac56ce0c07b0b19cf6eee2b9',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/homographs.py'},
-  {path:'code/dizione/morphology.py',size:10411,sha256:'4f529bc6f6e42f5ada13ff4abb9219559d0d405e999ed0814df117e08e679ced',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/morphology.py'},
-  {path:'code/dizione/normalize.py',size:86565,sha256:'1bc131f6de7afcdc713d162f9a5f186caf3f2a36b3d89a1887913530b8a09bf9',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/normalize.py'},
-  {path:'code/dizione/sentence.py',size:4895,sha256:'e2f973a67d7d681d6fc88a28d3337687b095da297dbfa2fcd7f0f1c2e131876b',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/sentence.py'},
-  {path:'code/dizione/symbols.py',size:2810,sha256:'e66f42fc7f14f7971151abd28b1c1c4c080e2697552a934ee445afd91e8ee879',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/symbols.py'},
-  {path:'code/dizione/tables.py',size:4439,sha256:'3ea77dd4ce7eb1c11af4ea59befff912c64ab0810c44048acd2f7ac4638ec567',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/tables.py'},
-  {path:'code/dizione/data/abbreviations.txt',size:3265,sha256:'89064821a56c06aa38756642b9774b561edc53399b433f2b2dbc07156c6df2f7',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/abbreviations.txt'},
-  {path:'code/dizione/data/chat.txt',size:2504,sha256:'6b8e80ffca0c15917aff103d5805a0a62b43d7e3fbce5a7c9a4ca0b707eec1ce',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/chat.txt'},
-  {path:'code/dizione/data/endings.txt',size:2657,sha256:'ce4ab4798e96b6adec09d3bd5d1d0413976460cb8d02092377d67bd18f34d9c3',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/endings.txt'},
-  {path:'code/dizione/data/exceptions.txt',size:8151,sha256:'978f6687c0c919b59ef391f29d64d2f82ef43d37150ef4b5a88a6c9394c1fcbd',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/exceptions.txt'},
-  {path:'code/dizione/data/function_words.txt',size:5845,sha256:'d74956771ca5dcd8247b2eb9c2ceadcf525ad3e6df621361071a3e1ee6f9e148',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/function_words.txt'},
-  {path:'code/dizione/data/homograph_fixes.txt',size:2880,sha256:'fcaa38ab846ed3f9122c90a027b770e59f37d46581295acb2a797f33e7e5e504',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/homograph_fixes.txt'},
-  {path:'code/dizione/data/homograph_rules.txt',size:2710,sha256:'7971282ac2f3ed80934881f4c9f9a2348b2f1e7634df6947cb5f1847a87782ec',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/homograph_rules.txt'},
-  {path:'code/dizione/data/letters.txt',size:406,sha256:'1cb533378c70c437b952b3938df48f5e94e18187bf612f4881b339ccf5b06882',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/letters.txt'},
-  {path:'code/dizione/data/phrases.txt',size:2506,sha256:'9cd5e6b2ed62cfe838738aae88287a163055ae09493a56568ccdd9daab9183bd',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/phrases.txt'},
-  {path:'code/dizione/data/units.txt',size:3342,sha256:'b1ebe3d00c9da9579e9d6dcef6cd6a843505c82f1553fa7ec111a740b7a06e5a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/dizione/data/units.txt'},
-  {path:'phonemizer/LICENSE.cmudict',size:1754,sha256:'bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/LICENSE.cmudict'},
-  {path:'phonemizer/LICENSE.homograph-data',size:11358,sha256:'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/LICENSE.homograph-data'},
-  {path:'phonemizer/align.json',size:29729,sha256:'864763dbd558a864950266b2c30627f1cad203e75062ee842ee63c653e823b75',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/align.json'},
-  {path:'phonemizer/g2p.json',size:834,sha256:'c518fd839ea0109c0b2b4f778c17506bf0d7653557b8b8c97a4c8dd9883d4432',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/g2p.json'},
-  {path:'phonemizer/g2p.npz',size:1840104,sha256:'eb3fd519ff00e72d850928d2fccb968adc36134bca2f3bda09de7e794c2ed01b',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/g2p.npz'},
-  {path:'phonemizer/homographs.json',size:51956,sha256:'9c3a96fcdf79fa27d1b3686dc6a507c37e4f754966928608ee9ddb617ba39192',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/homographs.json'},
-  {path:'phonemizer/lexicon.json',size:245,sha256:'4d67c1f94b86405a5b8766fb13b8cd92a1371204767dd709582a337e8e0ab334',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/lexicon.json'},
-  {path:'phonemizer/lexicon.tsv',size:3454357,sha256:'3fc930345c6b3cabc533981c4b212fa309eec83913fcdbd42919338270d64b06',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/lexicon.tsv'},
-  {path:'phonemizer/sources.json',size:213,sha256:'f4c54924d30a5bc0bc1e3d7b058adb924484b3fab8541bc8d8bcecfb028fdbad',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/phonemizer/sources.json'},
-  {path:'code/tiny_voca/text.py',size:16746,sha256:'e1c2378243e995096b77baa568d8c8f3b78310566b998fc145fdc673ea82924c',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/code/tiny_voca/text.py'},
-  {path:'tiny-voca-neural-egyptian-fp32.onnx',size:27285164,sha256:'f3099dc042bfb9c66d0f61802c23e11c0f601102c618a751deb3dee4e8716a64',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/tiny-voca-neural-egyptian-fp32.onnx'},
-  {path:'espeak-ng-arz.tar.gz',size:54125348,sha256:'d6d1c6444acd0263b2aebcebf87fe516e3a8708fed012af8607ecb8044e9030f',url:'https://huggingface.co/oddadmix/tiny-voca-neural-egyptian-code-switching/resolve/608ae27657690b44f18559a44f68b743e7c5604e/espeak-ng-arz.tar.gz'},
-  {path:'runtime/python-embed.zip',size:11094114,sha256:'8d3f33be9eb810f23c102f08475af2854e50484b8e4e06275e937be61ce3d2fb',url:'https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip'},
-  {path:'runtime/onnxruntime.whl',size:11331482,sha256:'19c2d843eb074f385e8bbb753a40df780511061a63f9def1b216bf53860223fb',url:'https://files.pythonhosted.org/packages/dd/80/76979e0b744307d488c79e41051117634b956612cc731f1028eb17ee7294/onnxruntime-1.20.1-cp312-cp312-win_amd64.whl'},
-  {path:'runtime/numpy.whl',size:12566858,sha256:'0d30c543f02e84e92c4b1f415b7c6b5326cbe45ee7882b6b77db7195fb971e3a',url:'https://files.pythonhosted.org/packages/a6/84/fa11dad3404b7634aaab50733581ce11e5350383311ea7a7010f464c0170/numpy-2.1.3-cp312-cp312-win_amd64.whl'},
-];
-const ASST_VOICE_TOTAL=ASST_VOICE_FILES.reduce((a,f)=>a+f.size,0);
-let _asstVoiceOn=false; try{ _asstVoiceOn=localStorage.getItem('rikazAsstVoice')==='1'; }catch(e){}
-let _asstVoiceReady=false,_asstVoiceBusy=false,_asstVoiceAudio=null;
-function asstVoicePick(voices){
-  const fem=/(female|woman|salma|hoda|layla|laila|amira|nour|noor|zeina|zainab|fatima|mariam|maryam|aisha|asma|dina|hala|rania|sara|sarah|hana|هبة|سلمى|هدى|ليلى|أميرة|نور|زينة|فاطمة|مريم|عائشة|دينا|هالة|رانيا|سارة|هنا)/i;
-  const score=v=>{ const lang=String(v.lang||'').toLowerCase().replace('_','-'); const name=String(v.name||'');
-    let sc=0; if(lang==='ar-eg')sc+=40; else if(lang.startsWith('ar'))sc+=20; else return -1;
-    if(fem.test(name))sc+=30; if(v.localService)sc+=5; if(/natural|neural/i.test(name))sc+=3; return sc; };
-  return (voices||[]).map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0]).map(x=>x[1])[0]||null; }
-function asstVoiceUi(pct,note){
-  const b=document.getElementById('asstVoiceBtn');
-  if(b) b.textContent=_asstVoiceBusy?('⬇️ جارٍ تنزيل الصوت '+Math.floor(pct||0)+'%'+(note?' — '+note:''))
-    :(!_asstVoiceReady?('⬇️ تنزيل الصوت المصري ('+Math.round(ASST_VOICE_TOTAL/1000000)+' ميجا)')
-    :(_asstVoiceOn?'🔊 قراءة صوتية':'🔇 قراءة صوتية'));
-  const q=document.getElementById('asstQuickVoiceBtn');
-  if(q)q.textContent=_asstVoiceOn?'🔊':'🔇'; }
-async function asstVoiceRefresh(){
-  try{ const st=await invoke('voice_pack_status',{files:ASST_VOICE_FILES});
-    _asstVoiceReady=!!(st&&st.ready); }catch(e){ _asstVoiceReady=false; }
-  asstVoiceUi(); return _asstVoiceReady; }
-// 1.3.22: التنزيل من Rust (curl.exe) لا من fetch داخل المتصفح الداخلي.
-// السبب الجذري للتوقف الحتمي عند 71%: python.org وfiles.pythonhosted.org
-// لا يرسلان Access-Control-Allow-Origin، فيحجب CORS أول ملف غير
-// HuggingFace ‏(runtime/python-embed.zip = 71.4% بالضبط) في كل استئناف.
-// curl خارج المتصفح: لا CORS ولا CSP، ويستأنف من الجزء المحفوظ (-C -)،
-// والتقدم يُقرأ من حجم الأجزاء على القرص أثناء التنزيل.
-async function asstVoiceDownload(){
-  if(_asstVoiceBusy) return {status:'busy'};
-  _asstVoiceBusy=true; asstVoiceUi(0);
-  let doneBytes=0;
-  try{
-    for(const f of ASST_VOICE_FILES){
-      let begin=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
-      if(begin&&begin.installed){ doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL); continue; }
-      let failures=0, lastPart=Number(begin&&begin.partBytes)||0;
-      for(;;){
-        const poll=setInterval(async()=>{
-          try{ const st=await invoke('voice_pack_status',{files:ASST_VOICE_FILES});
-            if(st&&st.totalBytes) asstVoiceUi(st.downloadedBytes*100/st.totalBytes);
-          }catch(e){}
-        },1000);
-        try{
-          await invoke('voice_file_download',{path:f.path,sha256:f.sha256,size:f.size,url:f.url});
-          clearInterval(poll);
-          asstVoiceUi((doneBytes+f.size)*100/ASST_VOICE_TOTAL,'تحقق');
-          await invoke('voice_file_finalize',{path:f.path,sha256:f.sha256,size:f.size});
-          break;
-        }catch(e){
-          clearInterval(poll);
-          const b2=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
-          if(b2&&b2.installed) break;
-          const part=Number(b2&&b2.partBytes)||0;
-          if(part>lastPart) failures=0;
-          lastPart=part;
-          failures++;
-          if(failures>12) throw e;
-          asstVoiceUi((doneBytes+part)*100/ASST_VOICE_TOTAL,'إعادة محاولة '+failures);
-          await new Promise(r=>setTimeout(r,Math.min(15000,1000*Math.pow(2,failures-1))));
-        }
-      }
-      doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL);
-    }
-    showToast('جارٍ تجهيز الصوت المصري…');
-    asstVoiceUi(100,'تجهيز');
-    await invoke('voice_pack_prepare');
-    _asstVoiceReady=true; _asstVoiceOn=true;
-    try{ localStorage.setItem('rikazAsstVoice','1'); }catch(e){}
-    showToast('الصوت المصري جاهز ✓');
-    asstSpeak('تمام، الصوت المصري جاهز، وهقرأ الردود بيه.');
-    return {status:'ready'};
-  }catch(e){
-    showToast('❌ توقف تنزيل الصوت — اضغط الزر للاستئناف من حيث وقف');
-    return {status:'failed',error:String(e&&e.message||e)};
-  }finally{ _asstVoiceBusy=false; asstVoiceUi(); }
-}
-function asstVoiceToggle(){
-  if(!_asstVoiceReady&&!_asstVoiceBusy){ asstVoiceDownload(); return; }
-  _asstVoiceOn=!_asstVoiceOn;
-  try{ localStorage.setItem('rikazAsstVoice',_asstVoiceOn?'1':'0'); }catch(e){}
-  if(!_asstVoiceOn){ try{ speechSynthesis.cancel(); }catch(e){}
-    if(_asstVoiceAudio){ try{ _asstVoiceAudio.pause(); }catch(e){} _asstVoiceAudio=null; } }
-  asstVoiceUi();
-  if(_asstVoiceOn) asstSpeak('تمام، هقرأ الردود بالصوت المصري.'); }
-function asstSpeakFallback(clean){
-  if(!('speechSynthesis' in window))return;
-  try{ speechSynthesis.cancel();
-    const voice=asstVoicePick(speechSynthesis.getVoices());
-    const parts=clean.match(/[^.!؟\n]{1,180}(?:[.!؟]+|$)/g)||[clean];
-    parts.forEach(part=>{ const u=new SpeechSynthesisUtterance(part.trim());
-      u.lang=(voice&&voice.lang)||'ar-EG'; if(voice)u.voice=voice;
-      u.rate=0.95; u.pitch=1.05; speechSynthesis.speak(u); });
-  }catch(e){} }
-async function asstSpeak(text){ if(!_asstVoiceOn)return;
-  const clean=String(text||'').replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF*_#>|]/gu,' ').replace(/\s+/g,' ').trim();
-  if(!clean)return;
-  if(_asstVoiceReady){
-    try{
-      if(_asstVoiceAudio){ _asstVoiceAudio.pause(); _asstVoiceAudio=null; }
-      const b64=await invoke('voice_speak',{text:clean});
-      const bin=atob(b64); const bytes=new Uint8Array(bin.length);
-      for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-      const url=URL.createObjectURL(new Blob([bytes],{type:'audio/wav'}));
-      _asstVoiceAudio=new Audio(url);
-      _asstVoiceAudio.onended=()=>{ URL.revokeObjectURL(url); _asstVoiceAudio=null; };
-      await _asstVoiceAudio.play();
-      return;
-    }catch(e){ /* الصوت المصري تعثر: الاحتياطي يقرأ */ }
-  }
-  asstSpeakFallback(clean); }
-try{ if('speechSynthesis' in window) speechSynthesis.onvoiceschanged=()=>{}; }catch(e){}
+// 1.3.30: voice removed by owner decision (device reader spoke English
+// numbers only). Assistant is text-only; notification sounds unchanged.
 function asstPush(who,text){ const log=document.getElementById('asstLog'); if(!log)return;
   const d=document.createElement('div'); d.textContent=text;
   d.style.cssText='padding:9px 13px;border-radius:12px;max-width:85%;line-height:1.7;'+(who==='me'?'align-self:flex-start;background:var(--g);color:#fff':'align-self:flex-end;background:var(--bgc2);border:1px solid var(--brd);color:var(--tx)');
-  log.appendChild(d); log.scrollTop=log.scrollHeight; if(who==='bot')asstSpeak(text); }
+  log.appendChild(d); log.scrollTop=log.scrollHeight; }
+let _asstDataCache=null,_asstDataCacheKey='',_asstDataFlight=null,_asstDataFlightKey='';
 async function asstData(){
+  const _key=(typeof DATA_VER!=='undefined'?DATA_VER:0)+'|'+td();
+  if(_asstDataCache&&_asstDataCacheKey===_key) return _asstDataCache;
+  if(_asstDataFlight&&_asstDataFlightKey===_key) return _asstDataFlight;
+  _asstDataFlight=asstDataCompute(); _asstDataFlightKey=_key;
+  let _d; try{ _d=await _asstDataFlight; }finally{ if(_asstDataFlightKey===_key){_asstDataFlight=null;_asstDataFlightKey='';} }
+  // cache only if nothing changed while computing
+  if(((typeof DATA_VER!=='undefined'?DATA_VER:0)+'|'+td())===_key){ _asstDataCache=_d; _asstDataCacheKey=_key; }
+  return _d; }
+async function asstDataCompute(){
   try{ await acctRefreshStockDerived(); }catch(e){}
   let todaySales=0,todayInvoices=0,yesterdaySales=0,yesterdayInvoices=0,frozenNote=''; let _custody=[]; let expensesToday=0,expensesTotal=0;
   // note 43 compound questions: month-vs-month (same elapsed days),
   // overdue (acctAging 90d, same as report), top sales clients, last sale.
   let monthCompare={curSales:0,curCount:0,prevSales:0,prevCount:0};
   let overdue={days:90,invoices:0,clients:0,amount:0,rows:[]};
-  let topSalesClients=[]; let clientSales=[]; let delegateSales=[]; const _lastSale=new Map(); let periods={}; let _invoices=[];
+  let topSalesClients=[]; let clientSales=[]; let delegateSales=[]; let _compare2m=null; let _delegateRoutes=null; let _delegatePeriods=null; let _clientPeriods=null; let _delegateClients=null; let _suppliers=[]; let _supplierRows=null; let _routes=[]; let _returnsRows=[]; let _collectionsRows=[]; let _expensesRows=[]; const _lastSale=new Map(); let periods={}; let _invoices=[];
   try{ const book=await acctLoadBook();
     const led=acctClientLedger(book,{from:td(),to:td(),bl:'history'});
     todaySales=led.total.sales; todayInvoices=led.total.count;
@@ -12917,6 +13740,7 @@ async function asstData(){
     const _prevLast=new Date(_now.getFullYear(),_now.getMonth(),0).getDate();
     const _prevFrom=_prev.getFullYear()+'-'+_pad(_prev.getMonth()+1)+'-01';
     const _prevTo=_prev.getFullYear()+'-'+_pad(_prev.getMonth()+1)+'-'+_pad(Math.min(_now.getDate(),_prevLast));
+    const _prevMonthEnd=_prev.getFullYear()+'-'+_pad(_prev.getMonth()+1)+'-'+_pad(_prevLast);
     const _curLed=acctClientLedger(book,{from:_curFrom,to:td(),bl:'history'});
     const _prevLed=acctClientLedger(book,{from:_prevFrom,to:_prevTo,bl:'history'});
     monthCompare={curSales:_curLed.total.sales,curCount:_curLed.total.count,
@@ -12929,28 +13753,211 @@ async function asstData(){
       amount:Math.round(_ovAmt*100)/100,
       rows:_aging.overdueRows.slice().sort((a,b)=>b.debit-a.debit)
         .map(r=>({name:r.name,debit:r.debit,oldestAge:r.oldestAge}))};
-    clientSales=acctClientLedger(book,{bl:'history'}).rows
-      .map(r=>({name:r.name,sales:r.sales,count:r.count,returns:r.returnsGross}));
+    const _clientRows=acctClientLedger(book,{to:td(),bl:'history'}).rows;
+    clientSales=_clientRows.map(r=>({name:r.name,sales:r.sales,count:r.count,returns:r.returnsGross}));
+    // 1.3.29 routes = the route report itself: default period (current
+    // month to today), document-route snapshot attribution from the
+    // delegate ledger, debt/credit/frozen/orphan from the client ledger
+    // rows that had movement in that period (as the report table shows).
+    const _routeMap=new Map();
+    acctDelegateLedger(book,_curFrom,td()).rows.forEach(r=>r.routes.forEach(rt=>{
+      const x=_routeMap.get(rt.route)||{route:rt.route,sales:0,returns:0,paid:0,count:0};
+      x.sales=Math.round((x.sales+(Number(rt.sales)||0))*100)/100;
+      x.returns=Math.round((x.returns+(Number(rt.returnsGross)||0))*100)/100;
+      x.paid=Math.round((x.paid+(Number(rt.paid)||0))*100)/100;
+      x.count+=Number(rt.count)||0; _routeMap.set(rt.route,x); }));
+    // A route with debt but NO movement in the report period must not
+    // vanish: seed every registered client's route too, with zero
+    // period figures, so its debt is shown and labelled no-movement.
+    (book.clients||[]).forEach(c=>{ const rt=String(c.route||'').trim();
+      if(rt&&!_routeMap.has(rt))
+        _routeMap.set(rt,{route:rt,sales:0,returns:0,paid:0,count:0,noMovement:true}); });
+    _routes=[..._routeMap.values()].map(x=>{
+      const led=acctClientLedger(book,{to:td(),route:x.route,bl:'history'});
+      const act=led.rows;
+      const _perLed=acctClientLedger(book,{from:_curFrom,to:td(),route:x.route,bl:'history'});
+      return {...x,periodLabel:'الشهر الحالي حتى اليوم',from:_curFrom,to:td(),
+        clients:_perLed.rows.filter(r=>r.docCount>0).length,
+        debtLabel:'مديونية حالية لعملاء الخط',
+        debt:Math.round(act.reduce((a,r)=>a+Math.max(0,Number(r.closing)||0),0)*100)/100,
+        credit:Math.round(act.reduce((a,r)=>a+Math.max(0,-(Number(r.closing)||0)),0)*100)/100,
+        frozenNames:act.filter(r=>r.frozen&&(r.closing||r.movement)).map(r=>r.name),
+        orphanNames:act.filter(r=>r.orphan&&(r.closing||r.docCount)).map(r=>r.name)}; })
+      .filter(x=>x.count||x.sales||x.debt||x.credit)
+      .sort((a,b)=>b.debt-a.debt);
+    const _supLine=(name,l,orphan)=>({name,orphan:!!orphan,balance:l.balance,
+      opening:Math.round((l.opening+l.openingStock)*100)/100,purchases:l.purchases,
+      returns:l.returns,cashBack:l.cashBack,
+      paid:Math.round((l.paidAtPurchase+l.payments)*100)/100});
+    _suppliers=(book.suppliers||[]).map(sup=>({..._supLine(sup.name,
+        acctSupplierLedger(sup.id,book,null,null),false),phone:sup.phone||''}))
+      .concat(acctSupplierOrphans(book).map(o=>_supLine('مورد يتيم ('+o.supplierId+')',
+        acctSupplierLedger(acctId(o.supplierId),book,null,null),true)));
+    const _supById=new Map((book.suppliers||[]).map(x=>[acctKey(x.id),x.name]));
+    const _supName=r=>_supById.get(acctKey(r.supplierId))||('مورد يتيم ('+r.supplierId+')');
+    _supplierRows={
+      purchases:(book.purchases||[]).map(r=>({supplier:_supName(r),date:isoDate(r.date)||'',
+        net:Number(r.net)||0,paid:Number(r.paid)||0,kind:r.kind||''})),
+      payments:(book.supplierPayments||[]).map(r=>({supplier:_supName(r),
+        date:isoDate(r.date)||'',amount:Number(r.amount)||0})),
+      returns:(book.purchaseReturns||[]).map(r=>({supplier:_supName(r),
+        date:isoDate(r.date)||'',total:Number(r.total)||0}))};
+    // 1.3.29 dated rows are ledger-faithful: reversals included signed,
+    // no-client collections marked null (the ledger skips them), orphan
+    // and frozen named, expense item name carried for «مصروفات الضرايب».
+    const _clById=new Map((book.clients||[]).map(c=>[acctKey(c.id),c]));
+    const _dlById=new Map((book.delegates||[]).map(d=>[acctKey(d.id),d]));
+    const _who=r=>{ if(r.clientId===null||r.clientId===undefined||r.clientId==='')
+        return {client:null,clientId:null,orphan:false,frozen:false};
+      const c=_clById.get(acctKey(r.clientId));
+      const fd=c?acctFreezeDate(c):null; const d=isoDate(r.date);
+      return {client:c?c.name:('عميل يتيم ('+r.clientId+')'),clientId:r.clientId,orphan:!c,
+        frozen:!!(fd&&d&&d>=fd)}; };
+    // delegate attribution exactly as acctDelegateLedger.attr: header
+    // delegate, else frozen-none = none, else the client's delegate.
+    const _attrId=r=>{
+      if(r.delegateId!==null&&r.delegateId!==undefined&&r.delegateId!=='') return r.delegateId;
+      if(r.delegateFrozenNone) return null;
+      const c=_clById.get(acctKey(r.clientId)); return c?c.delegateId:null; };
+    const _dlName=r=>{ const did=_attrId(r);
+      if(did===null||did===undefined||did==='') return 'بلا مندوب';
+      const d=_dlById.get(acctKey(did));
+      return d?d.name:('مندوب يتيم ('+did+')'); };
+    const _invById=new Map((book.invoices||[]).map(i=>[acctKey(i.id),i]));
+    _returnsRows=(book.returns||[]).flatMap(r=>
+      acctReturnAllocations(r,_invById).map(a=>({date:isoDate(r.date)||'',docId:r.id,
+        total:Number(a.gross)||0,netDeducted:Number(a.net)||0,
+        kind:r.kind||'',reversalOf:r.reversalOf??null,
+        delegate:_dlName(a.inv||r),delegateId:_attrId(a.inv||r),..._who(r)})));
+    _collectionsRows=(book.collections||[]).map(r=>({date:isoDate(r.date)||'',
+      amount:Number(r.amount)||0,kind:r.kind||'',reversalOf:r.reversalOf??null,
+      delegate:_dlName(r),delegateId:_attrId(r),..._who(r)}));
+    const _expItem=new Map((book.expenseItems||[]).map(x=>[acctKey(x.id),x.name]));
+    _expensesRows=(book.expenses||[]).map(r=>({date:isoDate(r.date)||'',
+      amount:Number(r.amount)||0,kind:r.kind||'',
+      name:_expItem.get(acctKey(r.expenseItemId))||r.itemName||''}));
     topSalesClients=clientSales.filter(r=>Number(r.sales)>0).sort((a,b)=>b.sales-a.sales)
       .map(r=>({name:r.name,sales:r.sales}));
-    delegateSales=acctDelegateLedger(book,null,null).rows
+    // مقارنة آخر شهرين (مثال المالك): ثلاث نوافذ من دفتر المندوب
+    // والعميل نفسهما — الشهر الأول كاملًا، نفس أيام الشهر الثاني منه،
+    // والشهر الثاني حتى اليوم. الإسناد (مندوب الفاتورة أو مندوب
+    // العميل عند غيابه) والمجمّد واليتيم كما في الدفتر حرفيًا.
+    {
+      const _fig=r=>({sales:r.sales,count:r.count,collections:r.paid,
+        returns:r.returnsGross,comm:Number(r.comm)||0,frozenSales:Number(r.frozenSales)||0});
+      const _merge=(prev,prevSame,cur,key)=>{
+        const m=new Map();
+        const put=(rows,w)=>rows.forEach(r=>{ const k=String(r[key]);
+          if(!m.has(k)) m.set(k,{name:r.name,orphan:!!r.orphan,frozen:!!r.frozen,prev:{},prevSame:{},cur:{}});
+          m.get(k)[w]=_fig(r); });
+        put(prev,'prev'); put(prevSame,'prevSame'); put(cur,'cur');
+        return [...m.values()];
+      };
+      const _dPrev=acctDelegateLedger(book,_prevFrom,_prevMonthEnd);
+      const _dSame=acctDelegateLedger(book,_prevFrom,_prevTo);
+      const _dCur=acctDelegateLedger(book,_curFrom,td());
+      const _cPrev=acctClientLedger(book,{from:_prevFrom,to:_prevMonthEnd,bl:'history'});
+      const _cSame=acctClientLedger(book,{from:_prevFrom,to:_prevTo,bl:'history'});
+      const _cCur=acctClientLedger(book,{from:_curFrom,to:td(),bl:'history'});
+      _compare2m={prevLabel:'الشهر اللي فات كامل',curLabel:'الشهر الحالي حتى اليوم',
+        prevFrom:_prevFrom,prevTo:_prevMonthEnd,prevSameTo:_prevTo,
+        curFrom:_curFrom,curTo:td(),
+        delegates:_merge(_dPrev.rows,_dSame.rows,_dCur.rows,'key'),
+        clients:_merge(_cPrev.rows,_cSame.rows,_cCur.rows,'key'),
+        total:{prev:_fig(_cPrev.total),prevSame:_fig(_cSame.total),
+          cur:{..._fig(_cCur.total),comm:Number(_dCur.total.comm)||0}}};
+      _compare2m.total.prev.comm=Number(_dPrev.total.comm)||0;
+      _compare2m.total.prevSame.comm=Number(_dSame.total.comm)||0;
+    }
+    {
+      const _win=(from,to)=>acctDelegateLedger(book,from,to).rows.map(r=>({
+        name:r.name,orphan:!!r.orphan,sales:r.sales,count:r.count,
+        collections:r.paid,returns:r.returnsGross,comm:r.comm,
+        frozenSales:Number(r.frozenSales)||0,
+        routes:(r.routes||[]).map(rt=>({route:rt.route,sales:rt.sales,
+          paid:rt.paid,returns:rt.returnsGross,count:rt.count}))}));
+      const _agoD=n=>{ const d=new Date(_now); d.setDate(d.getDate()-n);
+        return d.getFullYear()+'-'+_pad(d.getMonth()+1)+'-'+_pad(d.getDate()); };
+      const _pwD=_now.getDay();
+      _delegatePeriods={month:_win(_curFrom,td()),prevMonth:_win(_prevFrom,_prevMonthEnd),
+        last30:_win(_agoD(29),td()),week:_win(_agoD(6),td()),
+        prevWeek:_win(_agoD(((_pwD+1)%7)+7),_agoD(((_pwD+1)%7)+1)),
+        last3m:_win(_agoD(89),td()),year:_win(_now.getFullYear()+'-01-01',td()),
+        all:_win(null,td())};
+      _delegateRoutes={month:{label:'الشهر الحالي حتى اليوم',rows:_delegatePeriods.month},
+        prevMonth:{label:'الشهر اللي فات كامل',rows:_delegatePeriods.prevMonth},
+        last30:{label:'آخر 30 يوم',rows:_delegatePeriods.last30},
+        all:{label:'كل المسجل حتى اليوم',rows:_delegatePeriods.all}};
+    }
+    {
+      const _agoC=n=>{ const d=new Date(_now); d.setDate(d.getDate()-n);
+        return d.getFullYear()+'-'+_pad(d.getMonth()+1)+'-'+_pad(d.getDate()); };
+      const _cwin=(from,to)=>acctClientLedger(book,{from,to,bl:'history'}).rows
+        .map(r=>({name:r.name,orphan:!!r.orphan,frozen:!!r.frozen,sales:r.sales,
+          count:r.count,collections:r.paid,returns:r.returnsGross,debt:r.closing}));
+      _clientPeriods={month:_cwin(_curFrom,td()),prevMonth:_cwin(_prevFrom,_prevMonthEnd),
+        last30:_cwin(_agoC(29),td()),all:_cwin(null,td())};
+      // customer sales/collections inside one delegate: same attribution
+      // as the delegate ledger (header delegate, else client's delegate;
+      // returns to the linked invoice's seller), grouped by customer.
+      const _dcWin=(from,to)=>{
+        const inP=d=>d&&(!from||d>=from)&&(!to||d<=to);
+        const m=new Map();
+        const row=(did,cid)=>{ const k=String(did)+'|'+String(cid);
+          if(!m.has(k)){ const d=did==null?null:_dlById.get(acctKey(did));
+            const c=_clById.get(acctKey(cid));
+            m.set(k,{delegate:d?d.name:(did==null?'بلا مندوب':'مندوب يتيم ('+did+')'),
+              client:c?c.name:('عميل يتيم ('+cid+')'),orphan:!c,
+              sales:0,count:0,collections:0,returns:0}); }
+          return m.get(k); };
+        (book.invoices||[]).forEach(inv=>{ const d=isoDate(inv.date);
+          if(!inP(d)||inv.clientId==null||inv.clientId==='') return;
+          const r=row(_attrId(inv),inv.clientId);
+          r.sales=Math.round((r.sales+(Number(inv.net)||0))*100)/100;
+          r.collections=Math.round((r.collections+(Number(inv.paid)||0))*100)/100;
+          r.count+=(inv.kind==='reversal'?-1:1); });
+        (book.collections||[]).forEach(c=>{ const d=isoDate(c.date);
+          if(!inP(d)||c.clientId==null||c.clientId==='') return;
+          const r=row(_attrId(c),c.clientId);
+          r.collections=Math.round((r.collections+(Number(c.amount)||0))*100)/100; });
+        _returnsRows.forEach(r=>{ if(!inP(r.date)||r.clientId==null) return;
+          const x=row(r.delegateId,r.clientId);
+          x.returns=Math.round((x.returns+(Number(r.total)||0))*100)/100; });
+        return [...m.values()];
+      };
+      _delegateClients={month:_dcWin(_curFrom,td()),prevMonth:_dcWin(_prevFrom,_prevMonthEnd),
+        last30:_dcWin(_agoC(29),td()),all:_dcWin(null,td())};
+    }
+    delegateSales=acctDelegateLedger(book,null,td()).rows
       .filter(r=>r.delegateId!==null&&r.delegateId!==undefined&&!r.orphan)
       .map(r=>({name:r.name,sales:r.sales,count:r.count,comm:r.comm,payable:r.payable}));
     // بند 44: فترات جاهزة بنفس دفتر التقارير + قائمة فواتير للشرط الرقمي
     const _iso=d=>d.getFullYear()+'-'+_pad(d.getMonth()+1)+'-'+_pad(d.getDate());
     const _ago=n=>{ const d=new Date(_now); d.setDate(d.getDate()-n); return _iso(d); };
-    const _per=(from,to)=>{ const L=acctClientLedger(book,{from,to,bl:'history'}).total;
-      return {sales:L.sales,count:L.count,returns:L.returnsGross,
+    const _per=(from,to)=>{ const led=acctClientLedger(book,{from,to,bl:'history'});
+      const L=led.total;
+      const fz=led.rows.filter(r=>r.frozen&&r.docCount).map(r=>r.name);
+      const or=led.rows.filter(r=>r.orphan&&r.docCount).map(r=>r.name);
+      const _bits=[];
+      if(fz.length) _bits.push('شامل مجمّد موسوم: '+fz.join('، '));
+      if(or.length) _bits.push('شامل عميل يتيم: '+or.join('، '));
+      const note=_bits.length?' ('+_bits.join('؛ ')+' — كما في دفتر البرنامج)':'';
+      return {sales:L.sales,count:L.count,returns:L.returnsGross,note,
+        retCount:L.retCount,frozenNames:fz,orphanNames:or,
         collections:Math.round((L.collections+L.paidOnInvoices)*100)/100,
         expenses:(book.expenses||[]).filter(e=>{ const d=isoDate(e.date); return d&&d>=from&&d<=to; })
           .reduce((s2,e)=>s2+(Number(e.amount)||0),0)}; };
-    const _prevMonthEnd=_iso(new Date(_now.getFullYear(),_now.getMonth(),0));
+    const _dow=_now.getDay(); // Saturday-start week, as the assistant labels it
+    const _pwTo=_ago(((_dow+1)%7)+1), _pwFrom=_ago(((_dow+1)%7)+7);
     periods={week:_per(_ago(6),td()),month:_per(_curFrom,td()),prevMonth:_per(_prevFrom,_prevMonthEnd),
-      last30:_per(_ago(29),td()),last3m:_per(_ago(89),td()),
+      last30:_per(_ago(29),td()),last3m:_per(_ago(89),td()),prevWeek:_per(_pwFrom,_pwTo),
       year:_per(_now.getFullYear()+'-01-01',td())};
-    const _clName=new Map((book.clients||[]).map(c=>[acctKey(c.id),c.name]));
-    _invoices=(book.invoices||[]).filter(inv=>inv.kind!=='reversal')
-      .map(inv=>({client:_clName.get(acctKey(inv.clientId))||'',net:Number(inv.net)||0,date:isoDate(inv.date)||'',ref:String(inv.refNum||'')}));
+    _invoices=(book.invoices||[])
+      .map(inv=>({id:inv.id,kind:inv.kind||'',reversalOf:inv.reversalOf??null,
+        net:Number(inv.net)||0,paid:Number(inv.paid)||0,date:isoDate(inv.date)||'',
+        ref:String(inv.refNum||''),route:inv.route?String(inv.route)
+          :String((_clById.get(acctKey(inv.clientId))||{}).route||''),
+        delegate:_dlName(inv),delegateId:_attrId(inv),..._who(inv)}));
     (book.invoices||[]).forEach(inv=>{ const d=isoDate(inv.date); if(!d||d>td()) return;
       (inv.items||[]).forEach(it=>{ const k=it.prodId!=null&&it.prodId!==''?('id:'+it.prodId):('name:'+String(it.name||''));
         if(!_lastSale.has(k)||d>_lastSale.get(k)) _lastSale.set(k,d); }); });
@@ -12960,9 +13967,9 @@ async function asstData(){
     const c=C.clients.find(x=>acctSameId(x.id,cid));
     const name=c?c.name:('عميل يتيم ('+cid+')');
     if(!(c&&c.blacklisted)&&r>0&&(!topDebtor||r>topDebtor.remain)) topDebtor={name,remain:r}; }); }catch(e){}
-  const _clients=C.clients.map(c=>({name:c.name,phone:c.phone||'',remain:clRemain(c.id),blacklisted:!!c.blacklisted}));
+  const _clients=C.clients.map(c=>({id:c.id,name:c.name,phone:c.phone||'',route:c.route||'',remain:clRemain(c.id),blacklisted:!!c.blacklisted}));
   return {todaySales,todayInvoices,yesterdaySales,yesterdayInvoices,expensesToday,expensesTotal,frozenNote,topDebtor,totalDebt:(typeof totalDebt==='function'?totalDebt():0),
-    monthCompare,overdue,topSalesClients,clientSales,delegateSales,periods,invoices:_invoices,
+    monthCompare,compare2m:_compare2m,delegateRoutes:_delegateRoutes,delegatePeriods:_delegatePeriods,clientPeriods:_clientPeriods,delegateClients:_delegateClients,overdue,topSalesClients,clientSales,delegateSales,periods,invoices:_invoices,suppliers:_suppliers,supplierRows:_supplierRows,routes:_routes,returnsRows:_returnsRows,collectionsRows:_collectionsRows,expensesRows:_expensesRows,today:td(),
     debtRank:_clients.filter(c=>!c.blacklisted)
       .map(({name,remain})=>[Number(remain),name]).filter(([v])=>v>0)
       .sort((x,y)=>y[0]-x[0]).map(([remain,name])=>({name,remain})),
@@ -12971,11 +13978,11 @@ async function asstData(){
       return {name:p.name,price:p.price,
       stockDerived:(p._stockDerived!==undefined&&p._stockDerived!==null)?p._stockDerived:p.stock,
       minStock:p.minStock,lastSaleDays:_ls?acctAgeDays(_ls,td()):null}; }),
-    delegates:C.delegates.map(d=>({name:d.name})),custody:_custody};
+    delegates:C.delegates.map(d=>({id:d.id,name:d.name})),custody:_custody};
 }
 async function asstAsk(q){ asstInit(); asstPush('me',q);
   const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
-  asstPush('bot',await asstPackRephrase(q,r.text));
+  asstPush('bot',r.text);
   if(r.ctx&&r.ctx.suggest){ const c=document.getElementById('asstChips'); if(c)c.innerHTML=asstChipsHtml(r.ctx.suggest); } }
 async function asstSend(){ const i=document.getElementById('asstInput'); if(!i)return; const q=i.value.trim(); if(!q){ asstPush('bot',asstAnswer('',{})); return; } i.value=''; await asstAsk(q); }
 
@@ -13161,6 +14168,7 @@ async function asstResolve(q,data,ctx){
   return r;
 }
 async function asstPackRephrase(question,programText){
+  if(String(programText||'').trim()===ASST_IDENTITY) return programText;
   try{
     const s=_asstPackState||await asstPackStatus();
     if(!s||!s.installed) return programText;
@@ -13197,6 +14205,7 @@ const _startupTimings={};
 let _bootDeferredLocked=false; // 1.3.23: boot migrations deferred while licence-locked; activation reloads to run them
 function _bootMark(k){ try{ _startupTimings[k]=Math.round((typeof performance!=='undefined'?performance.now():Date.now())-_bootT0); }catch(e){} }
 function startupDiagnostics(){ return {timingsMs:Object.assign({},_startupTimings), version:(typeof APP_VERSION!=='undefined'?APP_VERSION:'')}; }
+let _bootDeferred=null;
 async function boot() {
   _bootMark('bootStart');
   try{ _wrapReportGens(); }catch(e){}
@@ -13272,25 +14281,35 @@ async function boot() {
     if (!C.settings.nextFinId) C.settings.nextFinId=1;
     try{ await counterLoad(); }catch(e){}
     try{ await ensureBackupKey(C.settings); }catch(e){} // key exists before any backup/import, so a failed import writes nothing
-    prog(60,'تحميل بيانات الممولين ()...');
-    try{ await finLoadAll(); }catch(e){ console.warn('[BOOT] finLoadAll deferred:',e); }
     licEnforce();
-    prog(65,'بناء ذاكرة الأرصدة (شامل المرتجعات)...');
-    try{ await rebuildAllBalances(); }catch(e){ console.warn('[BOOT] balances deferred:',e); }
-    try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
-    setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),8000);
-    _abTimer=setInterval(()=>_externalEntry(()=>autoBackupKickoff()), 60*60*1000);
-    prog(85,'فحص سلامة البيانات...');
-    loadHCLog();
-    try{ await runHealthCheck(true); }catch(e){ console.warn('[BOOT] health check deferred:',e); }
-    _reportBadRows();
+    // 1.3.30 direct open: login shows as soon as settings+licence are
+    // known; financiers/balances/stock/health finish behind it. doLogin
+    // awaits _bootDeferred before initApp, so no screen ever shows
+    // half-built figures — the wait is visible, not a black screen.
     pwRefreshNotice();
     updateStart();
     notifyRender();
     prog(100,'جاهز ✓');
-    _bootMark('ready');
+    _bootMark('loginShown');
     document.getElementById('splash').style.display='none';
     document.getElementById('loginScreen').style.display='flex';
+    const _lf=document.getElementById('loginPass'); if(_lf) _lf.focus();
+    _bootDeferred=(async()=>{
+      try{ await finLoadAll(); }catch(e){ console.warn('[BOOT] finLoadAll deferred:',e); }
+      try{ await rebuildAllBalances(); }catch(e){ console.warn('[BOOT] balances deferred:',e); }
+      try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
+      _bootMark('ready');
+    })();
+    setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),8000);
+    _abTimer=setInterval(()=>_externalEntry(()=>autoBackupKickoff()), 60*60*1000);
+    // health check is a full-book scan: background after the deferred
+    // figures, never in front of the login screen.
+    _bootDeferred.then(async()=>{
+      loadHCLog();
+      try{ await runHealthCheck(true); }catch(e){ console.warn('[BOOT] health check deferred:',e); }
+      _reportBadRows();
+      try{ notifyRender(); }catch(e){}
+    });
   } catch(err) {
     if(st) st.textContent='❌ خطأ في التهيئة: '+String((err&&err.message)||err||'غير معروف');
     console.error('Boot error:',err);
@@ -17993,7 +19012,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.26';
+const APP_VERSION = '1.3.30';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -19756,7 +20775,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','asstVoiceToggle','wipePwSubmit','wipePwClose'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){

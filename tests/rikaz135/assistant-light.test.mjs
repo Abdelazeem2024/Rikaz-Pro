@@ -78,7 +78,7 @@ test('customer total sales by name, numbers from program ledger', () => {
     assert.match(A.asstAnswerCtx(q, d, {}).text, /إجمالي مبيعات عميل عبدالعظيم: 12,500\.00 جنيه \(7 فاتورة\)/, q);
   assert.match(A.asstAnswerCtx('مبيعات سارة', d, {}).text, /0\.00 جنيه \(0 فاتورة\)/);
   assert.match(A.asstAnswerCtx('اجمالي مبيعات', d, {}).text, /مبيعات مين/);
-  assert.match(html, /clientSales=acctClientLedger\(book,\{bl:'history'\}\)/);
+  assert.match(html, /_clientRows=acctClientLedger\(book,\{to:td\(\),bl:'history'\}\)/);
   // delegate, both, duplicate and similar names
   const d2 = { clients: [{ name: 'عبدالعظيم', remain: 0 }, { name: 'أحمد محمد', remain: 0 }, { name: 'أحمد محمود', remain: 0 }],
     clientSales: [{ name: 'عبدالعظيم', sales: 100, count: 1 }, { name: 'أحمد محمد', sales: 200, count: 2 }, { name: 'أحمد محمود', sales: 300, count: 3 }],
@@ -91,7 +91,7 @@ test('customer total sales by name, numbers from program ledger', () => {
   const sim = A.asstAnswerCtx('اجمالي مبيعات أحمد', d2, {}).text;
   assert.match(sim, /اسم مكرر/); assert.match(sim, /أحمد محمد: 200\.00/);
   assert.match(sim, /أحمد محمود: 300\.00/);
-  assert.match(html, /delegateSales=acctDelegateLedger\(book,null,null\)/);
+  assert.match(html, /delegateSales=acctDelegateLedger\(book,null,td\(\)\)/);
 });
 
 test('debt, commission, last invoice by name; duplicate similar listed', () => {

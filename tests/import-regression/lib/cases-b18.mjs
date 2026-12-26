@@ -513,8 +513,11 @@ export function printAndMoneyCases() {
         const { spawnSync } = await import('node:child_process');
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-ver-'));
         const app = path.join(tmp, 'app');
-        fs.mkdirSync(path.join(app, 'src-tauri'), { recursive: true });
-        for (const rel of ['index.html', 'version.mjs', 'package.json', 'package-lock.json', path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock')]) {
+        fs.mkdirSync(path.join(app, 'src-tauri', 'windows', 'fragments'), { recursive: true });
+        // 1.3.29 (CI M86/M315): version.mjs --check also reads the legacy
+        // fragment Maximum (added 1.3.26); omitting it from this copy made
+        // the clean gate fail 'unreadable' and both mutations MISS.
+        for (const rel of ['index.html', 'version.mjs', 'package.json', 'package-lock.json', path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock'), path.join('src-tauri', 'windows', 'fragments', 'legacy-upgrade.wxs')]) {
           fs.copyFileSync(path.join(ctx.appDir, rel), path.join(app, rel));
         }
         const runCheck = () => spawnSync(process.execPath, ['--no-warnings', 'version.mjs', '--check'], { cwd: app, encoding: 'utf8' });
@@ -531,6 +534,17 @@ export function printAndMoneyCases() {
           bad.status !== 0 && named, `exit ${bad.status}, named ${named}`);
         ctx.check('the gate writes nothing in check mode: the lagging file is left exactly as it was',
           fs.readFileSync(confPath, 'utf8').replace(/\r\n/g,'\n') === lagged, 'file unchanged');
+        // the legacy fragment Maximum is gated the same way (M86 class)
+        fs.copyFileSync(path.join(ctx.appDir, 'src-tauri', 'tauri.conf.json'), confPath);
+        const wxsPath = path.join(app, 'src-tauri', 'windows', 'fragments', 'legacy-upgrade.wxs');
+        const wxsClean = fs.readFileSync(wxsPath, 'utf8').replace(/\r\n/g,'\n');
+        ctx.check('the legacy fragment Maximum carries the one constant',
+          wxsClean.includes('Maximum="' + ver + '"'), 'Maximum=' + ver);
+        fs.writeFileSync(wxsPath, wxsClean.replace('Maximum="' + ver + '"', 'Maximum="1.1.74"'), 'utf8');
+        const badWxs = runCheck();
+        ctx.check('the gate fails when the legacy fragment Maximum lags, and names the file',
+          badWxs.status !== 0 && (String(badWxs.stdout || '') + String(badWxs.stderr || '')).includes('legacy-upgrade.wxs'),
+          `exit ${badWxs.status}`);
         fs.rmSync(tmp, { recursive: true, force: true });
         return { version: ver, tauri: tauri.version, cargo: cv, package: pkg.version, shown: shown.text, gateExit: clean.status, laggedExit: bad.status };
       },

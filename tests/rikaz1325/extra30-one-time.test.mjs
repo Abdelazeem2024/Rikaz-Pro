@@ -36,7 +36,9 @@ test('used marker survives anchor, tombstone, restore and clock rollback', () =>
   assert.match(html, /anchor&&anchor\.extra30UsedAt/);
   assert.match(html, /extra30UsedAt:LICREC\.extra30UsedAt\|\|null/);
   assert.match(rust, /extra30_used_at: Option<i64>/);
-  assert.ok((rust.match(/"extra30UsedAt": lic_extra30_earliest\(lic_num\(old_rec, "extra30UsedAt"\)\)/g) || []).length >= 2, 'both tombstones preserve earliest of DB/anchor');
+  // 1.3.27: precomputed before json! (block value broke cargo check).
+  assert.ok((rust.match(/let extra30_used = lic_extra30_earliest\(lic_num\(old_rec, "extra30UsedAt"\)\);/g) || []).length >= 2, 'both tombstones preserve earliest of DB/anchor');
+  assert.ok((rust.match(/"extra30UsedAt": extra30_used,/g) || []).length >= 2, 'both tombstones write the precomputed marker');
   assert.match(html, /pos\(fil\.extra30UsedAt\)/, 'restore cannot reset by pre-use backup');
   assert.match(html, /_extraUntil=pos\(r\.extra30Until\)/, 'JS clock plan pins rollback');
   assert.match(rust, /lic_extra30_until\(rec\)\.max\(match rec\.get\("verifiedExpiresAt"\)/, 'Rust clock pins rollback');

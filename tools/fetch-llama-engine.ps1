@@ -71,7 +71,7 @@ $ompLicense = Join-Path $extract 'LICENSE-LLVM-OpenMP'
 if (-not (Test-Path $ompLicense)) { throw 'LICENSE-LLVM-OpenMP missing from the pinned llama.cpp archive - refusing to bundle libomp.dll without its licence' }
 Copy-Item $ompLicense (Join-Path $dllDir 'LICENSE-LLVM-OpenMP') -Force
 
-# 1.3.19: llama-cli/espeak-ng link the MSVC runtime dynamically; a customer
+# 1.3.19: llama-cli links the MSVC runtime dynamically; a customer
 # PC without the VC++ redistributable dies with a VCRUNTIME140.dll system
 # popup. Bundle the CRT DLLs beside the engines (app-local deployment,
 # allowed by the VS licence).

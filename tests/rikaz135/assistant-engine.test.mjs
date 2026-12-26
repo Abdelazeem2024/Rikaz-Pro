@@ -31,7 +31,7 @@ test('infer runs the bundled llama-cli sidecar, never the old refusal', () => {
 
 test('light MSI packs engine + every DLL flat beside the exe; fetch is pinned', () => {
   const light = JSON.parse(read('src-tauri/tauri.light.conf.json'));
-  assert.deepEqual(light.bundle.externalBin, ['binaries/llama-cli', 'binaries/espeak-ng']); // 1.3.15 Cairene voice engine
+  assert.deepEqual(light.bundle.externalBin, ['binaries/llama-cli']); // 1.3.30 voice engine removed
   const res = light.bundle.resources;
   const fetchPs = read('tools/fetch-llama-engine.ps1');
   for (const [src, dst] of Object.entries(res)) {

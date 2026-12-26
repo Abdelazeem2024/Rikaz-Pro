@@ -1168,6 +1168,10 @@ fn lic_prepare_writes(
                     // Batch delete (complete restore without a licence) becomes a
                     // tombstone: code cleared, identity/trial history preserved,
                     // so absence can never reset the trial.
+                    // 1.3.27: precompute — a block expression as a json! value
+                    // is parsed as a JSON object and fails to compile.
+                    let extra30_used = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt"));
+                    let extra30_until = if extra30_used > 0 { extra30_used + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 };
                     let tombstone = serde_json::json!({
                         "installId": lic_str(old_rec, "installId"),
                         "legacyInstallIds": old_rec.get("legacyInstallIds").cloned().unwrap_or(serde_json::json!([])),
@@ -1181,8 +1185,8 @@ fn lic_prepare_writes(
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
                         "codeReissueCount": 0,
                         "codeMachineId": "",
-                        "extra30UsedAt": lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")),
-                        "extra30Until": { let u = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")); if u > 0 { u + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 } },
+                        "extra30UsedAt": extra30_used,
+                        "extra30Until": extra30_until,
                     });
                     prepared.push(PreparedOp { op: "put".to_string(), store: op.store, id: op.id, data: Some(tombstone.to_string()) });
                 }
@@ -2180,6 +2184,9 @@ fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: Str
                     lic_prepared = Some(PreparedOp { op: "delete".to_string(), store: "license".to_string(), id: "main".to_string(), data: None });
                 }
                 Ok(Some(old_rec)) => {
+                    // 1.3.27: precompute — see the batch tombstone above.
+                    let extra30_used = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt"));
+                    let extra30_until = if extra30_used > 0 { extra30_used + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 };
                     let tombstone = serde_json::json!({
                         "installId": lic_str(old_rec, "installId"),
                         "legacyInstallIds": old_rec.get("legacyInstallIds").cloned().unwrap_or(serde_json::json!([])),
@@ -2189,7 +2196,7 @@ fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: Str
                         "verifiedExpiresAt": null, "verifiedType": "",
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
                         "codeReissueCount": 0, "codeMachineId": "",
-                        "extra30UsedAt": lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")), "extra30Until": { let u = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")); if u > 0 { u + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 } },
+                        "extra30UsedAt": extra30_used, "extra30Until": extra30_until,
                     });
                     lic_prepared = Some(PreparedOp { op: "put".to_string(), store: "license".to_string(), id: "main".to_string(), data: Some(tombstone.to_string()) });
                 }
@@ -3550,433 +3557,7 @@ async fn assistant_pack_infer(app: tauri::AppHandle, file_name: String, prompt: 
         .map_err(|e| format!("تعذّر تشغيل مهمة المساعد: {}", e))?
 }
 
-// ═══ 1.3.15: حزمة الصوت المصري النسائي (tiny-voca) ═══════════════════
-// الصوت نفسه ليس في المثبّت: النموذج وبيانات النطق والمشغّلات تُنزَّل أول
-// مرة على جهاز العميل (زر في صفحة المساعد) إلى app_local_data/voice-pack
-// ببصمة SHA-256 لكل ملف، ثم تعمل أوفلاين وتبقى بعد التحديث/المسح مثل
-// حزمة المساعد. في المثبّت فقط محرك espeak-ng القاهري (GPL-3.0، مصدره
-// داخل الحزمة المنزّلة) بجانب البرنامج مثل llama-cli.
-fn voice_pack_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let base = assistant_pack_dir(app)?;
-    let dir = base.parent().map(|p| p.join("voice-pack"))
-        .ok_or_else(|| "مجلد حزمة الصوت غير مهيأ".to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| format!("تعذّر إنشاء مجلد حزمة الصوت: {}", e))?;
-    Ok(dir)
-}
-fn voice_rel_path_ok(path: &str) -> bool {
-    !path.is_empty() && path.len() <= 200 && !path.starts_with('/') && !path.contains('\\')
-        && path.split('/').all(|seg| !seg.is_empty() && seg != "." && seg != ".."
-            && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
-}
-fn voice_args_ok(path: &str, sha256: &str, size: u64) -> Result<(), String> {
-    if !voice_rel_path_ok(path) {
-        return Err("مسار ملف حزمة الصوت غير مسموح".to_string());
-    }
-    if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()) {
-        return Err("بصمة ملف حزمة الصوت غير صالحة".to_string());
-    }
-    if size == 0 || size > 80 * 1000 * 1000 {
-        return Err("حجم ملف حزمة الصوت خارج النطاق المسموح".to_string());
-    }
-    Ok(())
-}
-fn voice_file_path(dir: &std::path::Path, rel: &str) -> std::path::PathBuf {
-    let mut out = dir.to_path_buf();
-    for seg in rel.split('/') { out.push(seg); }
-    out
-}
-#[derive(Debug, serde::Deserialize)]
-struct VoiceFileArg { path: String, sha256: String, size: u64 }
-#[derive(Debug, serde::Serialize)]
-struct VoicePackStatus {
-    ready: bool,
-    #[serde(rename = "downloadedBytes")] downloaded_bytes: u64,
-    #[serde(rename = "totalBytes")] total_bytes: u64,
-    missing: u64,
-}
-fn voice_ready_in(dir: &std::path::Path) -> bool {
-    dir.join("ready.json").is_file()
-        && dir.join("python").join("python.exe").is_file()
-        && dir.join("tiny-voca-neural-egyptian-fp32.onnx").is_file()
-        && dir.join("espeak-build").join("espeak-ng-data").join("arz_dict").is_file()
-}
-#[tauri::command]
-fn voice_pack_status(app: tauri::AppHandle, files: Vec<VoiceFileArg>) -> Result<VoicePackStatus, String> {
-    if files.is_empty() || files.len() > 64 {
-        return Err("قائمة ملفات حزمة الصوت غير صالحة".to_string());
-    }
-    let dir = voice_pack_dir(&app)?;
-    let (mut downloaded, mut total, mut missing) = (0u64, 0u64, 0u64);
-    for f in &files {
-        voice_args_ok(&f.path, &f.sha256, f.size)?;
-        total += f.size;
-        let final_path = voice_file_path(&dir, &f.path);
-        let part_path = final_path.with_extension(format!("{}.part",
-            final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
-        let done = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
-        if done == f.size { downloaded += f.size; }
-        else {
-            missing += 1;
-            downloaded += std::fs::metadata(&part_path).map(|m| m.len().min(f.size)).unwrap_or(0);
-        }
-    }
-    if total > 200 * 1000 * 1000 {
-        return Err("حجم حزمة الصوت خارج النطاق المسموح".to_string());
-    }
-    Ok(VoicePackStatus { ready: voice_ready_in(&dir) && missing == 0,
-        downloaded_bytes: downloaded, total_bytes: total, missing })
-}
-#[tauri::command]
-fn voice_file_begin(app: tauri::AppHandle, path: String, sha256: String, size: u64) -> Result<AssistantPackStatus, String> {
-    voice_args_ok(&path, &sha256, size)?;
-    let dir = voice_pack_dir(&app)?;
-    let final_path = voice_file_path(&dir, &path);
-    if let Some(parent) = final_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("تعذّر إنشاء مجلد حزمة الصوت: {}", e))?;
-    }
-    let part = final_path.with_extension(format!("{}.part",
-        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
-    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if part_len > size || (part_len == size && size > 0
-        && sha256_file(&part).map(|d| d != sha256).unwrap_or(true)) {
-        let _ = std::fs::remove_file(&part);
-    }
-    let bytes = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
-    Ok(AssistantPackStatus {
-        installed: bytes == size && sha256_file(&final_path).map(|d| d == sha256).unwrap_or(false),
-        bytes,
-        part_bytes: std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0),
-        sha256: String::new(),
-        dir: dir.to_string_lossy().to_string(),
-    })
-}
-#[tauri::command]
-fn voice_file_write_chunk(app: tauri::AppHandle, path: String, offset: u64, data: String) -> Result<u64, String> {
-    use std::io::Write;
-    static VOICE_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    let _guard = VOICE_LOCK.get_or_init(|| std::sync::Mutex::new(())).lock()
-        .map_err(|e| format!("تعذّر قفل كتابة حزمة الصوت: {}", e))?;
-    if !voice_rel_path_ok(&path) {
-        return Err("مسار ملف حزمة الصوت غير مسموح".to_string());
-    }
-    if data.len() > 8 * 1024 * 1024 {
-        return Err("جزء حزمة الصوت أكبر من الحد المسموح".to_string());
-    }
-    let bytes = b64_decode(&data)?;
-    let dir = voice_pack_dir(&app)?;
-    let final_path = voice_file_path(&dir, &path);
-    if let Some(parent) = final_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("تعذّر إنشاء مجلد حزمة الصوت: {}", e))?;
-    }
-    let part = final_path.with_extension(format!("{}.part",
-        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
-    let existing = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if offset != existing {
-        return Err(format!("موضع كتابة حزمة الصوت {} لا يطابق حجم الجزء الحالي {}", offset, existing));
-    }
-    if existing + bytes.len() as u64 > 80 * 1000 * 1000 {
-        return Err("ملف حزمة الصوت أكبر من الحد المسموح".to_string());
-    }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&part)
-        .map_err(|e| format!("تعذّر فتح جزء حزمة الصوت: {}", e))?;
-    f.write_all(&bytes).map_err(|e| format!("تعذّر كتابة جزء حزمة الصوت: {}", e))?;
-    let _ = f.sync_all();
-    Ok(existing + bytes.len() as u64)
-}
-#[tauri::command]
-fn voice_file_finalize(app: tauri::AppHandle, path: String, sha256: String, size: u64) -> Result<AssistantPackStatus, String> {
-    voice_args_ok(&path, &sha256, size)?;
-    let dir = voice_pack_dir(&app)?;
-    let final_path = voice_file_path(&dir, &path);
-    let part = final_path.with_extension(format!("{}.part",
-        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
-    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if part_len != size {
-        return Err(format!("حجم ملف حزمة الصوت {} لا يطابق المعلن {} — لم يُفعَّل", part_len, size));
-    }
-    if sha256_file(&part)? != sha256 {
-        let _ = std::fs::remove_file(&part);
-        return Err("بصمة ملف حزمة الصوت لا تطابق المعلنة — حُذف الجزء التالف لإعادة التنزيل".to_string());
-    }
-    let _ = std::fs::remove_file(&final_path);
-    std::fs::rename(&part, &final_path).map_err(|e| format!("تعذّر تفعيل ملف حزمة الصوت: {}", e))?;
-    Ok(AssistantPackStatus { installed: true, bytes: size, part_bytes: 0,
-        sha256, dir: dir.to_string_lossy().to_string() })
-}
-// 1.3.22: voice download moved OUT of the WebView. Root cause of the
-// deterministic stop at 71%: python.org and files.pythonhosted.org send
-// no Access-Control-Allow-Origin, so WebView fetch() is CORS-blocked at
-// the first non-HuggingFace file (runtime/python-embed.zip, exactly
-// 71.4% of the pack) on every resume - not a network hang. curl.exe
-// ships with Windows 10+ (System32) and is not subject to CORS/CSP.
-// Hosts are allowlisted exactly; resume is curl -C - on the .part file,
-// and size+SHA-256 finalize stays the only acceptance test.
-fn voice_url_ok(url: &str) -> bool {
-    if url.len() > 600 || !url.starts_with("https://") || url.contains('#') {
-        return false;
-    }
-    let rest = &url["https://".len()..];
-    let host = rest.split('/').next().unwrap_or("");
-    matches!(host, "huggingface.co" | "www.python.org" | "files.pythonhosted.org")
-        && rest.len() > host.len() + 1
-        && !url.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'')
-}
-fn voice_part_path(final_path: &std::path::Path) -> std::path::PathBuf {
-    final_path.with_extension(format!("{}.part",
-        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()))
-}
-fn voice_curl_path() -> std::path::PathBuf {
-    if let Ok(root) = std::env::var("SystemRoot") {
-        let p = std::path::PathBuf::from(root).join("System32").join("curl.exe");
-        if p.is_file() { return p; }
-    }
-    std::path::PathBuf::from("curl.exe")
-}
-fn voice_download_in(dir: &std::path::Path, path: &str, sha256: &str, size: u64, url: &str)
-    -> Result<u64, String> {
-    // Single-flight: one voice download at a time, never two curl
-    // writers on the same .part file.
-    static VOICE_DL_LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
-    let _dl_guard = VOICE_DL_LOCK.get_or_init(|| std::sync::Mutex::new(())).lock()
-        .map_err(|e| format!("تعذّر قفل تنزيل حزمة الصوت: {}", e))?;
-    voice_args_ok(path, sha256, size)?;
-    if !voice_url_ok(url) {
-        return Err("رابط ملف حزمة الصوت غير مسموح".to_string());
-    }
-    let final_path = voice_file_path(dir, path);
-    if let Some(parent) = final_path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("تعذّر إنشاء مجلد حزمة الصوت: {}", e))?;
-    }
-    let part = voice_part_path(&final_path);
-    let part_len = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if part_len > size { let _ = std::fs::remove_file(&part); }
-    if std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0) == size {
-        return Ok(size);
-    }
-    let curl = voice_curl_path();
-    // Slow links: allow 1 byte/s average over 45s before curl gives up;
-    // the JS side retries and curl resumes from the saved .part.
-    let timeout = 300 + size / 20_000;
-    let run_curl = |resume: bool| -> Result<String, String> {
-        let mut cmd = std::process::Command::new(&curl);
-        // -q first: ignore any user .curlrc. https only, also on redirects
-        // (HuggingFace redirects to its CDN). "--" ends option parsing.
-        cmd.args(["-q", "-L", "--fail", "--silent", "--show-error",
-                  "--proto", "=https", "--proto-redir", "=https",
-                  "--max-redirs", "10",
-                  "--connect-timeout", "30",
-                  "--speed-limit", "1024", "--speed-time", "45"]);
-        if resume { cmd.args(["-C", "-"]); }
-        cmd.arg("-o").arg(&part).arg("--").arg(url);
-        voice_run(&mut cmd, "تنزيل ملف الصوت", timeout)
-    };
-    match run_curl(true) {
-        Ok(_) => {}
-        Err(e) => {
-            // curl 33 = range not satisfiable (server ignored/refused the
-            // resume offset): restart this file once from zero.
-            if e.contains("(exit code: 33)") || e.contains("exit status: 33") {
-                let _ = std::fs::remove_file(&part);
-                run_curl(false)?;
-            } else {
-                return Err(e);
-            }
-        }
-    }
-    let got = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    if got != size {
-        return Err(format!("نزّل ملف الصوت ناقصًا: {} من {} — يُستأنف عند إعادة المحاولة", got, size));
-    }
-    Ok(got)
-}
-#[tauri::command]
-async fn voice_file_download(app: tauri::AppHandle, path: String, sha256: String, size: u64, url: String)
-    -> Result<u64, String> {
-    let dir = voice_pack_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || voice_download_in(&dir, &path, &sha256, size, &url))
-        .await
-        .map_err(|e| format!("تعذّر تشغيل مهمة تنزيل الصوت: {}", e))?
-}
-#[tauri::command]
-fn voice_file_truncate(app: tauri::AppHandle, path: String) -> Result<(), String> {
-    if !voice_rel_path_ok(&path) {
-        return Err("مسار ملف حزمة الصوت غير مسموح".to_string());
-    }
-    let dir = voice_pack_dir(&app)?;
-    let final_path = voice_file_path(&dir, &path);
-    let part = final_path.with_extension(format!("{}.part",
-        final_path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default()));
-    let _ = std::fs::remove_file(part);
-    Ok(())
-}
-fn espeak_engine_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    let mut out: Vec<std::path::PathBuf> = Vec::new();
-    if let Ok(v) = std::env::var("RIKAZ_ESPEAK") {
-        if !v.trim().is_empty() { out.push(std::path::PathBuf::from(v)); }
-    }
-    let exe_name = if cfg!(windows) { "espeak-ng.exe" } else { "espeak-ng" };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            out.push(dir.join(exe_name));
-            out.push(dir.join("binaries").join(exe_name));
-        }
-    }
-    if let Ok(res) = app.path().resource_dir() {
-        out.push(res.join(exe_name));
-        out.push(res.join("binaries").join(exe_name));
-    }
-    out.into_iter().find(|p| p.is_file())
-}
-fn voice_run(cmd: &mut std::process::Command, what: &str, timeout_secs: u64) -> Result<String, String> {
-    use std::io::Read;
-    cmd.stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let mut child = cmd.spawn().map_err(|e| format!("تعذّر تشغيل {}: {}", what, e))?;
-    let mut out_pipe = child.stdout.take().ok_or_else(|| format!("تعذّرت قراءة مخرجات {}", what))?;
-    let mut err_pipe = child.stderr.take().ok_or_else(|| format!("تعذّرت قراءة أخطاء {}", what))?;
-    let out_thread = std::thread::spawn(move || { let mut b = Vec::new(); let _ = out_pipe.read_to_end(&mut b); b });
-    let err_thread = std::thread::spawn(move || { let mut b = Vec::new(); let _ = err_pipe.read_to_end(&mut b); b });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(st)) => break st,
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = out_thread.join();
-                    let _ = err_thread.join();
-                    return Err(format!("{} تأخر أكثر من {} ثانية — أُوقف", what, timeout_secs));
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            Err(e) => return Err(format!("تعذّر انتظار {}: {}", what, e)),
-        }
-    };
-    let stdout = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).to_string();
-    let stderr = String::from_utf8_lossy(&err_thread.join().unwrap_or_default()).to_string();
-    if !status.success() {
-        let tail: String = stderr.chars().rev().take(400).collect::<String>().chars().rev().collect();
-        return Err(format!("{} فشل ({}): {}", what, status, tail.trim()));
-    }
-    Ok(stdout)
-}
-const VOICE_BRIDGE: &str = include_str!("../voice_bridge.py");
-fn voice_prepare_in(dir: &std::path::Path, espeak: &std::path::Path) -> Result<(), String> {
-    let python = dir.join("python").join("python.exe");
-    if !python.is_file() {
-        let zip = dir.join("runtime").join("python-embed.zip");
-        if !zip.is_file() {
-            return Err("حزمة الصوت غير منزّلة بالكامل".to_string());
-        }
-        let ps = format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            zip.to_string_lossy().replace('\'', "''"),
-            dir.join("python").to_string_lossy().replace('\'', "''"));
-        voice_run(std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps]),
-            "فك حزمة الصوت", 300)?;
-    }
-    if !python.is_file() {
-        return Err("مشغّل الصوت لم يُفك من الحزمة".to_string());
-    }
-    std::fs::write(dir.join("voice_bridge.py"), VOICE_BRIDGE)
-        .map_err(|e| format!("تعذّر كتابة جسر الصوت: {}", e))?;
-    voice_run(std::process::Command::new(&python)
-        .arg(dir.join("voice_bridge.py")).arg("setup").arg(espeak)
-        .env("PYTHONUTF8", "1"),
-        "تجهيز الصوت المصري", 900)?;
-    std::fs::write(dir.join("ready.json"), "{\"voice\":\"arzcs_female\",\"model\":\"tiny-voca-neural\"}")
-        .map_err(|e| format!("تعذّر حفظ علامة جاهزية الصوت: {}", e))?;
-    Ok(())
-}
-#[tauri::command]
-async fn voice_pack_prepare(app: tauri::AppHandle) -> Result<(), String> {
-    let dir = voice_pack_dir(&app)?;
-    let espeak = espeak_engine_path(&app)
-        .ok_or_else(|| "محرك النطق (espeak-ng) غير موجود بجانب البرنامج".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || voice_prepare_in(&dir, &espeak))
-        .await
-        .map_err(|e| format!("تعذّر تشغيل مهمة تجهيز الصوت: {}", e))?
-}
-fn b64_encode(bytes: &[u8]) -> String {
-    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        out.push(T[(b[0] >> 2) as usize] as char);
-        out.push(T[(((b[0] & 3) << 4) | (b[1] >> 4)) as usize] as char);
-        out.push(if chunk.len() > 1 { T[(((b[1] & 15) << 2) | (b[2] >> 6)) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { T[(b[2] & 63) as usize] as char } else { '=' });
-    }
-    out
-}
-#[tauri::command]
-async fn voice_speak(app: tauri::AppHandle, text: String) -> Result<String, String> {
-    check_len("نص القراءة الصوتية", text.len(), 16 * 1024)?;
-    let dir = voice_pack_dir(&app)?;
-    if !voice_ready_in(&dir) {
-        return Err("حزمة الصوت غير منزّلة".to_string());
-    }
-    let espeak = espeak_engine_path(&app)
-        .ok_or_else(|| "محرك النطق (espeak-ng) غير موجود بجانب البرنامج".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        std::fs::write(dir.join("voice_bridge.py"), VOICE_BRIDGE)
-            .map_err(|e| format!("تعذّر كتابة جسر الصوت: {}", e))?;
-        let text_path = dir.join("speak.txt");
-        let wav_path = dir.join("speak.wav");
-        std::fs::write(&text_path, &text).map_err(|e| format!("تعذّر كتابة نص القراءة: {}", e))?;
-        voice_run(std::process::Command::new(dir.join("python").join("python.exe"))
-            .arg(dir.join("voice_bridge.py")).arg("speak")
-            .arg(&text_path).arg(&wav_path).arg(&espeak)
-            .env("PYTHONUTF8", "1"),
-            "القراءة الصوتية", 180)?;
-        let wav = std::fs::read(&wav_path).map_err(|e| format!("تعذّرت قراءة الصوت المولّد: {}", e))?;
-        if wav.len() < 1000 || wav.len() > 20 * 1000 * 1000 {
-            return Err("الصوت المولّد غير صالح".to_string());
-        }
-        Ok(b64_encode(&wav))
-    }).await.map_err(|e| format!("تعذّر تشغيل مهمة القراءة الصوتية: {}", e))?
-}
-#[cfg(test)]
-mod voice_pack_tests {
-    use super::*;
-    #[test]
-    fn voice_paths_validated() {
-        assert!(voice_rel_path_ok("code/arz_frontend/pipeline.py"));
-        assert!(voice_rel_path_ok("runtime/python-embed.zip"));
-        assert!(!voice_rel_path_ok("../x.py"));
-        assert!(!voice_rel_path_ok("/x.py"));
-        assert!(!voice_rel_path_ok("a//b.py"));
-        assert!(!voice_rel_path_ok("a\\b.py"));
-        assert!(voice_args_ok("m.onnx", &"a".repeat(64), 100).is_ok());
-        assert!(voice_args_ok("m.onnx", &"A".repeat(64), 100).is_err());
-    }
-    #[test]
-    fn voice_urls_allowlisted() {
-        // 1.3.22: the 71% files (no CORS) must be downloadable via curl.
-        assert!(voice_url_ok("https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip"));
-        assert!(voice_url_ok("https://files.pythonhosted.org/packages/dd/80/x/numpy.whl"));
-        assert!(voice_url_ok("https://huggingface.co/oddadmix/x/resolve/abc/espeak-ng-arz.tar.gz"));
-        assert!(!voice_url_ok("http://www.python.org/x.zip"));
-        assert!(!voice_url_ok("https://www.python.org.evil.com/x.zip"));
-        assert!(!voice_url_ok("https://user@www.python.org/x.zip"));
-        assert!(!voice_url_ok("https://www.python.org:443/x.zip"));
-        assert!(!voice_url_ok("https://evil.com/x.zip"));
-        assert!(!voice_url_ok("https://www.python.org/"));
-    }
-    #[test]
-    fn b64_roundtrip() {
-        assert_eq!(b64_encode(b"hello"), "aGVsbG8=");
-        assert_eq!(b64_decode(&b64_encode(&[0u8, 1, 2, 250, 251])).unwrap(), vec![0u8, 1, 2, 250, 251]);
-    }
-}
-
+// 1.3.30: voice pack removed by owner decision.
 #[cfg(test)]
 mod assistant_pack_tests {
     use super::*;
@@ -4109,6 +3690,12 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
     // 60-second cache: re-reads (NEW-L4) stay honest without a PowerShell per tick.
     use std::sync::OnceLock;
     static CACHE: OnceLock<Mutex<Option<(std::time::Instant, HwFingerprint)>>> = OnceLock::new();
+    // 1.3.30 single-flight: boot background thread and the frontend
+    // licInit race used to launch two PowerShell/WMI reads; the second
+    // caller now waits here and then hits the 60s cache.
+    static READ_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    let _read_guard = READ_LOCK.get_or_init(|| Mutex::new(())).lock()
+        .map_err(|e| format!("تعذّر قفل قراءة بصمة العتاد: {}", e))?;
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(g) = cache.lock() {
         if let Some((at, v)) = &*g {
@@ -4696,6 +4283,15 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             }
             handle.manage(BackupDir(Mutex::new(restored_backup_dir)));
             // نفس app_dir المشتق مرة واحدة أعلاه — لا اشتقاق ثانٍ للمجلد
+            // 1.3.30 voice deleted: one-time exact-name cleanup of the
+            // orphaned voice pack (~122MB) and old engine beside the exe.
+            let _ = std::fs::remove_dir_all(app_dir.join("voice-pack"));
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    let _ = std::fs::remove_file(dir.join("espeak-ng.exe"));
+                    let _ = std::fs::remove_file(dir.join("COPYING-espeak-ng"));
+                }
+            }
             let pack_dir = app_dir.join("assistant-pack");
             if let Err(e) = std::fs::create_dir_all(&pack_dir) {
                 fail_startup(&app_dir, &format!("تعذّر إنشاء مجلد حزمة المساعد: {}", e));
@@ -4785,7 +4381,15 @@ fn main() {
                 ready:false, frontend_ready:false, error:String::new(),
                 timings:vec![("setup".to_string(), 0)],
             })));
-            if let Some(w) = app.get_webview_window("loading") { let _ = w.show(); let _ = w.set_focus(); }
+            // 1.3.30 direct open (owner: black screen ~10s): main window is
+            // visible from the start and its in-page splash paints first;
+            // heavy DB work still runs on the worker thread behind it.
+            // 1.3.30: hardware fingerprint read starts NOW, in parallel
+            // with DB startup and page parse, so licInit usually hits
+            // the cache instead of waiting on WMI in front of login.
+            std::thread::spawn(|| { let _ = hw_read_blocking(); });
+            if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
+            if let Some(w) = app.get_webview_window("loading") { let _ = w.close(); }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 heavy_startup(&handle);
@@ -4796,18 +4400,7 @@ fn main() {
                         g.timings.push(("heavyStartup".to_string(), ms));
                     }
                 }
-                // Show main only once the frontend splash is ready (no white
-                // unpainted window); watchdog: 15s max, then show anyway.
-                let wait0 = std::time::Instant::now();
-                loop {
-                    let fe = handle.try_state::<StartupState>()
-                        .and_then(|st| st.0.lock().ok().map(|g| g.frontend_ready))
-                        .unwrap_or(false);
-                    if fe || wait0.elapsed() >= std::time::Duration::from_secs(15) { break; }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                if let Some(w) = handle.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
-                if let Some(w) = handle.get_webview_window("loading") { let _ = w.close(); }
+                // main already visible (direct open); nothing to gate.
             });
             Ok(())
         })
@@ -4818,7 +4411,7 @@ fn main() {
             backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
             hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, frontend_ready, revocation_apply, open_whatsapp, reveal_saved_file,
-            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer, voice_pack_status, voice_file_begin, voice_file_write_chunk, voice_file_finalize, voice_file_truncate, voice_file_download, voice_pack_prepare, voice_speak
+            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| fail_startup(&std::env::temp_dir(), &format!("تعذّر تشغيل التطبيق: {}", e)));

@@ -105,39 +105,30 @@ test('smart search in every non-dropdown entity field', () => {
   assert.match(html, /function ssFillSuggest\(\)/);
 });
 
-test('startup: no white screen — dark window background + main shown only after frontend splash ready', () => {
+test('startup: direct open — main visible at once, splash paints, heavy work behind login', () => {
   const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
   const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g, '\n');
-  const loadingHtml = fs.readFileSync(path.join(root, 'loading.html'), 'utf8').replace(/\r\n/g, '\n');
-  const loadingCss = fs.readFileSync(path.join(root, 'loading.css'), 'utf8').replace(/\r\n/g, '\n');
   const wins = conf.app.windows;
   const loading = wins.find(w => w.label === 'loading');
   const main = wins.find(w => w.label === 'main');
-  // loading splash (program name + loading bar) is the first visible window
-  assert.equal(loading.visible, true);
-  assert.equal(loading.url, 'loading.html');
-  assert.match(loadingHtml, /Rikaz Pro/);
-  assert.match(loadingHtml, /جاري فتح البرنامج/);
-  // main stays hidden until ready, and BOTH windows carry the theme background
-  // natively, so WebView2 init / first paint can never flash white
-  assert.equal(main.visible, false);
+  // 1.3.30 owner: black screen ~10s. Main opens directly (its in-page
+  // splash is first paint); no hidden window waiting on frontend_ready.
+  assert.equal(main.visible, true, 'main window visible from the start');
+  assert.equal(loading.visible, false, 'separate loading window not shown');
   const bg = (html.match(/--bg:(#[0-9a-f]{6})/i) || [])[1];
   assert.ok(bg, 'theme --bg present');
-  assert.equal(loading.backgroundColor, bg);
   assert.equal(main.backgroundColor, bg);
-  assert.ok(loadingCss.includes('background:' + bg), 'loading.css matches window background');
-  // heavy init stays off the main thread (window-first)
-  assert.match(rust, /std::thread::spawn\(move \|\| \{\s*heavy_startup/);
-  // frontend signals splash readiness; Rust gates showing main on it, with a
-  // bounded watchdog so a dead frontend never sticks on the loading window
-  assert.match(html, /invoke\('frontend_ready'\)/);
-  assert.match(rust, /fn frontend_ready\(state: State<StartupState>\)/);
-  assert.match(rust, /startup_status, frontend_ready,/); // registered command
-  const threadBody = rust.slice(rust.indexOf('heavy_startup(&handle);'));
-  const gateAt = threadBody.indexOf('g.frontend_ready');
-  const showAt = threadBody.indexOf('get_webview_window("main")');
-  assert.ok(gateAt > -1 && showAt > gateAt, 'main shown only after frontend_ready gate');
-  assert.match(threadBody, /Duration::from_secs\(15\)/); // watchdog bound
+  assert.match(html, /id="splash"/, 'in-page splash present');
+  assert.match(rust, /std::thread::spawn\(move \|\| \{\s*heavy_startup/, 'heavy init off main thread');
+  assert.match(rust, /get_webview_window\("main"\)[^}]*w\.show\(\)/, 'setup shows main immediately');
+  assert.ok(!rust.includes('Duration::from_secs(15)'), 'no 15s frontend_ready watchdog gate');
+  // login shows before financiers/balances/stock/health; doLogin awaits
+  // the deferred work so no half-built figures ever show.
+  const bootAt = html.indexOf('async function boot()');
+  const loginAt = html.indexOf("document.getElementById('loginScreen').style.display='flex';", bootAt);
+  const balAt = html.indexOf('await rebuildAllBalances()', bootAt);
+  assert.ok(loginAt > -1 && balAt > loginAt, 'login shown before balance rebuild');
+  assert.match(html, /if\(_bootDeferred\)\{[^}]*await _bootDeferred/, 'doLogin gates on deferred boot');
 });
 
 test('password minimum is 4 digits only everywhere a password is set (owner note 9)', () => {
@@ -1457,7 +1448,7 @@ test('note 43: assistant compound questions — top clients, overdue, month vs m
   // asstData wiring: aging/month/top-sales/last-sale computed from the book
   assert.match(html, /const _aging=acctAging\(book,td\(\),90\);/);
   assert.match(html, /monthCompare=\{curSales:_curLed\.total\.sales/);
-  assert.match(html, /clientSales=acctClientLedger\(book,\{bl:'history'\}\)\.rows/);
+  assert.match(html, /_clientRows=acctClientLedger\(book,\{to:td\(\),bl:'history'\}\)\.rows/);
   assert.match(html, /lastSaleDays:_ls\?acctAgeDays\(_ls,td\(\)\):null/);
 });
 

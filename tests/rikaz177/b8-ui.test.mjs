@@ -30,7 +30,7 @@ test('greetings/small-talk matrix — never unanswered', () => {
     ['أخبارك إيه؟', /الحمد لله/], ['اخبارك ايه', /الحمد لله/], ['عامل إيه', /الحمد لله/],
     ['إزيك', /الحمد لله/], ['كيف حالك', /الحمد لله/], ['أهلًا', /أهلًا/], ['مرحبا', /أهلًا/],
     ['شكرًا', /العفو/], ['متشكر جدًا', /العفو/], ['مع السلامة', /مع السلامة/],
-    ['إنت مين؟', /مساعد الشركة\/الموزّع/], ['الحمد لله تمام', /دايمًا/], ['', /أهلًا/],
+    ['إنت مين؟', /^مساعدك الشخصي من ريكاز$/], ['الحمد لله تمام', /دايمًا/], ['', /أهلًا/],
     ['كلام عشوائي مالوش معنى', /مش فاهم قصدك/],
   ];
   for (const [q, re] of cases) {
@@ -67,8 +67,8 @@ test('no long static explanations; no false claims', () => {
 
 test('startup window-first order (static)', () => {
   const wins = conf.app.windows;
-  assert.equal(wins.find(w => w.label === 'loading').visible, true);
-  assert.equal(wins.find(w => w.label === 'main').visible, false);
+  assert.equal(wins.find(w => w.label === 'loading').visible, false); // 1.3.30 direct open
+  assert.equal(wins.find(w => w.label === 'main').visible, true);
   assert.ok(fs.existsSync(path.join(root, 'loading.html')));
   // heavy work off main thread; setup returns immediately
   assert.match(rust, /std::thread::spawn\(move \|\| \{\s*heavy_startup/);

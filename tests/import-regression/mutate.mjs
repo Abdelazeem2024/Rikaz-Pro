@@ -30,10 +30,14 @@ const MARK = '/*__LICENSE_FILE__*/';
 // node_modules link into the copy.
 function appVariant(file, from, to) {
   const dir = path.join(WORK, 'app-' + Math.random().toString(36).slice(2, 8));
-  fs.mkdirSync(path.join(dir, 'src-tauri'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'src-tauri', 'windows', 'fragments'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  // 1.3.29 (CI M86/M315): carry every file version.mjs --check reads,
+  // incl. the legacy fragment Maximum added in 1.3.26, or T17's clean
+  // gate fails 'unreadable' inside the variant and mutations MISS.
   const files = ['index.html', 'version.mjs', 'package.json', 'package-lock.json', 'license.cjs',
     path.join('src-tauri', 'tauri.conf.json'), path.join('src-tauri', 'Cargo.toml'), path.join('src-tauri', 'Cargo.lock'),
+    path.join('src-tauri', 'windows', 'fragments', 'legacy-upgrade.wxs'),
     path.join('.github', 'workflows', 'tests.yml')];
   for (const rel of files) {
     const src = path.join(APP_DIR, rel);
