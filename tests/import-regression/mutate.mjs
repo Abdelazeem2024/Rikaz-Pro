@@ -2213,7 +2213,7 @@ const MUTATIONS = [
     id: 'MR46', name: 'the numeric keys are never migrated, so a financier keeps a numeric id in the store',
     target: 'RV3', guard: 'the cache carries the id as a string and the stored key was rewritten once',
     transform: replaceOnce(
-      "  await finMigrateStringKeys(fins, txs, setts);",
+      "  try{ await finMigrateStringKeys(fins, txs, setts); }catch(e){ console.warn('[FIN] key migration deferred:',e); }",
       "  await Promise.resolve();"),
   },
   {
