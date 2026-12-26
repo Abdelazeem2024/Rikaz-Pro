@@ -169,8 +169,8 @@ test('item 12: invoice filter shared, batch cap/order/empty named', () => {
   assert.match(html, /data-fn-click="printFilteredInvoices">🖨️ طباعة الفواتير المفلترة/);
   assert.match(html, /pr-page-break/);
   assert.match(html, /الحد الأقصى للطباعة دفعة واحدة/);
-  assert.match(html, /function invoicePrintHtml\(inv\)/);
-  assert.equal((html.match(/invoicePrintHtml\(inv\)/g) || []).length >= 3, true,
+  assert.match(html, /function invoicePrintHtml\(inv, prevBalance\)/);
+  assert.equal((html.match(/invoicePrintHtml\(inv/g) || []).length >= 3, true,
     'saved + by-id + batch share one template');
 });
 

@@ -412,9 +412,9 @@ test('liquidation + performance reports open with NO password (owner note 14)', 
   assert.doesNotMatch(html.slice(html.indexOf('function printClientSettleRep()'),
     html.indexOf('function printClientSettleRep()') + 200), /pwGuard\(/);
   // the owner-password gate itself is untouched where it still belongs:
-  // financiers only — 4 page call sites + definition + note47 financier
-  // tabular-export gate = 6
-  assert.equal((html.match(/pwGuard\(/g) || []).length, 6);
+  // financiers + profits page (owner 2026-12-26): definition + financiers
+  // + profits entry/render/tab/customer = 12
+  assert.equal((html.match(/pwGuard\(/g) || []).length, 12);
   for (const fn of ['function refreshFinStats(){', 'function renderFinanciers(){',
                     'function renderFinDetail(finId){', 'function printFinStatement(finId){'])
     assert.match(html.slice(html.indexOf(fn), html.indexOf(fn) + 120),

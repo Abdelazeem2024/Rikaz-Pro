@@ -529,6 +529,7 @@ img{max-width:100%}
       <button class="sidebar-btn" id="sb-expenses" data-act-click="23"><span class="sidebar-icon">💸</span><span>المصروفات</span></button>
       <button class="sidebar-btn" id="sb-accounting" data-act-click="24"><span class="sidebar-icon">🧮</span><span>المحاسبة والموردون</span></button>
       <button class="sidebar-btn" id="sb-reports" data-act-click="26"><span class="sidebar-icon">📈</span><span>التقارير</span></button>
+      <button class="sidebar-btn" id="sb-profits" data-fn-click="profitsGo"><span class="sidebar-icon">🔐</span><span>الأرباح</span></button>
       <div class="sidebar-section">أدوات</div>
       <button class="sidebar-btn" id="sb-assistant" data-act-click="28"><span class="sidebar-icon">🤖</span><span>المساعد الذكي</span></button>
       <div class="sidebar-section">النظام</div>
@@ -583,7 +584,7 @@ img{max-width:100%}
                 <input type="hidden" id="invClId">
                 <div class="ss-drop" id="invClDrop"></div>
               </div>
-              <div id="invRouteLbl" style="font-size:.75rem;color:var(--gol);margin-top:3px"></div>
+              <div id="invRouteLbl" style="font-size:.75rem;color:var(--gol);margin-top:3px"></div><div id="invPrevBal" style="font-size:.8rem;font-weight:700;margin-top:3px"></div>
             </div>
           </div>
           <div class="fr2">
@@ -605,9 +606,10 @@ img{max-width:100%}
           <div class="arb" data-act-click="39">＋ إضافة صنف آخر</div>
           <div class="inv-totals">
             <div class="iti"><div class="lbl">إجمالي الفاتورة</div><div class="val" id="invNet">0.00</div></div>
-            <div class="iti"><div class="lbl">المبلغ المدفوع</div><div class="val" id="invPaidDisp">0.00</div></div>
-            <div class="iti"><div class="lbl">المتبقي</div><div class="val rv" id="invRemain">0.00</div></div>
-            <div class="iti" id="overpaidBox" style="display:none"><div class="lbl">رصيد دائن</div><div class="val vo" id="overpaidAmt">0.00</div></div>
+            <div class="iti"><div class="lbl">الرصيد السابق</div><div class="val" id="invPrevDisp">—</div></div>
+            <div class="iti"><div class="lbl">الإجمالي الكلي</div><div class="val" id="invGrand">—</div></div>
+            <div class="iti"><div class="lbl">المسدَّد</div><div class="val" id="invPaidDisp">0.00</div></div>
+            <div class="iti"><div class="lbl">المتبقي بعد الفاتورة</div><div class="val rv" id="invRemain">0.00</div></div>
           </div>
           <div class="alert ae" id="invAlert"></div>
           <div class="alert as" id="invOk"></div>
@@ -1340,6 +1342,50 @@ img{max-width:100%}
           <div id="rExpOut" style="margin-top:14px"></div>
         </div>
 
+      </div>
+
+      <!-- ════ PROFITS — owner password only (2026-12-26) ═══════ -->
+      <div class="page" id="page-profits">
+        <div style="display:flex;justify-content:flex-end"><button class="btn bo" data-fn-click="profitsCostToggle" style="padding:10px 22px;font-size:.95rem;font-weight:900">💲 تكلفة الأصناف</button></div>
+        <div class="card" id="profCostBox" style="display:none;margin-top:12px">
+          <div class="card-title">💲 تكلفة الأصناف</div>
+          <div class="fr">
+            <div class="fg" style="position:relative"><label>الصنف</label>
+              <input class="fc" id="profCostSearch" placeholder="🔍 اكتب اسم الصنف..." autocomplete="off" data-fn-input="profitsCostFilter" data-args-input='["\u0001EL"]' data-fn-focus="profitsCostOpen" data-args-focus='["\u0001EL"]' data-fn-blur="profitsCostClose">
+              <input type="hidden" id="profCostId"><div class="ss-drop" id="profCostDrop"></div></div>
+            <div class="fg"><label>التكلفة</label><input class="fc" type="number" id="profCostValue" min="0" step="any" placeholder="0.00"></div>
+            <div class="fg"><label>&nbsp;</label><div class="br">
+              <button class="btn bg" data-fn-click="profitsCostSave">💾 حفظ التكلفة</button>
+              <button class="btn brd" data-fn-click="profitsCostSave" data-args-click="[true]">🗑️ حذف التكلفة</button></div></div>
+          </div>
+          <div class="fg" style="margin-top:12px"><label>بحث في القائمة</label>
+            <input class="fc" id="profCostListSearch" placeholder="🔍 ابحث عن صنف..." autocomplete="off" data-fn-input="profitsCostList"></div>
+          <div id="profCostList" style="margin-top:10px"></div>
+        </div>
+        <div class="page-title">🔐 الأرباح</div>
+        <div class="card">
+          <div class="fr3">
+            <div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="profFrom" lang="ar-EG" dir="ltr"></div>
+            <div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="profTo" lang="ar-EG" dir="ltr"></div>
+            <div class="fg"><label>&nbsp;</label><button class="btn bg" data-fn-click="profitsRender">عرض الأرباح</button></div>
+          </div>
+          <div class="br" style="margin-top:8px"><button class="btn bo bsm" data-fn-click="profitsPeriod" data-args-click='["month"]'>الشهر الحالي</button><button class="btn bo bsm" data-fn-click="profitsPeriod" data-args-click='["prev"]'>الشهر السابق</button><button class="btn bo bsm" data-fn-click="profitsPeriod" data-args-click='["year"]'>السنة</button><button class="btn bo bsm" data-fn-click="profitsPeriod" data-args-click='["all"]'>الكل</button></div>
+          <label class="ab-check" style="margin-top:8px"><input type="checkbox" id="profEstimateLegacy" data-fn-change="profitsRender"> احتساب الفواتير القديمة بتكلفة الصنف الحالية (تقديري)</label>
+          <div id="profOut" style="margin-top:14px"></div>
+        </div>
+        <div class="card">
+          <button class="btn bg" data-fn-click="profitsClientToggle" style="padding:12px 26px;font-size:1rem;font-weight:900">الربح من كل عميل</button>
+          <div id="profClientBox" style="display:none;margin-top:14px">
+            <div class="fg" style="max-width:420px"><label>ابحث عن عميل</label>
+              <div class="ss-wrap">
+                <input class="fc" id="profClSearch" placeholder="🔍 اكتب اسم العميل..." autocomplete="off" data-fn-input="profitsClientFilter" data-args-input='["\u0001EL"]' data-fn-focus="profitsClientOpen" data-args-focus='["\u0001EL"]' data-fn-blur="profitsClientClose">
+                <input type="hidden" id="profClId">
+                <div class="ss-drop" id="profClDrop"></div>
+              </div>
+            </div>
+            <div id="profClientOut" style="margin-top:12px"></div>
+          </div>
+        </div>
       </div>
 
             <!-- ════ CUSTODY — عهدة المندوب (إرشادية فقط) ═══════════ -->
@@ -2566,8 +2612,8 @@ function groupLedgerBy(invoices, returns, adjustments, keyFn, collections, openi
 // sales representative on collection commission. He is NOT the supplier representative
 // the shop buys from (that is Agri Plus, a different program). The supplier («مورد») is
 // a separate entity with its own payable account. Opening stock in a supplier's name is
-// a debt the company/distributor owes that supplier. Rikaz has NO shop-profit page and NO item cost in this version
-// («صفحه الارباح لا اريدها هنا من الاساس لا يوجد تكلفه ولن يتم إضافتها في هذه النسخه»):
+// a debt the company/distributor owes that supplier. Owner 2026-12-26 superseded the old no-profit rule: profits live only on
+// the password page, item cost is optional and stamped at sale:
 // purchases keep quantity + amount owed to the supplier, inventory is quantities only,
 // expenses are their own page/report with totals only. Financier profit below is that
 // financier's contractual obligation, not shop profit.
@@ -3083,8 +3129,9 @@ function acctValidateDoc(kind,rec,ctx){
     else if(p<0) bad('السعر','السعر لا يكون سالبًا (بند '+(ix+1)+')');
     else if(p===0&&kind==='return'&&!['damaged','sample','إتلاف','عينة'].includes(String(it.condition||rec.condition||'')))
       bad('السعر','سعر مرتجع صفر لا يُحفظ إلا بتصنيف «إتلاف/عينة» صريح (بند '+(ix+1)+')');
-    // no item cost in Rikaz (owner 2026-12-22): a legacy cost field travels in export/import
-    // untouched, but nothing reads it and no new document writes one.
+    if(it.cost!==undefined&&it.cost!==null&&it.cost!==''&&c===null) bad('التكلفة','تكلفة بند '+(ix+1)+' غير مقروءة رقميًا');
+    if(c!==null&&c<0) bad('التكلفة','تكلفة بند '+(ix+1)+' لا تكون سالبة');
+    decBad('التكلفة','تكلفة بند '+(ix+1),c); capBad('التكلفة','تكلفة بند '+(ix+1),c);
     const cond=String(it.condition||rec.condition||'');
     if(cond&&!['ok','damaged','sample','سليم','إتلاف','عينة'].includes(cond))
       bad('تصنيف المرتجع','تصنيف بند '+(ix+1)+' غير معروف: '+cond+' — سليم/إتلاف/عينة فقط');
@@ -3171,6 +3218,7 @@ function acctValidateDoc(kind,rec,ctx){
     if(rec.price!==undefined&&rec.price!==null&&rec.price!==''&&price===null) bad('السعر','سعر الصنف غير مقروء رقميًا — اكتبه رقمًا صريحًا');
     if(rec.stock!==undefined&&rec.stock!==null&&rec.stock!==''&&stock===null) bad('المخزون','مخزون الصنف غير مقروء رقميًا');
     if(price!==null&&price<0) bad('السعر','سعر الصنف لا يكون سالبًا'); capBad('السعر','سعر الصنف',price);
+    const costP=num(rec.costPrice); if(rec.costPrice!==undefined&&rec.costPrice!==null&&rec.costPrice!==''&&costP===null) bad('التكلفة','تكلفة الصنف غير مقروءة رقميًا'); if(costP!==null&&costP<0) bad('التكلفة','تكلفة الصنف لا تكون سالبة'); decBad('التكلفة','تكلفة الصنف',costP); capBad('التكلفة','تكلفة الصنف',costP);
     if(stock!==null&&stock<0) bad('المخزون','مخزون الصنف لا يكون سالبًا');
     if(!acctCleanName(rec.name)) bad('الاسم','اسم الصنف مطلوب'); if(typeof rec.name==='string'&&rec.name.length>500) bad('الاسم','اسم الصنف أطول من 500 حرف');
   }
@@ -5822,6 +5870,159 @@ function acctProductLedger(book,from,to,delegateId){
     salesTotal,returnsGross,netSales:n2(salesTotal-returnsGross),untypedLines,
     orphanRows:list.filter(r=>r.orphan&&(r.lines||r.retLines))};
 }
+// Owner 2026-12-26: profits are a read-only derived layer behind the owner
+// password. Cost is optional on the item and is stamped on each new invoice
+// line; changing it later never rewrites an old invoice. A missing cost is
+// null (never zero): that line is excluded from known profit and named by
+// coverage, so profit is never inflated. Legacy lines (no cost field at all)
+// may be estimated from today's item cost only when the owner explicitly
+// asks on the profits page. Expenses and commission earned on collections in
+// the period deduct once from company net; general expenses are not invented
+// as a per-customer/item allocation.
+function acctProfitCost(v){
+  if(v===undefined||v===null||v==='') return null;
+  const n=acctNumStrict(v);
+  return (n!==null&&Number.isFinite(n)&&n>=0)?n2(n):null;
+}
+function acctProfitLedger(book,from,to,opts){
+  const b=acctBookNorm(book||{}), estimateLegacy=!!(opts&&opts.estimateLegacyCost);
+  const products=new Map((b.products||[]).map(p=>[acctKey(p.id),p]));
+  const clients=new Map((b.clients||[]).map(c=>[acctKey(c.id),c]));
+  const delegates=new Map((b.delegates||[]).map(d=>[acctKey(d.id),d]));
+  const invById=new Map((b.invoices||[]).map(i=>[acctKey(i.id),i]));
+  const blank=()=>({sales:0,returns:0,netSales:0,knownSales:0,knownReturns:0,knownNetSales:0,
+    cost:0,grossProfit:0,missingSales:0,missingReturns:0,missingLines:0,estimatedLines:0,
+    adjustments:0,commission:0,expenses:0,netProfit:0,margin:null,coverage:null});
+  const total=blank(), byDelegate=new Map(), byClient=new Map(), byItem=new Map();
+  const ensure=(map,key,extra)=>{ if(!map.has(key)) map.set(key,Object.assign(blank(),extra||{})); return map.get(key); };
+  (b.delegates||[]).forEach(d=>ensure(byDelegate,acctKey(d.id),{delegateId:acctId(d.id),name:d.name||'مندوب'}));
+  (b.clients||[]).forEach(c=>ensure(byClient,acctKey(c.id),{clientId:acctId(c.id),name:c.name||'عميل',route:c.route||''}));
+  (b.products||[]).forEach(p=>ensure(byItem,'id:'+acctKey(p.id),{prodId:acctId(p.id),name:p.name||'صنف',itemType:p.itemType||'',qty:0,retQty:0,netQty:0,currentCost:acctProfitCost(p.costPrice)}));
+  const delegateOf=doc=>acctDocDelegate(doc,(clients.get(acctKey(doc&&doc.clientId))||{}).delegateId??null);
+  const delegateRow=did=>{ const d=delegates.get(acctKey(did));
+    return ensure(byDelegate,acctKey(did),{delegateId:acctId(did),name:d?d.name:(acctKey(did)?'مندوب يتيم ('+String(did)+')':'بلا مندوب')}); };
+  const clientRow=cid=>{ const c=clients.get(acctKey(cid));
+    return ensure(byClient,acctKey(cid),{clientId:acctId(cid),name:c?c.name:(acctKey(cid)?'عميل يتيم ('+String(cid)+')':'بلا عميل'),route:c?c.route||'':''}); };
+  const itemRow=it=>{ const p=products.get(acctKey(it&&it.prodId));
+    const key=p?'id:'+acctKey(p.id):(acctKey(it&&it.prodId)?'orphan:'+acctKey(it.prodId):'nocode:'+String((it&&it.prodName)||'بلا اسم'));
+    return ensure(byItem,key,{prodId:acctId(it&&it.prodId),name:p?p.name:String((it&&it.prodName)||'بلا اسم'),
+      itemType:p?p.itemType||'':String((it&&it.itemType)||''),qty:0,retQty:0,netQty:0,
+      currentCost:p?acctProfitCost(p.costPrice):null}); };
+  const lineCost=(doc,it,isReturn)=>{
+    if(it&&Object.prototype.hasOwnProperty.call(it,'cost')) return {cost:acctProfitCost(it.cost),estimated:!!it.costEstimated};
+    if(isReturn){
+      const linkedId=(it&&it.invoiceId)||doc.invoiceId;
+      const inv=linkedId?invById.get(acctKey(linkedId)):null;
+      const orig=inv?(inv.items||[]).find(x=>acctSameId(x.prodId,it.prodId)
+        &&(!it.invoiceLineId||String(x.lineId||'')===String(it.invoiceLineId))):null;
+      if(orig&&Object.prototype.hasOwnProperty.call(orig,'cost'))
+        return {cost:acctProfitCost(orig.cost),estimated:false};
+      let best=null;
+      for(const sale of (b.invoices||[])){
+        if(!acctSameId(sale.clientId,doc.clientId)||!(isoDate(sale.date)&&isoDate(sale.date)<=isoDate(doc.date))) continue;
+        for(const x of (sale.items||[])) if(acctSameId(x.prodId,it.prodId)
+          &&Object.prototype.hasOwnProperty.call(x,'cost')&&acctProfitCost(x.cost)!==null)
+          if(!best||String(sale.date)>=String(best.date)) best={date:sale.date,cost:acctProfitCost(x.cost)};
+      }
+      if(best) return {cost:best.cost,estimated:true};
+    }
+    if(estimateLegacy){ const p=products.get(acctKey(it&&it.prodId));
+      const c=p?acctProfitCost(p.costPrice):null; return {cost:c,estimated:c!==null}; }
+    return {cost:null,estimated:false};
+  };
+  const applyLine=(doc,it,sign)=>{
+    const qty=n2(it&&it.qty), value=n2(it&&it.total!=null?it.total:qty*n2(it&&it.price));
+    const signedValue=n2(sign*value), signedQty=n2(sign*qty);
+    const {cost,estimated}=lineCost(doc,it,sign<0);
+    const _noRestock=sign<0&&['damaged','sample','إتلاف','عينة'].includes(String((it&&it.condition)||doc.condition||''));
+    const rows=[total,delegateRow(delegateOf(doc)),clientRow(doc.clientId),itemRow(it)];
+    for(const r of rows){
+      if(sign>0) r.sales=n2(r.sales+value); else r.returns=n2(r.returns+value);
+      if(cost===null){
+        if(sign>0) r.missingSales=n2(r.missingSales+value); else { r.missingReturns=n2(r.missingReturns+value); r.knownReturns=n2(r.knownReturns+value); } // return value known, cost unknown: deduct revenue, no cost reversal
+        r.missingLines++;
+      }else{
+        if(sign>0) r.knownSales=n2(r.knownSales+value); else r.knownReturns=n2(r.knownReturns+value);
+        if(!_noRestock) r.cost=n2(r.cost+sign*n2(qty*cost)); // damaged/sample: cost stays a loss
+        if(estimated) r.estimatedLines++;
+      }
+    }
+    const ir=rows[3]; if(sign>0) ir.qty=n2(ir.qty+qty); else ir.retQty=n2(ir.retQty+qty);
+    return signedValue;
+  };
+  let headerDiff=0,noLineSales=0,noLineReturns=0;
+  for(const inv of (b.invoices||[])){
+    if(!acctInPeriod(inv.date,from,to)) continue;
+    const lines=Array.isArray(inv.items)?inv.items:[];
+    const lineSum=n2(lines.reduce((s,it)=>s+n2(it&&it.total!=null?it.total:n2(it&&it.qty)*n2(it&&it.price)),0));
+    const diff=n2(n2(inv.net)-lineSum); headerDiff=n2(headerDiff+diff);
+    if(!lines.length) noLineSales=n2(noLineSales+n2(inv.net));
+    lines.forEach(it=>applyLine(inv,it,1)); // reversal lines already carry negative qty/total
+    if(diff){ // header-only difference has no cost: named as missing, never profit
+      for(const r of [total,delegateRow(delegateOf(inv)),clientRow(inv.clientId)]){
+        r.sales=n2(r.sales+diff); if(diff<0) r.knownSales=n2(r.knownSales+diff); else r.missingSales=n2(r.missingSales+diff); r.missingLines++; } }
+  }
+  for(const ret of (b.returns||[])){
+    if(!acctInPeriod(ret.date,from,to)) continue;
+    const lines=Array.isArray(ret.items)?ret.items:[];
+    const lineSum=n2(lines.reduce((s,it)=>s+n2(it&&it.total!=null?it.total:n2(it&&it.qty)*n2(it&&it.price)),0));
+    const diff=n2(n2(ret.total)-lineSum);
+    if(!lines.length) noLineReturns=n2(noLineReturns+n2(ret.total));
+    // Delegate attribution follows the linked invoice seller, as elsewhere.
+    lines.forEach(it=>{
+      const linked=it&&it.invoiceId?invById.get(acctKey(it.invoiceId)):null;
+      const head=!linked&&ret.invoiceId?invById.get(acctKey(ret.invoiceId)):null;
+      const src=linked||head||ret;
+      const doc=Object.assign({},ret,{delegateId:delegateOf(src),delegateFrozenNone:src.delegateFrozenNone});
+      applyLine(doc,it,-1); // reversal return lines already carry negative qty/total
+    });
+    if(diff){ for(const r of [total,delegateRow(delegateOf(ret)),clientRow(ret.clientId)]){
+      r.returns=n2(r.returns+diff); r.missingReturns=n2(r.missingReturns+diff); if(diff>0) r.knownReturns=n2(r.knownReturns+diff); r.missingLines++; } }
+  }
+  // Client adjustments: discount/write-off/correction deduct, other income
+  // adds; opening balances are not profit. Reversal signs come from adjNet.
+  for(const a of (b.adjustments||[])){
+    if(!acctInPeriod(a.date,from,to)) continue;
+    const cat=String(a.category||'discount');
+    if(cat==='opening') continue;
+    const effect=n2(-adjNet(a)); if(!effect) continue;
+    total.adjustments=n2(total.adjustments+effect);
+    if(a.clientId!==null&&a.clientId!==undefined&&a.clientId!==''){
+      const cr=clientRow(a.clientId); cr.adjustments=n2(cr.adjustments+effect);
+      const dr=delegateRow(delegateOf(a)); dr.adjustments=n2(dr.adjustments+effect);
+    }
+  }
+  total.expenses=n2((b.expenses||[]).filter(e=>acctInPeriod(e.date,from,to))
+    .reduce((s,e)=>s+n2(e.amount),0));
+  // Commission earned on collections in the period (existing engine/rules).
+  const dlLed=acctDelegateLedger(b,from,to);
+  total.commission=n2(dlLed.total.comm); total.commFrozenExcluded=n2(dlLed.total.commFrozenExcluded||0);
+  for(const r of dlLed.rows){ const dr=delegateRow(r.delegateId); dr.commission=n2(r.comm); }
+  const finish=r=>{
+    r.netSales=n2(r.sales-r.returns);
+    r.knownNetSales=n2(r.knownSales-r.knownReturns);
+    r.grossProfit=n2(r.knownNetSales-r.cost);
+    r.margin=r.knownNetSales>0?n2(r.grossProfit*100/r.knownNetSales):null;
+    r.coverage=r.netSales>0?Math.max(0,Math.min(100,n2(r.knownNetSales*100/r.netSales))):null;
+    if(r.qty!==undefined) r.netQty=n2(r.qty-r.retQty);
+    return r;
+  };
+  finish(total);
+  total.netProfit=n2(total.grossProfit+total.adjustments-total.commission-total.expenses);
+  const delegatesList=[...byDelegate.values()].map(r=>{ finish(r);
+    r.netProfit=n2(r.grossProfit+r.adjustments-r.commission); return r; })
+    .sort((a,b2)=>b2.netProfit-a.netProfit);
+  const clientsList=[...byClient.values()].map(r=>{ finish(r);
+    r.netProfit=n2(r.grossProfit+r.adjustments); return r; })
+    .sort((a,b2)=>b2.netProfit-a.netProfit);
+  const itemsList=[...byItem.values()].map(r=>{ finish(r); r.netProfit=r.grossProfit; return r; })
+    .sort((a,b2)=>b2.grossProfit-a.grossProfit);
+  const missingItems=itemsList.filter(r=>r.missingLines>0);
+  return {total,delegates:delegatesList,clients:clientsList,items:itemsList,
+    mostProfitable:itemsList.filter(r=>r.knownNetSales||r.grossProfit).slice(0,10),
+    leastProfitable:itemsList.filter(r=>r.knownNetSales||r.grossProfit).slice().sort((a,b2)=>a.grossProfit-b.grossProfit).slice(0,10),
+    missingItems,headerDiff,noLineSales,noLineReturns,estimateLegacy};
+}
 function acctAging(book,asOf,thresholdDays){
   const b=acctBookNorm(book||{});
   const as=asOf||acctToday(), days=thresholdDays==null?90:Number(thresholdDays);
@@ -8277,6 +8478,10 @@ function n2(v){
 }
 // A printed money cell must distinguish zero from unreadable: null prints «—» and the surface names it.
 const fmt = n => { const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+// 1.3.32 F3: quantities use the same Arabic-Indic digits as money in printed tables.
+const fmtQty = n => { if(n===null||n===undefined||n==='') return '—'; const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:0,maximumFractionDigits:2}); };
+const _dayBefore=d=>{const t=new Date(String(d).slice(0,10)+'T00:00:00Z');if(isNaN(t))return String(d);t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);};
+const _validPrevStamp=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e15&&n2(v)===v;
 // Calendar labels use ISO order, including legacy day-first dates, without timezone conversion.
 // A visible date is an atomic LTR run even in a sentence or the separate print document.
 function dTxt(value, mode='html'){
@@ -8513,7 +8718,7 @@ function prTestPreview(){
   prOpen({kind:'invoice',title:'معاينة تجريبية',bodyHtml:
     '<div style="text-align:center;font-weight:900;margin-bottom:10px">فاتورة بيع — تجريبية</div>'
     +'<table><thead><tr><th>#</th><th>الصنف</th><th class="pr-hide-narrow">الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>'
-    +'<tbody><tr><td>1</td><td>صنف تجريبي</td><td class="pr-hide-narrow">عبوة</td><td>2</td><td>'+fmt(100)+'</td><td><b>'+fmt(200)+'</b></td></tr></tbody></table>'
+    +'<tbody><tr><td>1</td><td>صنف تجريبي</td><td class="pr-hide-narrow">عبوة</td><td>٢</td><td>'+fmt(100)+'</td><td><b>'+fmt(200)+'</b></td></tr></tbody></table>'
     +'<div style="text-align:center;font-weight:900;margin-top:12px">الإجمالي: '+fmt(200)+' جنيه</div>'});
 }
 function prLogoData(){
@@ -8789,7 +8994,7 @@ function _wrapReportGens(){
 // ═══ WhatsApp core (pure, extracted by Band C tests) ═══
 // wa.me only pre-fills a message; it cannot attach a file. Note 10: the
 // report itself travels as a saved PDF file (below); wa.me carries only a
-// short caption. No profit figure ever enters these texts (owner scope).
+// short caption. No owner figure ever enters these texts.
 const WA_FALLBACK_BASE='https://wa.me/?text=';
 function waNormalizePhone(raw){
   if(raw===null||raw===undefined||String(raw).trim()==='') return {ok:false,reason:'empty'};
@@ -9578,6 +9783,7 @@ async function _doLoginInner() {
 function doLogout() {
   // دفعة ٥٩: فتح البوابة لا يبقى مفتوحًا بعد خروج — كان _pwUnlocked يعيش بعد تسجيل الخروج،
   // فيدخل من يعود بدون كلمة المرور، وهي كل الغرض من الكلمة على أرض المحل.
+  try{profitsClear();}catch(e){}
   _pwUnlocked=false; _adminAuthed=false;
   document.getElementById('loginScreen').style.display='flex';
   document.getElementById('app').style.display='none';
@@ -9830,7 +10036,7 @@ function lowStockRefresh(){
     if(!low.length){ notifyResolve('low-stock'); return low; }
     notifyPush({key:'low-stock',kind:'low-stock',sev:'warn',badge:false,
       title:'مخزون منخفض: '+low.length+' صنف',
-      detail:low.map(x=>x.name+': '+x.qty+' (الحد الأدنى '+x.minStock+')').join('\n'),
+      detail:low.map(x=>x.name+': '+fmtQty(x.qty)+' (الحد الأدنى '+fmtQty(x.minStock)+')').join('\n'),
       target:{type:'page',page:'products',label:'فتح الأصناف'}});
     return low;
   }catch(e){ return []; }
@@ -10801,7 +11007,7 @@ async function pwGateSubmit(){
 function pwAfterUnlock(){
   const _f=_pwPending; _pwPending=null;
   if(_f){ try{ _f(); return; }catch(e){ console.error('[PW] after unlock',e); } }
-  try{ if(document.getElementById('page-financiers').classList.contains('active')){ refreshFinStats(); renderFinanciers(); } }catch(e){}
+  try{ if(document.getElementById('page-profits').classList.contains('active')) profitsRender(); else if(document.getElementById('page-financiers').classList.contains('active')){ refreshFinStats(); renderFinanciers(); } }catch(e){}
 }
 function pwRefreshNotice(){
   // لا لافتة ولا عنصر شريط لكلمة المرور: لا افتراضية تُنذَر، والصفحة نفسها تسأل عند الحاجة.
@@ -11007,7 +11213,7 @@ function acctFillOpenRef(book){
   const arr=type==='client'?C.clients:type==='supplier'?(book?book.suppliers:[]):type==='inventory'?C.products:[];
   acctFill('openRef',arr,type==='cash'?'— نقدية —':'-- اختر --');
 }
-document.addEventListener('change',e=>{ if(e.target&&e.target.id==='openType') acctLoadBook().then(acctFillOpenRef); });
+document.addEventListener('change',e=>{ if(e.target&&e.target.id==='openType') acctLoadBook().then(acctFillOpenRef); if(e.target&&e.target.id==='invDate'){_invPrevKey='';refreshInvPrevBal();} });
 const _ACCT_COUNTER={suppliers:'nextSupId',expenseItems:'nextExpItemId',clients:'nextClId',products:'nextPrId',delegates:'nextDlId'};
 async function acctNextId(store){
   // Chaos4: never reissue an id because the scan failed silently.
@@ -11490,11 +11696,11 @@ async function acctRenderSummary(){
     +' | غير نقدي: افتتاحي '+fmt(cash.byMethod.noncash.opening)+' / حركة '+fmt(cash.byMethod.noncash.movement)+' / ختامي '+fmt(cash.byMethod.noncash.closing)+'</div>'
     +(cash.assumedCash.count?'<div style="color:var(--org);font-weight:700">⚠️ مفترض نقدي داخل الفترة (بلا طريقة دفع): '+cash.assumedCash.count+' مستند بمبلغ '+fmt(cash.assumedCash.amount)+' جنيه</div>':'')
     +(cash.assumedCashOpening&&cash.assumedCashOpening.count?'<div style="color:var(--org);font-weight:700">⚠️ مفترض نقدي قبل الفترة (بلا طريقة دفع): '+cash.assumedCashOpening.count+' مستند بمبلغ '+fmt(cash.assumedCashOpening.amount)+' جنيه</div>':'')
-    +'<div>المخزون المتحرك (كميات): <b>'+inv.totalQty+' وحدة</b>'
+    +'<div>المخزون المتحرك (كميات): <b>'+fmtQty(inv.totalQty)+' وحدة</b>'
     +(inv.problems.length?' <span style="color:var(--red);font-weight:700">⚠️ '+esc(inv.problems[0])+'</span>':'')+'</div>'
     +'<div>'+[...inv.byProduct.values()].filter(x=>x.qty!==0).map(x=>{
         const pr=C.products.find(p=>acctSameId(p.id,x.prodId));
-        return esc(pr?pr.name:('صنف يتيم ('+String(x.prodId)+')'))+': '+x.qty; }).join(' | ')+'</div>'
+        return esc(pr?pr.name:('صنف يتيم ('+String(x.prodId)+')'))+': '+fmtQty(x.qty); }).join(' | ')+'</div>'
     +'</div>';
   const q=acctQuarantine(book,{});
   const qEl=document.getElementById('acctQuarantine');
@@ -11580,7 +11786,7 @@ async function exportCSV(type,format) {
   // text only — the XLSX path keeps the same cells as typed numbers.
   const moneyCols=new Set();
   const MONEY_KEYS=new Set(['amount','total','net','paid','remain','balance','balanceBefore','balanceAfter',
-    'cashRefunded','price','opening','sales','returns','adjustments','collections','comm','commission',
+    'clientBalanceBefore','cashRefunded','price','opening','sales','returns','adjustments','collections','comm','commission',
     'paidAmount','due','credit','debit','value','sum','subtotal','discount','tax']);
   const _csvStripCost=o=>Array.isArray(o)?o.map(_csvStripCost):(o&&typeof o==='object'?Object.fromEntries(Object.entries(o).filter(([k])=>!['cost','costPrice','unitCost'].includes(k)).map(([k,v])=>[k,_csvStripCost(v)])):o);
   const cell=v=> v===undefined||v===null ? '' : (typeof v==='object' ? JSON.stringify(_csvStripCost(v)) : v);
@@ -11603,7 +11809,7 @@ async function exportCSV(type,format) {
     delegateId:'كود المندوب',supplierId:'كود المورد',prodId:'كود الصنف',finId:'كود الممول',invoiceId:'كود الفاتورة',
     purchaseId:'كود المشتريات',expenseItemId:'كود بند المصروف',itemName:'بند المصروف',prodName:'الصنف',
     clientName:'العميل',delegateName:'المندوب',supplierName:'المورد',cashRefunded:'مسترد نقدًا',
-    balanceBefore:'الرصيد قبل',balanceAfter:'الرصيد بعد',method:'طريقة الدفع',payMethod:'طريقة الدفع',
+    clientBalanceBefore:'الرصيد السابق',balanceBefore:'الرصيد قبل',balanceAfter:'الرصيد بعد',method:'طريقة الدفع',payMethod:'طريقة الدفع',
     createdAt:'وقت الإدخال',updatedAt:'وقت التعديل',items:'تفاصيل البنود',allocations:'التوزيع',
     cashAllocations:'توزيع النقد المردود',reversalOf:'عكسي للمستند',reversalOrigKind:'نوع الأصل المعكوس',
     openingType:'نوع الافتتاحي',periodFrom:'من تاريخ',periodTo:'إلى تاريخ',profitDue:'الربح المستحق',
@@ -11623,7 +11829,7 @@ async function exportCSV(type,format) {
     rows=invs.map(i=>{
       const cl=C.clients.find(c=>acctSameId(c.id,i.clientId)); const dl=C.delegates.find(d=>acctSameId(d.id,i.delegateId));
       // R-057: نفس البادئة المطبوعة على المستند، لا بادئة ثابتة في الكود
-      const _rem=n2(n2(i.net)-n2(i.paid)); return [(i.prefix||(C.settings.invPrefix||'INV'))+'-'+i.num,i.refNum||'',i.date,i.clientName||(cl?cl.name:('عميل يتيم ('+i.clientId+')')),i.route||'—',i.delegateName||(dl?dl.name:(i.delegateId?'مندوب يتيم ('+i.delegateId+')':'بلا مندوب')),i.net,i.paid,_rem,_rem<0?'دائن (له)':_rem===0?'مسدد':i.paid>0?'جزئي':'آجل',
+      const _rem=n2(n2(i.net)-n2(i.paid)); return [(i.prefix||(C.settings.invPrefix||'INV'))+'-'+i.num,i.refNum||'',i.date,i.clientName||(cl?cl.name:('عميل يتيم ('+i.clientId+')')),i.route||'—',i.delegateName||(dl?dl.name:(i.delegateId?'مندوب يتيم ('+i.delegateId+')':'بلا مندوب')),i.net,i.paid,_rem,_rem<0?'زيادة عن الفاتورة':_rem===0?'مسدد':i.paid>0?'جزئي':'آجل',
               isoTime(i.createdAt),cell(i.id),cell(i.clientId),cell(i.delegateId),(i.items||[]).length,fmtItems(i.items),...extra.map(k=>cell(i[k]))];
     });
     [6,7,8].forEach(i=>moneyCols.add(i)); filename='تقرير الفواتير '+td()+'.csv';
@@ -11674,7 +11880,7 @@ async function exportCSV(type,format) {
     filename=({'delegates':'تقرير المندوبين','products':'تقرير الأصناف','suppliers':'تقرير الموردين','purchases':'تقرير المشتريات','purchaseReturns':'تقرير مرتجعات المشتريات','expenses':'تقرير المصروفات','expenseItems':'تقرير بنود المصروفات','collections':'تقرير التحصيلات','supplierPayments':'تقرير مدفوعات الموردين','commissionPayments':'تقرير مدفوعات العمولات','openings':'تقرير الأرصدة الافتتاحية','custodyMoves':'تقرير حركات العهدة','financiers':'تقرير الممولين','finTransactions':'تقرير حركات الممولين','finSettlements':'تقرير تسويات الممولين'}[type]||'تقرير')+' '+td()+'.csv';
   }
   headers.forEach((h,i)=>{ if(MONEY_KEYS.has(h)) moneyCols.add(i); }); // extra/generic money fields too
-  ['المبلغ','الإجمالي','الصافي','المدفوع','المتبقي','السعر','مسترد نقدًا','الرصيد قبل','الرصيد بعد','الربح المستحق']
+  ['المبلغ','الإجمالي','الصافي','المدفوع','المتبقي','السعر','مسترد نقدًا','الرصيد قبل','الرصيد بعد','الرصيد السابق','الربح المستحق']
     .forEach(lbl=>headers.forEach((h,i)=>{ if(h===lbl) moneyCols.add(i); }));
   const BOM='\uFEFF';
   const csv=BOM+[headers,...rows].map((r,ri)=>r.map((v,ci)=>`"${(ri>0&&moneyCols.has(ci)?acctCsvMoney(v):safeCell(v)).replace(/"/g,'""')}"`).join(',')).join('\r\n');
@@ -12009,7 +12215,7 @@ function custodyComputeFor(dlId,cutoff,data){
   return custodyCompute({moves:data.moves,invoices:data.invoices,returns:data.returns,
     products:C.products,clients:C.clients,delegateId:dlId,delegateName:dl?dl.name:'',cutoff,today:td()});
 }
-const custQtyTxt=r=>esc(r.qty)+(r.unit?' '+esc(r.unit):'');
+const custQtyTxt=r=>fmtQty(r.qty)+(r.unit?' '+esc(r.unit):'');
 function custodyTableHtml(rows,emptyTxt){
   if(!rows||!rows.length) return '<div style="color:var(--td)">'+esc(emptyTxt)+'</div>';
   return '<div class="tw"><table><thead><tr><th>الصنف</th><th>الكمية</th></tr></thead><tbody>'
@@ -12062,7 +12268,7 @@ async function custodyRenderPage(){
         const pr=C.products.find(p=>acctSameId(p.id,m.prodId));
         const kind=(m.kind==='transferOut'||m.kind==='transfer')?('تحويل إلى '+dlName(m.toDelegateId)):((CUSTODY_KINDS[m.kind]||{}).label||m.kind);
         return '<tr><td>'+dTxt(m.date)+'</td><td>'+esc(dlName(m.delegateId))+'</td><td><b>'+esc((pr&&pr.name)||m.prodName||'—')+'</b></td>'
-          +'<td>'+esc(kind)+'</td><td>'+esc(custodyMoveSignedQty(m,dlId))+(m.unit?' '+esc(m.unit):'')+'</td><td>'+esc(m.note||'')+'</td>'
+          +'<td>'+esc(kind)+'</td><td>'+fmtQty(custodyMoveSignedQty(m,dlId))+(m.unit?' '+esc(m.unit):'')+'</td><td>'+esc(m.note||'')+'</td>'
           +'<td style="display:flex;gap:6px"><button class="btn bb bsm" data-fn-click="custodyEdit" data-args-click=\'['+jsStr(m.id)+']\'>✏️</button>'
           +'<button class="btn br2 bsm" data-fn-click="custodyDelete" data-args-click=\'['+jsStr(m.id)+']\'>🗑️</button></td></tr>';
       }).join('')+'</tbody></table></div>'
@@ -12457,6 +12663,11 @@ function asstAnswerCtx(q,data,ctxIn){
   if(!t) return done('أهلًا بيك 👋 اكتب سؤالك أو سلّم عليّا.');
   const has=(...ws)=>ws.some(w=>t===w||t.startsWith(w+' ')||t.endsWith(' '+w)||t.includes(' '+w+' '));
   const any=(...ws)=>ws.some(w=>t.includes(w));
+  // Owner 2026-12-26: profit AND cost — assistant must not speak of them at
+  // all, synonyms and mixed questions included, before every other branch
+  // (and therefore before the pack intent path in asstResolve).
+  if(any('ربح','ارباح','تكلفه','تكاليف','هامش','مكسب','كسبنا','بنكسب','كسبان','صافي الدخل','العائد','سعر شراء','سعر الجمله','profit','cost'))
+    return done('غير مصرح لي أن أتكلم فيها.');
   const clients=data.clients||[], products=data.products||[], delegates=data.delegates||[];
   const nameHit=list=>{ let best=null,bestLen=-1;
     const toks=t.split(' ');
@@ -13148,7 +13359,7 @@ function asstAnswerCtx(q,data,ctxIn){
           :_namedDelegate?(' للمندوب '+_namedDelegate.name):'';
         const tail=_swapNote+f.note+_partialNote;
         const _profitNote=any('ربح','ارباح','مكسب')
-          ?' وبالنسبة للربح: ريكاز بلا تكاليف/أرباح، فمفيش رقم ربح مسجل في البرنامج.':'';
+          ?' وبالنسبة للربح: غير مصرح لي أن أتكلم فيها.':'';
         // Duplicate name: each match answered separately by id, never
         // merged into one figure (and never only the first shown).
         const _dups=_dupClient.length>1?_dupClient.map(c=>({x:c,k:'عميل'}))
@@ -13623,7 +13834,7 @@ function asstAnswerCtx(q,data,ctxIn){
   const cl=nameHit(clients);
   if(cl&&(any('رصيد','عليه','عليها','مديون','حساب')||t===asstNorm(cl.name)))
     return done(pre+'رصيد '+cl.name+': '+money(cl.remain)+(Number(cl.remain)>0?' (مدين)':Number(cl.remain)<0?' (دائن)':' (مصفّى)')+'.',{topic:'client',clientName:cl.name});
-  if(any('ارباح','ربح','تكلفه','هامش')) return done(pre+'البيانات دي مش في البرنامج (بلا صفحة أرباح ولا تكلفة). المصروفات: «المصروفات».');
+  if(any('ارباح','ربح','تكلفه','هامش')) return done(pre+'غير مصرح لي أن أتكلم فيها.');
   let pr=nameHit(products);
   if(!pr&&any('مخزون','سعر','بكام','كام','فيه','عندك','موجود')){
     const stop=new Set(['مخزون','سعر','بكام','كام','الصنف','صنف','عندك','فيه','ايه','هو','هي','شكرا','موبايل','تلفون','تليفون','هاتف','رقم']);
@@ -13639,7 +13850,7 @@ function asstAnswerCtx(q,data,ctxIn){
   if(any('مرتجع')) return done(pre+'من صفحة «مرتجع عميل» في القائمة ↩️');
   if(any('المندوب','مندوب','المناديب')) return done(pre+'المندوب: مندوب الشركة/الموزّع 🧑‍💼 المورد كيان منفصل.',{topic:'delegates'});
   if(any('المورد','مورد')) return done(pre+'المورد كيان منفصل 🏭 «المحاسبة والموردون».',{topic:'suppliers'});
-  if(any('ارباح','ربح','تكلفه','هامش')) return done(pre+'البيانات دي مش في البرنامج (بلا صفحة أرباح ولا تكلفة). المصروفات: «المصروفات».');
+  if(any('ارباح','ربح','تكلفه','هامش')) return done(pre+'غير مصرح لي أن أتكلم فيها.');
   if(any('مصروفات','مصروف')&&any('كام','النهارده','اليوم','اجمالي'))
     return done(pre+'مصروفات النهارده: '+money(data.expensesToday)+'، وإجمالي المصروفات المسجلة: '+money(data.expensesTotal)+'. والتفاصيل في صفحة «المصروفات» وتقريرها في «التقارير».',{topic:'expenses'});
   if(any('مصروفات','مصروف')) return done(pre+'المصروفات في صفحة مستقلة «المصروفات» 💸 وفيها «إضافة صنف»، وتقريرها الإجمالي/التفصيلي في صفحة «التقارير».',{topic:'expenses'});
@@ -14526,11 +14737,168 @@ async function checkOverdueAlert() {
   }
 }
 
+// ═══ PROFITS PAGE — owner password, read-only (2026-12-26) ═══
+let _profLast=null;
+function profitsClear(){ _profLast=null;
+  ['profOut','profClientOut','profCostList'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML='';});
+  ['profClSearch','profClId','profCostSearch','profCostId','profCostValue','profCostListSearch'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});
+  ['profClientBox','profCostBox'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display='none';});
+}
+function profitsGo(){ if(!pwGuard(()=>go('profits',document.getElementById('sb-profits')))) return;
+  go('profits',document.getElementById('sb-profits')); }
+function profitsPeriod(kind){
+  const now=new Date(), y=now.getFullYear(), m=now.getMonth();
+  const iso=d=>localDate(d); let from='',to='';
+  if(kind==='month'){ from=iso(new Date(y,m,1)); to=iso(new Date(y,m+1,0)); }
+  else if(kind==='prev'){ from=iso(new Date(y,m-1,1)); to=iso(new Date(y,m,0)); }
+  else if(kind==='year'){ from=y+'-01-01'; to=y+'-12-31'; }
+  document.getElementById('profFrom').value=from; document.getElementById('profTo').value=to;
+  profitsRender();
+}
+async function profitsRender(){
+  const out=document.getElementById('profOut'); if(!out) return;
+  if(!_pwUnlocked){ out.innerHTML=''; if(!pwGuard(()=>profitsRender())) return; }
+  const fromEl=document.getElementById('profFrom'), toEl=document.getElementById('profTo');
+  if(fromEl&&toEl&&!fromEl.value&&!toEl.value){ const d=defaultPeriod(); fromEl.value=d.from; toEl.value=d.to; }
+  const from=fromEl?fromEl.value:'', to=toEl?toEl.value:'';
+  if(_rangeRefusal(from||null,to||null,'profOut')) return;
+  const book=await acctLoadBook();
+  if(!_pwUnlocked){ out.innerHTML=''; return; }
+  const led=acctProfitLedger(book,from||null,to||null,
+    {estimateLegacyCost:!!(document.getElementById('profEstimateLegacy')||{}).checked});
+  _profLast=led; const t=led.total;
+  const money=v=>fmt(v)+' جنيه';
+  const pct=v=>v===null||v===undefined?'—':fmt(v)+'%';
+  const warn=t.missingLines?'<div class="alert ae" style="display:block">⚠️ لم يتم إدخال تكلفة: '
+    +led.missingItems.length+' صنف · '+t.missingLines+' بند · مبيعات غير محسوبة '+money(n2(t.missingSales-t.missingReturns))
+    +(led.missingItems.length?' — '+led.missingItems.map(r=>esc(r.name)).join('، '):'')
+    +' · الربح محسوب من '+pct(t.coverage)+' من صافي المبيعات</div>':'';
+  const est=t.estimatedLines?'<div style="color:var(--org);font-weight:700">⚠️ '+t.estimatedLines+' بند بتكلفة تقديرية (قديم/مرتجع غير مربوط)</div>':'';
+  const card=(label,value,sub)=>'<div class="sc"><div class="sl">'+label+'</div><div class="sv" style="font-size:1rem">'+money(value)+'</div><div style="font-size:.75rem;color:var(--tm)">'+sub+'</div></div>';
+  const table=(title,heads,rows)=>'<div class="card-title" style="margin-top:16px">'+title+'</div><div class="tw"><table><thead><tr>'
+    +heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+heads.length+'" style="text-align:center">لا توجد بيانات</td></tr>')+'</tbody></table></div>';
+  const dlRows=led.delegates.filter(r=>r.sales||r.returns||r.commission||r.adjustments).map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️':'')+'</td><td>'+money(r.netSales)+'</td><td>'+money(r.cost)+'</td><td>'+money(r.grossProfit)+'</td><td>'+pct(r.margin)+'</td><td>'+money(r.commission)+'</td><td><b>'+money(r.netProfit)+'</b></td></tr>').join('');
+  const itemRows=rows=>rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ لم يتم إدخال تكلفة':'')+'</td><td>'+fmtQty(r.netQty)+'</td><td>'+money(r.netSales)+'</td><td>'+money(r.cost)+'</td><td><b>'+money(r.grossProfit)+'</b></td><td>'+pct(r.margin)+'</td></tr>').join('');
+  out.innerHTML=warn+est
+    +'<div id="profSecCompany"><div class="sg">'+card('صافي المبيعات',t.netSales,'المبيعات − المرتجعات')
+    +card('تكلفة البضاعة المباعة',t.cost,'بتكلفة وقت البيع')
+    +card('إجمالي الربح',t.grossProfit,pct(t.margin)+' من المبيعات المحسوبة')
+    +card('صافي الربح',t.netProfit,'بعد المصروفات والعمولات والتسويات')+'</div>'
+    +'<div style="margin-top:10px">المصروفات: <b>'+money(t.expenses)+'</b> · العمولات: <b>'+money(t.commission)
+    +'</b> · الخصومات والتسويات: <b>'+money(n2(-t.adjustments))+'</b>'+(t.commFrozenExcluded?' · عمولة مجمّد مستبعدة: <b>'+money(t.commFrozenExcluded)+'</b>':'')+'</div>'
+    +'</div><div id="profSecDelegates">'+table('ربح كل مندوب',['المندوب','صافي المبيعات','التكلفة','إجمالي الربح','النسبة','العمولة','الصافي بعد العمولة'],dlRows)
+    +'</div><div id="profSecItems">'+table('الأصناف الأكثر ربحًا',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.mostProfitable))
+    +table('الأصناف الأقل ربحًا',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.leastProfitable))+'</div>';
+  const cid=(document.getElementById('profClId')||{}).value;
+  if(cid) profitsShowClient(cid);
+}
+function profitsTab(name){
+  if(!_pwUnlocked){ if(!pwGuard(()=>profitsTab(name))) return; }
+  const map={company:'profSecCompany',delegates:'profSecDelegates',items:'profSecItems'};
+  if(name==='clients'){ const box=document.getElementById('profClientBox');
+    if(box){ box.style.display=''; box.scrollIntoView({behavior:'smooth',block:'start'}); }
+    document.getElementById('profClSearch')?.focus(); return; }
+  const el=document.getElementById(map[name]||'profSecCompany');
+  if(el) el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+// Cost entry lives ONLY inside the locked profits page (owner 2026-12-26:
+// nobody sees cost). Item form carries no cost field.
+function profitsCostToggle(){
+  if(!_pwUnlocked){ if(!pwGuard(()=>profitsCostToggle())) return; }
+  const box=document.getElementById('profCostBox');
+  if(box){ box.style.display=box.style.display==='none'?'':'none';
+    if(box.style.display!=='none'){ profitsCostList(); document.getElementById('profCostSearch')?.focus(); } }
+}
+function profitsCostDrop(q){
+  const dd=document.getElementById('profCostDrop'); if(!dd) return;
+  const pool=(q&&q.trim())?C.products.filter(p=>arNameMatch(p.name,q)):C.products;
+  const filt=ssRankSort(pool,q,p=>p.name);
+  dd.innerHTML=filt.slice(0,15).map(p=>
+    '<div class="ss-item" data-fn-mousedown="profitsCostSelect" data-args-mousedown=\'['+jsStr(p.id)+','+jsStr(p.name)+']\'><strong>'+esc(p.name)+'</strong></div>'
+  ).join('')||'<div class="ss-empty">لا توجد نتائج</div>';
+  dd.classList.add('open');
+}
+function profitsCostFilter(input){ if(!_pwUnlocked) return; document.getElementById('profCostId').value=''; profitsCostDrop(input.value); }
+function profitsCostOpen(input){ if(!_pwUnlocked) return; profitsCostDrop(input.value); }
+function profitsCostClose(){ setTimeout(()=>document.getElementById('profCostDrop')?.classList.remove('open'),200); }
+function profitsCostSelect(id,name){ if(!_pwUnlocked) return;
+  document.getElementById('profCostSearch').value=name;
+  document.getElementById('profCostId').value=id;
+  document.getElementById('profCostDrop').classList.remove('open');
+  const p=C.products.find(x=>acctSameId(x.id,id));
+  document.getElementById('profCostValue').value=(p&&p.costPrice!==null&&p.costPrice!==undefined)?p.costPrice:'';
+  document.getElementById('profCostValue').focus();
+}
+async function profitsCostSave(clear){
+  if(!_pwUnlocked){ if(!pwGuard(()=>profitsCostSave(clear))) return; }
+  if(!licGuardWrite()) return;
+  const id=acctId(document.getElementById('profCostId').value);
+  const p=C.products.find(x=>acctSameId(x.id,id));
+  if(!p) return showToast('❌ اختر الصنف من البحث أولًا');
+  const raw=String(document.getElementById('profCostValue').value||'').trim();
+  let cost=null;
+  if(!clear){
+    if(raw==='') return showToast('❌ اكتب التكلفة أو اضغط حذف التكلفة');
+    if(!(parseFloat(raw)>=0)) return showToast('❌ التكلفة لا تكون سالبة');
+    if(acctOver2Dec(parseFloat(raw))) return showToast('❌ التكلفة بأكثر من خانتين عشريتين');
+    cost=n2(parseFloat(raw));
+  }
+  const saved=await _masterSave('products',C.products,p.id,p.name,{costPrice:cost},'صنف');
+  if(!saved) return;
+  const idx=C.products.findIndex(x=>acctSameId(x.id,p.id));
+  if(idx>=0) C.products[idx]=saved.rec;
+  showToast(clear?'✅ تم حذف تكلفة '+p.name:'✅ تم حفظ تكلفة '+p.name);
+  if(clear) document.getElementById('profCostValue').value='';
+  profitsCostList(); profitsRender(); scheduleAutoBackup();
+}
+function profitsCostList(){ if(!_pwUnlocked) return;
+  const out=document.getElementById('profCostList'); if(!out) return;
+  const q=(document.getElementById('profCostListSearch')||{}).value||'';
+  const pool=q.trim()?C.products.filter(p=>arNameMatch(p.name,q)):C.products;
+  const rows=ssRankSort(pool,q,p=>p.name).map(p=>{
+    const has=p.costPrice!==null&&p.costPrice!==undefined;
+    return '<tr><td><b>'+esc(p.name)+'</b></td><td>'+(has?fmt(p.costPrice)+' جنيه':'⚠️ لم يتم إدخال تكلفة')+'</td>'
+      +'<td><button class="btn bo bsm" data-fn-click="profitsCostSelect" data-args-click=\'['+jsStr(p.id)+','+jsStr(p.name)+']\'>✏️ تعديل</button></td></tr>';
+  }).join('');
+  out.innerHTML='<div class="tw"><table><thead><tr><th>الصنف</th><th>التكلفة</th><th></th></tr></thead><tbody>'
+    +(rows||'<tr><td colspan="3" style="text-align:center">لا توجد أصناف</td></tr>')+'</tbody></table></div>';
+}
+function profitsClientToggle(){
+  if(!_pwUnlocked){ if(!pwGuard(()=>profitsClientToggle())) return; }
+  const box=document.getElementById('profClientBox');
+  if(box) box.style.display=box.style.display==='none'?'':'none';
+  if(box&&box.style.display!=='none') document.getElementById('profClSearch')?.focus();
+}
+function profitsClientFilter(input){ if(!_pwUnlocked) return; document.getElementById('profClId').value='';
+  ssRender('profClDrop',null,'profitsSelectClient',input.value);
+  document.getElementById('profClDrop').classList.add('open'); }
+function profitsClientOpen(input){ if(!_pwUnlocked) return; ssRender('profClDrop',null,'profitsSelectClient',input.value);
+  document.getElementById('profClDrop').classList.add('open'); }
+function profitsClientClose(){ ssResolveClient('profClSearch','profClId',profitsSelectClient);
+  setTimeout(()=>document.getElementById('profClDrop')?.classList.remove('open'),200); }
+function profitsSelectClient(id,name){ if(!_pwUnlocked) return; document.getElementById('profClSearch').value=name;
+  document.getElementById('profClId').value=id;
+  document.getElementById('profClDrop').classList.remove('open'); profitsShowClient(id); }
+async function profitsShowClient(id){
+  if(!_pwUnlocked) return;
+  const out=document.getElementById('profClientOut'); if(!out) return;
+  if(!_profLast) await profitsRender();
+  const r=(_profLast?_profLast.clients:[]).find(x=>acctSameId(x.clientId,id));
+  if(!r){ out.innerHTML='لا توجد بيانات'; return; }
+  out.innerHTML='<div class="sg">'
+    +'<div class="sc"><div class="sl">صافي المبيعات</div><div class="sv" style="font-size:1rem">'+fmt(r.netSales)+' جنيه</div></div>'
+    +'<div class="sc"><div class="sl">التكلفة</div><div class="sv" style="font-size:1rem">'+fmt(r.cost)+' جنيه</div></div>'
+    +'<div class="sc"><div class="sl">صافي الربح</div><div class="sv" style="font-size:1rem">'+fmt(r.netProfit)+' جنيه</div></div></div>'
+    +(r.missingLines?'<div class="alert ae" style="display:block;margin-top:10px">⚠️ لم يتم إدخال تكلفة في '+r.missingLines+' بند — الربح ناقص</div>':'')
+    +'<div style="font-size:.8rem;color:var(--tm);margin-top:8px">قبل المصروفات العامة والعمولات</div>';
+}
+
 // ═══════════════════════════════════════════════════════════
 //  NAVIGATION
 // ═══════════════════════════════════════════════════════════
 let _goSeq=0;
 function go(name,btn) { try{ _asstPage=name; }catch(e){}
+  if(name!=='profits'&&document.getElementById('page-profits')?.classList.contains('active')){ pwLock(); profitsClear(); }
   const _goToken=++_goSeq;
   try{ licRefreshUI(); }catch(e){}   // re-evaluate: expiry while a page sat open must lock this navigation
   const _licRedirect=licLocked() && name!=='settings';
@@ -14565,6 +14933,7 @@ function go(name,btn) { try{ _asstPage=name; }catch(e){}
       fillSel('rPerfDl',C.delegates,'id','name','-- كل المندوبين --'); updateRouteSelect('rPerfRoute','rPerfDl');
       fillExpensesRepFilter();
     },
+    profits:   ()=>{ profitsRender(); },
     settings:  ()=>{ loadSettingsUI(); updateDbInfo(); renderHCLog(); },
     assistant: ()=>{ asstInit(); }
   };
@@ -14637,7 +15006,7 @@ function ssResolveClient(searchId,idId,selectFn){
 }
 // Invoice client search
 function renderInvClDrop(q){ ssRender('invClDrop',()=>acctId(document.getElementById('invDl').value)||null,'selectInvCl',q); }
-function selectInvCl(id,name,route){ document.getElementById('invClSearch').value=name; document.getElementById('invClId').value=id; document.getElementById('invClDrop').classList.remove('open'); document.getElementById('invRouteLbl').textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); }
+function selectInvCl(id,name,route){ document.getElementById('invClSearch').value=name; document.getElementById('invClId').value=id; document.getElementById('invClDrop').classList.remove('open'); document.getElementById('invRouteLbl').textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); _invPrevKey=''; refreshInvPrevBal(); }
 // S-08: the client's delegate is the default on a new document. It fills an empty field only, so a delegate
 // the shop has already chosen by hand is never overwritten, and the document then freezes whoever it stored.
 function inheritDelegate(fieldId, clId){
@@ -14653,10 +15022,11 @@ function inheritDelegate(fieldId, clId){
     }
   }catch(e){}
 }
-function filterInvCl(){ document.getElementById('invClId').value=''; document.getElementById('invRouteLbl').textContent=''; renderInvClDrop(document.getElementById('invClSearch').value); document.getElementById('invClDrop').classList.add('open'); }
+function invDateChange(){ _invPrevKey=''; refreshInvPrevBal(); }
+function filterInvCl(){ _invPrevSeq++; _invPrevBal=null; _invPrevKey=''; document.getElementById('invClId').value=''; document.getElementById('invRouteLbl').textContent=''; renderInvClDrop(document.getElementById('invClSearch').value); document.getElementById('invClDrop').classList.add('open'); }
 function openInvClDrop(){ renderInvClDrop(document.getElementById('invClSearch').value); document.getElementById('invClDrop').classList.add('open'); }
 function closeInvClDrop(){ ssResolveClient('invClSearch','invClId',selectInvCl); setTimeout(()=>document.getElementById('invClDrop').classList.remove('open'),200); }
-function onInvDlChange(){ document.getElementById('invClSearch').value=''; document.getElementById('invClId').value=''; document.getElementById('invRouteLbl').textContent=''; renderInvClDrop(''); }
+function onInvDlChange(){ _invPrevSeq++; _invPrevBal=null; _invPrevKey=''; document.getElementById('invClSearch').value=''; document.getElementById('invClId').value=''; document.getElementById('invRouteLbl').textContent=''; renderInvClDrop(''); }
 
 // Returns client search
 function renderRetClDrop(q){ ssRender('retClDrop',()=>acctId(document.getElementById('retDl').value)||null,'selectRetCl',q); }
@@ -15009,7 +15379,7 @@ async function refreshDash() {
       '<div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;font-size:.8rem">'
       +'<span style="color:var(--gold);font-weight:700;width:16px">'+(i+1)+'</span>'
       +'<div style="flex:1"><div style="display:flex;justify-content:space-between">'
-      +'<span>'+esc(pr.name)+(pr.orphan?' (يتيم)':'')+'</span><span style="color:var(--gb)">'+pr.netQty+' وحدة صافي</span></div>'
+      +'<span>'+esc(pr.name)+(pr.orphan?' (يتيم)':'')+'</span><span style="color:var(--gb)">'+fmtQty(pr.netQty)+' وحدة صافي</span></div>'
       +'<div style="height:3px;background:var(--bgc2);border-radius:2px;margin-top:2px">'
       +'<div style="height:100%;width:'+Math.round(Math.abs(pr.netValue)/maxT*100)+'%;background:var(--gb);border-radius:2px"></div>'
       +'</div></div></div>').join('')
@@ -15022,7 +15392,7 @@ async function refreshDash() {
   document.getElementById('recentInv').innerHTML=recentInvs.map(i=>{
     const cl=_dashClById.get(acctKey(i.clientId));
     const bs=i.remain<=0?'bgg':i.paid>0?'bggo':'bgr';
-    return`<div class="ri-item"><div><div style="font-size:.82rem;font-weight:700;color:var(--gb)">${esc(C.settings.invPrefix||'INV')}-${esc(i.num)}</div><div style="font-size:.75rem;color:var(--tm)">${cl?esc(cl.name):'عميل يتيم ('+esc(i.clientId)+')'}</div></div><div style="text-align:left"><div style="font-weight:700">${fmt(i.net)}</div><div style="font-size:.7rem;color:var(--tm)">${dTxt(i.date)} <span class="badge ${bs}">${i.remain<0?'دائن (له)':i.remain===0?'مسدد':i.paid>0?'جزئي':'آجل'}</span></div></div></div>`;
+    return`<div class="ri-item"><div><div style="font-size:.82rem;font-weight:700;color:var(--gb)">${esc(C.settings.invPrefix||'INV')}-${esc(i.num)}</div><div style="font-size:.75rem;color:var(--tm)">${cl?esc(cl.name):'عميل يتيم ('+esc(i.clientId)+')'}</div></div><div style="text-align:left"><div style="font-weight:700">${fmt(i.net)}</div><div style="font-size:.7rem;color:var(--tm)">${dTxt(i.date)} <span class="badge ${bs}">${i.remain<0?'زيادة عن الفاتورة':i.remain===0?'مسدد':i.paid>0?'جزئي':'آجل'}</span></div></div></div>`;
   }).join('')||'<div style="color:var(--td);text-align:center;padding:10px;font-size:.8rem">لا توجد فواتير بعد</div>';
 
   // Recent Returns
@@ -15039,6 +15409,7 @@ async function refreshDash() {
 let rowCnt=0, _pendingInv=null, _editInvId=null, _lastSavedInv=null, _invEditBase=null, _invEditStamp=null;
 
 function newInvForm() {
+  _invPrevSeq++; _invPrevBal=null; _invPrevKey='';
   _editInvId=null; _lastSavedInv=null; _invEditBase=null;
   const prefix=C.settings.invPrefix||'INV';
   document.getElementById('invNum').value=prefix+'-'+(C.settings.nextInvNum||1001);
@@ -15050,7 +15421,7 @@ function newInvForm() {
   document.getElementById('invClId').value='';
   document.getElementById('invRouteLbl').textContent='';
   document.getElementById('overpaidNote').style.display='none';
-  document.getElementById('overpaidBox').style.display='none';
+  _invPrevBal=null; _invPrevKey='';
   document.getElementById('invRows').innerHTML='';
   rowCnt=0; _pendingInv=null;
   addRow(); calcTotals();
@@ -15152,6 +15523,27 @@ function selectInvProd(idx,prodId,prodName,price,itemType) {
   calcTotals(); saveDraft();
 }
 
+let _invPrevBal=null,_invPrevKey='',_invPrevSeq=0;
+async function refreshInvPrevBal(){
+  const clId=acctId(document.getElementById('invClId')?.value);
+  const date=document.getElementById('invDate')?.value||td();
+  const key=[clId||'',date,_editInvId||'',DATA_VER].join('|');
+  if(key===_invPrevKey) return;
+  _invPrevKey=key; const seq=++_invPrevSeq;
+  if(!clId){ _invPrevBal=null; calcTotals(); return; }
+  // Editing same client/date: the stamped previous balance stays (paper truth).
+  if(_editInvId&&_invEditStamp&&acctSameId(_invEditStamp.clientId,clId)
+     &&String(_invEditStamp.date)===String(date)
+     &&_validPrevStamp(_invEditStamp.clientBalanceBefore)){
+    _invPrevBal=n2(_invEditStamp.clientBalanceBefore); calcTotals(); return;
+  }
+  try{
+    const book=await acctLoadBook();
+    if(seq!==_invPrevSeq) return;
+    _invPrevBal=acctClientBalanceAsOf(book,clId,date,'invoices',_editInvId);
+  }catch(e){ if(seq===_invPrevSeq) _invPrevBal=null; }
+  if(seq===_invPrevSeq) calcTotals();
+}
 function calcTotals() {
   let net=0;
   document.querySelectorAll('#invRows .inv-row').forEach(row=>{
@@ -15168,10 +15560,22 @@ function calcTotals() {
   const overpaid=n2(Math.max(0,paid-net));
   document.getElementById('invNet').textContent=fmt(net);
   document.getElementById('invPaidDisp').textContent=fmt(paid);
-  document.getElementById('invRemain').textContent=fmt(remain);
-  const opBox=document.getElementById('overpaidBox'), opAmt=document.getElementById('overpaidAmt'), opNote=document.getElementById('overpaidNote');
-  if(overpaid>0){ if(opBox)opBox.style.display=''; if(opAmt)opAmt.textContent=fmt(overpaid); if(opNote){opNote.style.display='';opNote.textContent=`⚠️ يزيد عن الفاتورة بـ ${fmt(overpaid)} — الزيادة رصيد دائن للعميل، يظهر في كشف حسابه وفي الفاتورة المطبوعة`;} }
-  else{ if(opBox)opBox.style.display='none'; if(opNote)opNote.style.display='none'; }
+  const _prev=_invPrevBal;
+  const _pd=document.getElementById('invPrevDisp'),_gd=document.getElementById('invGrand'),_pb=document.getElementById('invPrevBal');
+  if(_prev===null||_prev===undefined){
+    if(_pd)_pd.textContent='—'; if(_gd)_gd.textContent='—';
+    document.getElementById('invRemain').textContent=fmt(remain);
+    if(_pb)_pb.textContent='';
+  }else{
+    const grand=n2(_prev+net), after=n2(grand-paid);
+    if(_pd)_pd.textContent=fmt(_prev); if(_gd)_gd.textContent=fmt(grand);
+    document.getElementById('invRemain').textContent=fmt(after);
+    if(_pb)_pb.textContent='رصيد العميل قبل الفاتورة: '+fmt(_prev)+' جنيه'+(_prev<0?' (دائن له)':_prev>0?' (مدين)':'');
+  }
+  const opNote=document.getElementById('overpaidNote');
+  if(overpaid>0){ if(opNote){opNote.style.display='';opNote.textContent=`⚠️ يزيد عن الفاتورة بـ ${fmt(overpaid)} — الزيادة تدخل رصيد العميل`;} }
+  else if(opNote) opNote.style.display='none';
+  refreshInvPrevBal();
 }
 
 function getInvRows() {
@@ -15184,7 +15588,11 @@ function getInvRows() {
     let unit=row.querySelector('.ir-unit')?.value||'';
     if(b&&acctSameId(b.prodId,pid)){ if(!unit) unit=b.unit||''; }
     else { const pr=C.products.find(x=>acctSameId(x.id,pid)); if(pr&&!unit) unit=pr.unit||''; }
+    const _prCost=C.products.find(x=>acctSameId(x.id,pid));
+    const _cost=(b&&acctSameId(b.prodId,pid)&&Object.prototype.hasOwnProperty.call(b,'cost'))
+      ? b.cost : (_prCost?acctProfitCost(_prCost.costPrice):null);
     return {
+      cost:_cost,
       lineId:lineId||('L'+uid()),
       prodId:pid, prodName:nm,
       itemType:row.querySelector('.ir-itype')?.value||'',
@@ -15327,7 +15735,8 @@ async function _realSaveInvoice() {
     if(showValidation(validateDoc('invoice',{date,items,net,paid:totalPaid,clientId:clId,delegateId:dlId,commRate:_commSnap()}),'invAlert')){ _unlockSave(); _invPressEnd(); return; }
     // R-057 (Muse C-26): البادئة تُحفظ على المستند وقت كتابته، فإعادة طبعه أو تصديره للـCSV لا تختلف
     // بعد تغيير بادئة البرنامج. المستندات القديمة بلا بادئة محفوظة تُطبع بالبادئة الحالية، والـCSV مثلها.
-    const newInv=acctSnapshots({id:uid(),num:invNum,prefix:prefix,date,clientId:clId,delegateId:dlId,route:cl?.route||'',commRate:_commSnap(),items:items.map(({priceRaw,qtyRaw,...x})=>x),net,paid:paidOnNew,payMethod:inv0.payMethod||'cash',remain:remainOnNew,refNum,createdAt:Date.now()},cl,C.delegates.find(d=>acctSameId(d.id,dlId)),prefix);
+    const _prevBal=acctClientBalanceAsOf(await acctLoadBook(),clId,date);
+    const newInv=acctSnapshots({id:uid(),num:invNum,clientBalanceBefore:_prevBal,prefix:prefix,date,clientId:clId,delegateId:dlId,route:cl?.route||'',commRate:_commSnap(),items:items.map(({priceRaw,qtyRaw,...x})=>x),net,paid:paidOnNew,payMethod:inv0.payMethod||'cash',remain:remainOnNew,refNum,createdAt:Date.now()},cl,C.delegates.find(d=>acctSameId(d.id,dlId)),prefix);
     // العداد يتقدّم في الذاكرة بعد نجاح الكتابة فقط، كما في مساري المرتجع والتسوية:
     // قبل كده كان يتقدّم أولًا، فلو فشلت الكتابة يحترق رقم الفاتورة في التشغيل التالي.
     const ops=[{store:'invoices',op:'put',data:newInv},
@@ -15337,7 +15746,7 @@ async function _realSaveInvoice() {
     await rebuildClientBAL(clId);
     document.getElementById('invNum').value=prefix+'-'+C.settings.nextInvNum;
     clearDraft();
-    const excessMsg=paidOnNew>net?` | رصيد دائن للعميل: ${fmt(n2(paidOnNew-net))}`:'';
+    const excessMsg=paidOnNew>net?` | زيادة عن الفاتورة دخلت رصيد العميل: ${fmt(n2(paidOnNew-net))} | المتبقي بعد الفاتورة: ${fmt(n2(_prevBal+net-paidOnNew))}`:'';
     showAlert('invOk','as',`✅ فاتورة ${prefix}-${invNum} | صافي: ${fmt(net)} | مدفوع: ${fmt(totalPaid)}${excessMsg}`);
     showToast(`✅ فاتورة ${prefix}-${invNum} محفوظة`);
     custodyWarnAfterInvoice(dlId);
@@ -15369,7 +15778,10 @@ async function _doUpdateInvoice(invId,inv0,cl,dlId) {
     const paidOnNew=n2(totalPaid);
     const _keptRate=(String(oldInv.delegateId)===String(dlId)&&oldInv.commRate!==null&&oldInv.commRate!==undefined)
       ? oldInv.commRate : n2((C.delegates.find(d=>acctSameId(d.id,dlId))||{}).commRate||0);
-    const updated=acctSnapshots({...oldInv,date,items:items.map(({priceRaw,qtyRaw,...x})=>x),net,paid:paidOnNew,payMethod:inv0.payMethod||oldInv.payMethod||'cash',remain:n2(net-paidOnNew),refNum,clientId:clId,delegateId:dlId,
+    const _prevBal=(acctSameId(oldInv.clientId,clId)&&String(oldInv.date)===String(date)&&_validPrevStamp(oldInv.clientBalanceBefore))
+      ? n2(oldInv.clientBalanceBefore)
+      : acctClientBalanceAsOf(await acctLoadBook(),clId,date,'invoices',invId);
+    const updated=acctSnapshots({...oldInv,clientBalanceBefore:_prevBal,date,items:items.map(({priceRaw,qtyRaw,...x})=>x),net,paid:paidOnNew,payMethod:inv0.payMethod||oldInv.payMethod||'cash',remain:n2(net-paidOnNew),refNum,clientId:clId,delegateId:dlId,
       route:(String(oldInv.clientId)===String(clId)?(oldInv.route||cl?.route||''):(cl?.route||'')),commRate:_keptRate,
       prefix:oldInv.prefix||(C.settings.invPrefix||'INV')},
       String(oldInv.clientId)===String(clId)?null:cl,
@@ -15401,6 +15813,7 @@ async function _doUpdateInvoice(invId,inv0,cl,dlId) {
 }
 
 async function editInvoice(id) {
+  _invPrevSeq++; _invPrevKey='';
   const inv=await idbGet('invoices',String(id));
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
   if(inv.kind==='reversal') return showToast('❌ المستند العكسي لا يُعدَّل — صحّح بمستند جديد');
@@ -15411,7 +15824,7 @@ async function editInvoice(id) {
   // changes it underneath the form refuses the stale overwrite by name.
   _invEditStamp=JSON.parse(JSON.stringify(inv));
   // E59/دفعة 58: بنود الفاتورة كما حُفظت — تعديل الكمية أو السعر لا يعيد تثبيت التكلفة، وتغيير الصنف يعيدها
-  _invEditBase=(inv.items||[]).map((it,ix)=>({lineId:it.lineId||('L'+inv.id+'-'+(ix+1)),prodId:it.prodId||0,prodName:it.prodName||'',cost:it.cost,unit:it.unit||''}));
+  _invEditBase=(inv.items||[]).map((it,ix)=>({lineId:it.lineId||('L'+inv.id+'-'+(ix+1)),prodId:it.prodId||0,prodName:it.prodName||'',...(it.cost!==undefined?{cost:it.cost}:{}),unit:it.unit||''}));
   document.querySelector('#page-invoice .page-title').textContent='✏️ تعديل فاتورة';
   { const _legacyProbs=registeredItemProblems(inv.items||[],C.products,{});
     if(_legacyProbs.length) setTimeout(()=>showToast('⚠️ حجر صنف غير مسجّل في هذه الفاتورة: '+_legacyProbs.map(x=>x.prodName||('بند '+(x.index+1))).join('، ')+' — تبقى كما هي إن لم تُمسّ، وتُصحَّح باختيار صنف مسجّل'),60); }
@@ -15440,11 +15853,14 @@ async function editInvoice(id) {
 // 1.1.83 Band B item 12: ONE invoice template for the just-saved invoice,
 // a per-row print from the list, and filtered batch printing (preview with
 // a page break between invoices, hard cap named — never silent truncation).
-function invoicePrintHtml(inv) {
+function invoicePrintHtml(inv, prevBalance) {
   const cl=C.clients.find(c=>acctSameId(c.id,inv.clientId));
   const dl=C.delegates.find(d=>acctSameId(d.id,inv.delegateId));
   const co=C.settings; const prefix=(inv&&inv.prefix)||co.invPrefix||'INV';
-  const _rem=n2(n2(inv.net)-n2(inv.paid));
+  const _prev=(prevBalance!==undefined&&prevBalance!==null)?n2(prevBalance)
+    :(_validPrevStamp(inv.clientBalanceBefore)?n2(inv.clientBalanceBefore):null);
+  const _grand=_prev===null?null:n2(_prev+n2(inv.net));
+  const _rem=_grand===null?n2(n2(inv.net)-n2(inv.paid)):n2(_grand-n2(inv.paid));
   return `
     <div style="text-align:center;margin-bottom:16px">
       <div style="font-size:1.45em;font-weight:900">${esc(coName())}</div>
@@ -15457,12 +15873,13 @@ function invoicePrintHtml(inv) {
       ${inv.refNum?`<tr><td colspan="2" style="border:none;padding:3px 0"><b>رقم المرجع:</b> ${esc(inv.refNum)}</td></tr>`:''}
     </table>
     <table><thead><tr><th>#</th><th>الصنف</th><th class="pr-hide-narrow">الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-    <tbody>${(inv.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.prodName)}</td><td class="pr-hide-narrow">${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}</td><td>${esc(it.qty)}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.total)}</b></td></tr>`).join('')}</tbody></table>
+    <tbody>${(inv.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.prodName)}</td><td class="pr-hide-narrow">${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}</td><td>${fmtQty(it.qty)}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.total)}</b></td></tr>`).join('')}</tbody></table>
     <div class="pr-stack" style="margin-top:14px;padding:10px;border:1px solid #aaa;border-radius:6px;display:flex;gap:20px;justify-content:center;flex-wrap:wrap">
       <div style="text-align:center"><div style="font-size:9pt;color:#555">إجمالي الفاتورة</div><div style="font-size:13pt;font-weight:900">${fmt(inv.net)}</div></div>
-      <div style="text-align:center"><div style="font-size:9pt;color:#555">المدفوع</div><div style="font-size:13pt;font-weight:900;color:green">${fmt(inv.paid)}</div></div>
-      <div style="text-align:center"><div style="font-size:9pt;color:#555">${_rem<0?'دائن (له)':'المتبقي على الفاتورة'}</div><div style="font-size:13pt;font-weight:900;color:${n2(inv.remain)<0?'#1a7a50':'#b00020'}">${fmt(Math.abs(_rem))}</div></div>
-      ${n2(inv.paid-inv.net)>0?`<div style="text-align:center"><div style="font-size:9pt;color:#555">رصيد دائن للعميل</div><div style="font-size:13pt;font-weight:900;color:#1a6fa8">${fmt(n2(inv.paid-inv.net))}</div></div>`:''}
+      <div style="text-align:center"><div style="font-size:9pt;color:#555">الرصيد السابق${_prev!==null&&_prev<0?' (دائن له)':''}</div><div style="font-size:13pt;font-weight:900">${_prev===null?'—':fmt(_prev)}</div></div>
+      <div style="text-align:center"><div style="font-size:9pt;color:#555">الإجمالي الكلي</div><div style="font-size:13pt;font-weight:900">${_grand===null?'—':fmt(_grand)}</div></div>
+      <div style="text-align:center"><div style="font-size:9pt;color:#555">المسدَّد</div><div style="font-size:13pt;font-weight:900;color:green">${fmt(inv.paid)}</div></div>
+      <div style="text-align:center"><div style="font-size:9pt;color:#555">${_rem<0?'المتبقي بعد الفاتورة (دائن له)':'المتبقي بعد الفاتورة'}</div><div style="font-size:13pt;font-weight:900;color:${_rem<0?'#1a7a50':'#b00020'}">${fmt(_rem)}</div></div>
     </div>
     <div style="margin-top:20px;text-align:center;font-size:9pt;color:#555">شكراً لتعاملكم معنا — ${esc(coName())}</div>`;
 }
@@ -15474,8 +15891,12 @@ function printInvoice() {
 async function printInvoiceById(id){
   const inv=await idbGet('invoices',String(id));
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
+  let _prev=null;
+  if(!_validPrevStamp(inv.clientBalanceBefore)){
+    try{ _prev=acctClientBalanceAsOf(await acctLoadBook(),inv.clientId,_dayBefore(inv.date),'invoices',inv.id); }catch(e){}
+  }
   const prefix=(inv&&inv.prefix)||C.settings.invPrefix||'INV';
-  prOpen({kind:'invoice',header:'none',title:'فاتورة بيع '+prefix+'-'+inv.num,bodyHtml:invoicePrintHtml(inv)});
+  prOpen({kind:'invoice',header:'none',title:'فاتورة بيع '+prefix+'-'+inv.num,bodyHtml:invoicePrintHtml(inv,_prev)});
 }
 async function printFilteredInvoices(){
   const q=(document.getElementById('invSearch')?.value||'').trim();
@@ -15512,7 +15933,13 @@ async function printFilteredInvoices(){
     +'<div style="font-size:10pt;color:#555;margin-top:6px">'
     +(from||to?('الفترة: '+(from?dTxt(from):'من البداية')+' — '+(to?dTxt(to):'حتى اليوم')):'كل الفترات')
     +(q?(' — بحث: '+esc(q)):'')+' — إجمالي الفواتير: '+fmt(totalNet)+' جنيه</div></div>';
-  const bodyHtml=cover+plan.rows.map(inv=>'<div class="pr-page-break"></div>'+invoicePrintHtml(inv)).join('');
+  let _book=null;
+  if(plan.rows.some(inv=>!_validPrevStamp(inv.clientBalanceBefore))){
+    try{ _book=await acctLoadBook(); }catch(e){}
+  }
+  const bodyHtml=cover+plan.rows.map(inv=>'<div class="pr-page-break"></div>'+invoicePrintHtml(inv,
+    _validPrevStamp(inv.clientBalanceBefore)?null
+    :(_book?acctClientBalanceAsOf(_book,inv.clientId,_dayBefore(inv.date),'invoices',inv.id):null))).join('');
   prOpen({kind:'invoice',header:'none',title:'طباعة فواتير ('+plan.count+')',bodyHtml});
 }
 
@@ -15556,7 +15983,7 @@ async function renderInvoices() {
       // D1: البادئة المخزّنة على الفاتورة، مش الإعداد الحالي — المستند محفوظ بـ INV والقائمة كانت بتعيد تسميته
       const pfx=i.prefix||prefix;
       const cl=_clById.get(acctKey(i.clientId)), dl=_dlById.get(acctKey(i.delegateId));
-      const st=i.remain<0?'<span class="badge bgb">دائن (له)</span>':i.remain===0?'<span class="badge bgg">مسدد</span>':i.paid>0?'<span class="badge bggo">جزئي</span>':'<span class="badge bgr">آجل</span>';
+      const st=i.remain<0?'<span class="badge bgb">زيادة عن الفاتورة</span>':i.remain===0?'<span class="badge bgg">مسدد</span>':i.paid>0?'<span class="badge bggo">جزئي</span>':'<span class="badge bgr">آجل</span>';
       // D1: العمود عنوانه «المتبقي»، فلازم يعرض متبقي الفاتورة نفسها. كان بيعرض رصيد العميل التراكمي تحت نفس
       // العنوان، والفاتورة المسددة كانت تقرأ ٠٫٠٠ عليها ورقمًا آخر في القائمة تحته — نفس الكلمة، رقمان.
       // رصيد العميل التراكمي مكانه عمود باسمه لو اتحتاج، مش تحت عنوان المتبقي.
@@ -16074,6 +16501,33 @@ async function saveReturn() {
   }
   if(acctOver2Dec(parseFloat((document.getElementById('retCash')||{}).value)))
     return showAlert('retAlert','ae','❌ مبلغ بأكثر من خانتين عشريتين — اكتبه بخانتين كحد أقصى');
+  // Stamp return cost: linked original first, then last sale to this client,
+  // then current item cost (estimated). Edit keeps its stamped cost.
+  for(const it of items){
+    let stamped=false;
+    if(_retEditId&&_lastSavedRet&&String(_lastSavedRet.id)===String(_retEditId)){
+      const old=(_lastSavedRet.items||[]).find(x=>String(x.lineId||'')===String(it.lineId||'')
+        &&acctSameId(x.prodId,it.prodId));
+      if(old&&Object.prototype.hasOwnProperty.call(old,'cost')){ it.cost=old.cost; it.costEstimated=!!old.costEstimated; stamped=true; }
+    }
+    if(!stamped){
+      const linkedId=it.invoiceId||(document.getElementById('retInvPick')||{}).value||'';
+      const inv=linkedId?_allInv.find(x=>acctSameId(x.id,linkedId)):null;
+      const orig=inv?(inv.items||[]).find(x=>acctSameId(x.prodId,it.prodId)
+        &&(!it.invoiceLineId||String(x.lineId||'')===String(it.invoiceLineId))):null;
+      if(orig&&Object.prototype.hasOwnProperty.call(orig,'cost')){ it.cost=acctProfitCost(orig.cost); it.costEstimated=false; }
+      else{
+        let best=null;
+        for(const sale of _allInv){ if(!acctSameId(sale.clientId,clId)||!(isoDate(sale.date)&&isoDate(sale.date)<=date)) continue;
+          for(const x of (sale.items||[])) if(acctSameId(x.prodId,it.prodId)
+            &&Object.prototype.hasOwnProperty.call(x,'cost')&&acctProfitCost(x.cost)!==null)
+            if(!best||String(sale.date)>=String(best.date)) best={date:sale.date,cost:acctProfitCost(x.cost)}; }
+        if(best){ it.cost=best.cost; it.costEstimated=true; }
+        else{ const pr=C.products.find(x=>acctSameId(x.id,it.prodId));
+          it.cost=pr?acctProfitCost(pr.costPrice):null; it.costEstimated=it.cost!==null; }
+      }
+    }
+  }
   const _candidate={id:_retEditId||'__candidate__',num:(_lastSavedRet&&_retEditId?_lastSavedRet.num:'جديد'),date,clientId:clId,
     invoiceId:(document.getElementById('retInvPick')||{}).value||'', // note47: header link judged too, not only line links
     delegateId:acctId((document.getElementById('retDl')||{}).value)||(clCheck?clCheck.delegateId:null),
@@ -16331,7 +16785,7 @@ function printReturn(retArg) {
       ${ret.reason?`<tr><td colspan="2" style="border:none;padding:3px 0"><b>سبب المرتجع:</b> ${esc(ret.reason)}</td></tr>`:''}
     </table>
     <table><thead><tr><th>#</th><th>الصنف</th><th>الحالة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
-    <tbody>${(ret.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.prodName)}</td><td>${({ok:'سليم',damaged:'إتلاف',sample:'عينة'}[it.condition]||esc(it.condition||'سليم'))}</td><td>${esc(it.qty)}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.total)}</b></td></tr>`).join('')}</tbody></table>
+    <tbody>${(ret.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.prodName)}</td><td>${({ok:'سليم',damaged:'إتلاف',sample:'عينة'}[it.condition]||esc(it.condition||'سليم'))}</td><td>${fmtQty(it.qty)}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.total)}</b></td></tr>`).join('')}</tbody></table>
     ${ret.exceptionReason?`<div style="margin-top:10px;border:2px solid #8a4b00;color:#8a4b00;padding:8px;border-radius:6px;font-size:10pt;font-weight:700">إرجاع صنف لم يُبع لهذا العميل — السبب: ${esc(ret.exceptionReason)}</div>`:''}
     ${ret.legacyNoCode?`<div style="margin-top:10px;border:2px solid #8a4b00;color:#8a4b00;padding:8px;border-radius:6px;font-size:10pt;font-weight:700">⚠️ بند بلا كود صنف — يُراجع يدويًا</div>`:''}
     <div style="margin-top:14px;padding:10px;border:2px solid #c00;border-radius:6px;text-align:center">
@@ -16620,7 +17074,7 @@ async function showStatement() {
       const items=d.items||[];
       if(items.length){
         items.forEach((it,ix)=>{ rows+=sline(ix===0?dTxt(d.date):'',ix===0?'<b>'+billNo+'</b>':'',
-          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),esc(it.qty),fmt(it.price),fmt(it.total),n2(it.total)); });
+          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(it.total)); });
         const lineSum=n2(items.reduce((s,it)=>s+n2(it.total),0));
         const diff=n2(n2(d.net)-lineSum);
         if(diff!==0) rows+=line(dTxt(d.date),'<b>'+billNo+'</b>',
@@ -16637,7 +17091,7 @@ async function showStatement() {
           const deducted=n2(n2(it.total)-splits[ix]);
           rows+=sline(ix===0?dTxt(d.date):'',ix===0?'<b>RET-'+esc(d.num)+'</b>':'',
             ix===0?('مرتجع — مرتجعات إجمالية '+fmt(d.total)+(d.manualInvoiceRef?' — رقم الفاتورة اليدوي: '+esc(d.manualInvoiceRef):'')+(d.reason?' — '+esc(d.reason):'')):'',
-            esc(it.prodName||'—')+' ('+condLabel(it)+')',esc(it.qty),fmt(it.price),fmt(it.total),n2(-deducted));
+            esc(it.prodName||'—')+' ('+condLabel(it)+')',fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(-deducted));
         });
         const lineSum=n2(items.reduce((s,it)=>s+n2(it.total),0));
         const diff=n2(n2(d.total)-lineSum); // header diff: deducted part only
@@ -16727,7 +17181,7 @@ async function showLastInv() {
       +(inv.refNum?'<span style="color:var(--tm)">مرجع: '+esc(inv.refNum)+'</span>':'')
       +'<span>مندوب مبيعات: '+esc(dl?dl.name:(inv.delegateId?'مندوب يتيم ('+inv.delegateId+')':'—'))+'</span></div>'
       +'<table style="width:100%;font-size:.82rem"><thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead><tbody>'
-      +(inv.items||[]).map(it=>'<tr><td>'+esc(it.prodName)+'</td><td>'+esc(it.qty)+'</td><td>'+fmt(it.price)+'</td><td><b>'+fmt(it.total)+'</b></td></tr>').join('')
+      +(inv.items||[]).map(it=>'<tr><td>'+esc(it.prodName)+'</td><td>'+fmtQty(it.qty)+'</td><td>'+fmt(it.price)+'</td><td><b>'+fmt(it.total)+'</b></td></tr>').join('')
       +'</tbody></table><div style="display:flex;gap:14px;margin-top:8px;font-size:.85rem;flex-wrap:wrap">'
       +'<span>صافي: <b>'+fmt(inv.net)+'</b></span><span>مدفوع عليها فقط: <b>'+fmt(inv.paid)+'</b></span>'
       +'<span>صافي − مدفوع عليها فقط: <b>'+fmt(n2(n2(inv.net)-n2(inv.paid)))+'</b></span>'
@@ -16795,7 +17249,6 @@ async function _masterSave(store, list, editId, name, fields, label){
       }
     }
     const rec=Object.assign({}, old, fields, {id, name});
-    if(store==='products') delete rec.costPrice;   // Band A scope, in the same write
     const _cn=_ACCT_COUNTER[store];
     await saveDoc({ops:[{op:'put',store,data:rec}],
       counterOps:_cn?[counterOp(_cn,Number(id)+1)]:[],
@@ -16947,7 +17400,7 @@ async function printProducts(){
   const body=rows.map(pr=>{
     const der=(pr._stockDerived!==undefined&&pr._stockDerived!==null)?n2(pr._stockDerived):n2(pr.stock);
     return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td>'
-      +'<td>'+esc(pr.unit||'—')+'</td><td>'+fmt(pr.price)+'</td><td><b>'+der+'</b></td></tr>';
+      +'<td>'+esc(pr.unit||'—')+'</td><td>'+fmt(pr.price)+'</td><td><b>'+fmtQty(der)+'</b></td></tr>';
   }).join('')||'<tr><td colspan="6" style="text-align:center">لا توجد أصناف</td></tr>';
   prOpen({kind:'report',header:'none',title:'قائمة الأصناف',bodyHtml:
     '<h2 style="text-align:center;margin-bottom:4px">قائمة الأصناف ('+rows.length+') — '+esc(coName())+'</h2>'+coHeadSubHtml()+'<div style="margin-bottom:10px"></div>'
@@ -17003,9 +17456,9 @@ async function renderProds(){
     const der=(pr._stockDerived!==undefined&&pr._stockDerived!==null)?n2(pr._stockDerived):n2(pr.stock);
     const manual=n2(pr.stock);
     const legacy=(!C.settings.stockConvertedAt&&manual!==der)
-      ?' <span style="color:var(--org);font-size:.72rem">(يدوي قديم '+manual+' — حوّله من المحاسبة)</span>':'';
+      ?' <span style="color:var(--org);font-size:.72rem">(يدوي قديم '+fmtQty(manual)+' — حوّله من المحاسبة)</span>':'';
     return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'
-      +'<td>'+fmt(pr.price)+'</td><td><b style="color:'+(der<0?'var(--red)':'inherit')+'">'+der+'</b>'+legacy+'</td>'
+      +'<td>'+fmt(pr.price)+'</td><td><b style="color:'+(der<0?'var(--red)':'inherit')+'">'+fmtQty(der)+'</b>'+legacy+'</td>'
       +'<td id="prs-'+esc(pr.id)+'">—</td><td id="prt-'+esc(pr.id)+'">—</td>'
       +'<td style="display:flex;gap:6px"><button class="btn bb bsm" data-fn-click="editProd" data-args-click=\'['+jsStr(pr.id)+']\'>✏️</button>'
       +'<button class="btn br2 bsm" data-fn-click="promptDelete" data-args-click=\'["product",'+jsStr(pr.id)+']\'>🗑️</button></td></tr>';
@@ -17038,6 +17491,7 @@ async function saveProd(){
     itemType,   // نوع الصنف — حقل إلزامي
     unit:document.getElementById('prUnit').value.trim(),
     price:n2(parseFloat(document.getElementById('prPrice').value)||0),
+    costPrice:(()=>{const _o=editId?C.products.find(x=>acctSameId(x.id,editId)):null;return _o?acctProfitCost(_o.costPrice):null;})(), // cost entered only in locked profits page
     stock:n2(parseFloat(document.getElementById('prStock').value)||0),
     minStock:n2(parseFloat((document.getElementById('prMinStock')||{}).value)||0),
     notes:document.getElementById('prNotes').value.trim()
@@ -17436,9 +17890,9 @@ async function genBs(){
     +(_bc.has('retQty')?'<th>كمية مرتجعة</th>':'')+(_bc.has('returnsGross')?'<th>مرتجعات إجمالية</th>':'')
     +'<th>صافي كمية</th><th>صافي قيمة</th></tr></thead><tbody>'
     +rows.map(r=>'<tr><td>'+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b>'+(r.orphan?' (يتيم/بلا كود)':'')+'</td>'
-      +(_bc.has('itemType')?'<td>'+esc(r.itemType||'غير محدد')+'</td>':'')+'<td>'+r.soldQty+'</td><td>'+fmt(r.soldValue)+'</td>'
-      +(_bc.has('retQty')?'<td>'+r.retQty+'</td>':'')+(_bc.has('returnsGross')?'<td>'+fmt(r.retValue)+'</td>':'')
-      +'<td><b>'+r.netQty+'</b></td><td><b>'+fmt(r.netValue)+'</b></td></tr>').join('')
+      +(_bc.has('itemType')?'<td>'+esc(r.itemType||'غير محدد')+'</td>':'')+'<td>'+fmtQty(r.soldQty)+'</td><td>'+fmt(r.soldValue)+'</td>'
+      +(_bc.has('retQty')?'<td>'+fmtQty(r.retQty)+'</td>':'')+(_bc.has('returnsGross')?'<td>'+fmt(r.retValue)+'</td>':'')
+      +'<td><b>'+fmtQty(r.netQty)+'</b></td><td><b>'+fmt(r.netValue)+'</b></td></tr>').join('')
     +'</tbody></table>';
   document.getElementById('rBsOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">الأكثر والأقل مبيعاً — '+periodTxt(from,to)+'</div>'
     +'<div>مبيعات الفترة '+fmt(led.salesTotal)+' | مرتجعات إجمالية '+fmt(led.returnsGross)+' | صافي المبيعات '+fmt(led.netSales)+'</div>'
@@ -17648,7 +18102,7 @@ async function genReturnsRep(){
       +(_tc.has('retDeducted')?'<th>مخصومة من الرصيد</th>':'')+(_tc.has('cashRefund')?'<th>مسترد نقدًا</th>':'')+'</tr></thead><tbody>'
     +rets.map(r=>'<tr><td>RET-'+esc(r.num)+'</td>'+(_tc.has('manualRef')?'<td>'+esc(r.manualInvoiceRef||'—')+'</td>':'')
       +'<td>'+dTxt(r.date)+'</td><td>'+esc(clientName(r.clientId))+'</td>'
-      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')
+      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')
       +'<td>'+fmt(r.total)+'</td>'+(_tc.has('retDeducted')?'<td>'+fmt(retNet(r))+'</td>':'')
       +(_tc.has('cashRefund')?'<td>'+fmt(r.cashRefunded||0)+'</td>':'')+'</tr>').join('')+'</tbody></table>';})()
     +_frozenNamed(led,'مرتجعاته في الفترة')+_orphanNamed(led.orphanRows,'عميل يتيم');
@@ -17967,6 +18421,18 @@ const B1_LOCAL_KEYS=['rikazLic_v1','rikazNotify_v1','rosettaHCLog_v3','rosettaDr
 const B1_SECRET_SETTINGS=['backupKey','adminPass','adminPassHash','profitPassHash','pwFails','pwLockUntil','loginFails','loginLockUntil'];
 const B1_DEVICE_SETTINGS=['autoBackup','updateSkipVersion','updateLastCheck','lastBackup','lastBackupSha','updateHighestSeen','updateLaterVersion','updateLaterUntil','annLastCheck','autoUpdate','asstPackLaterUntil']; // owner 2026-12-24: travels AND applies from a complete file; legacy files never plant it
 const B1_MAX_FILE_BYTES=2*1024*1024*1024; // note56: chunked read/write/apply; sanity ceiling only
+// 1.3.32 F4: import still parses the whole file in memory (measured ~33.5x file
+// size for text+object alone). Warn in Arabic BEFORE reading when the estimate
+// exceeds this device, instead of accepting 2GB then dying silently.
+function b1ImportMemoryWarning(bytes){
+  const gb=(typeof navigator!=='undefined'&&Number(navigator.deviceMemory)>0)?Number(navigator.deviceMemory):4;
+  const safe=Math.floor(gb*1024*1024*1024/36);
+  if(!(bytes>safe)) return '';
+  const mb=n=>Math.round(n/1048576).toLocaleString('ar-EG');
+  return '⚠️ ملف الاستيراد '+mb(bytes)+' م.ب، وقد يحتاج نحو '+mb(bytes*36)
+    +' م.ب ذاكرة أثناء الاستيراد، وهو أكبر من قدرة هذا الجهاز المريحة ('+gb.toLocaleString('ar-EG')
+    +' جيجا). أغلق البرامج الأخرى أولًا، أو استورد على جهاز أقوى. المتابعة قد تُغلق البرنامج دون تغيير بياناتك الحالية. هل تريد المتابعة؟';
+}
 function b1IsObj(v){ return !!v&&typeof v==='object'&&!Array.isArray(v); }
 function b1DangerKey(k){ return k==='__proto__'||k==='constructor'||k==='prototype'; }
 // 1.1.88: shared trust helpers (mirror of the accounting core's, B1 is
@@ -18082,7 +18548,15 @@ function b1ParseBackupText(text){
   const t=String(text==null?'':text);
   const dup=b1DuplicateBackupKey(t);
   if(dup!==null) throw new Error('ملف تالف: مفتاح مكرر «'+dup+'» — تم رفضه ولم يتغيّر شيء');
-  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);
+  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }
+  catch(e){
+    const m=/position (\d+)/.exec(String(e&&e.message||''));
+    const pos=m?Number(m[1]):null;
+    const cut=pos!==null&&pos>=t.length-2;
+    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')
+      +(pos!==null?' عند الموضع '+pos.toLocaleString('ar-EG'):'')
+      +' — لم يتغيّر شيء. صدّر الملف من البرنامج ثم أعد استيراده.');
+  }
 }
 // H1: settings type schema. Every known field is type-checked; a wrong type
 // refuses the import (named) and is coerced safely on sanitize/boot, so a
@@ -18486,6 +18960,7 @@ function b1DocErrors(kind,rec){
     if(minS!==null&&(!Number.isFinite(minS)||minS<0)) errs.push('حد المخزون الأدنى لا يكون سالبًا'); dec('حد المخزون الأدنى',minS);
     if(rec.price!==undefined&&rec.price!==null&&rec.price!==''&&price===null) errs.push('سعر الصنف غير مقروء رقميًا');
     if(rec.stock!==undefined&&rec.stock!==null&&rec.stock!==''&&stock===null) errs.push('مخزون الصنف غير مقروء رقميًا');
+    const costP=num(rec.costPrice); if(rec.costPrice!==undefined&&rec.costPrice!==null&&rec.costPrice!==''&&costP===null) errs.push('تكلفة الصنف غير مقروءة رقميًا'); if(costP!==null&&costP<0) errs.push('تكلفة الصنف لا تكون سالبة'); dec('تكلفة الصنف',costP); cap('تكلفة الصنف',costP);
     cap('سعر الصنف',price); }
   if(kind==='delegate'){ const rate=num(rec.commRate);
     if(rec.commRate!==undefined&&rec.commRate!==null&&rec.commRate!==''&&rate===null) errs.push('نسبة العمولة غير مقروءة رقميًا');
@@ -19076,7 +19551,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.31';
+const APP_VERSION = '1.3.33';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -19403,6 +19878,8 @@ async function importData(event){
   const file=event.target.files[0]; if(!file)return;
   _importInput=event.target;
   if(file.size>B1_MAX_FILE_BYTES){ showToast('❌ ملف الاستيراد أكبر من الحد المسموح ('+Math.round(B1_MAX_FILE_BYTES/1048576)+' م.ب) — لم يتغيّر شيء'); event.target.value=''; return; }
+  { const _mw=b1ImportMemoryWarning(file.size);
+    if(_mw&&!confirm(_mw)){ event.target.value=''; return; } }
   // note56: read the file in bounded slices (UTF-8 stream decode)
   const dec=new TextDecoder(); let text='';
   for(let off=0;off<file.size;off+=4*1024*1024)
@@ -19507,7 +19984,7 @@ async function importText(fileText, sourceLabel){
   document.getElementById('btnExportImportConflicts').onclick=null;
   let _stampState='unsigned';   // R-064: own | unsigned | foreign - never stored on the file object
   try {
-    let data=b1ParseBackupText(fileText); // L4: BOM-prefixed backup accepted
+    let data=b1ParseBackupText(fileText); fileText=null; // L4 + F4: release whole-file text once parsed
     if(!data || typeof data!=='object' || Array.isArray(data)) throw new Error('ملف غير صالح');
     // E33: نسخة ريكاز بتنسيق مدعوم — قبل أي فحص آخر
     if(data.app!==BACKUP_APP) throw new Error('الملف مش نسخة ريكاز (app: '+String(data.app)+') — تم رفضه');
@@ -19781,11 +20258,13 @@ async function importText(fileText, sourceLabel){
     // مقارنة الحالي بالملف قبل أي تغيير: كم سجل سيُحذف (موجود الآن وغير موجود بالملف)
     const cur={}, curRaw={}; let toDelete=0, corruptToDelete=0; const summary=[];
     for(const [st,arr] of plan){
-      cur[st]=await idbAll(st); curRaw[st]=await _rawRowsStrict(st); // note57: [] on failure would orphan rows the import must delete
+      // F4: keep only ids of current rows, not every current record + raw row in memory.
+      const _curRows=await idbAll(st); const _rawRows=await _rawRowsStrict(st);
+      cur[st]=_curRows.map(r=>r.id); curRaw[st]=_rawRows.map(r=>({id:r.id}));
       const _keepIds=new Set(arr.map(r=>String(r.id)));
-      corruptToDelete+=curRaw[st].filter(r=>!_keepIds.has(String(r.id))&&!cur[st].some(x=>String(x.id)===String(r.id))).length;
-      const keep=new Set(arr.map(r=>String(r.id)));
-      const del=cur[st].filter(r=>!keep.has(String(r.id))).length; toDelete+=del;
+      const _curIds=new Set(cur[st].map(id=>String(id)));
+      corruptToDelete+=curRaw[st].filter(r=>!_keepIds.has(String(r.id))&&!_curIds.has(String(r.id))).length;
+      const del=cur[st].filter(id=>!_keepIds.has(String(id))).length; toDelete+=del;
       summary.push('• '+lbl(st)+': الحالي '+cur[st].length+' ← الملف '+arr.length+(del?'   ⚠️ سيُحذف '+del+' سجل غير موجود بالملف':''));
     }
     // كلمة المرور عند الاستيراد: الجهاز يحتفظ بكلمته إن كانت له كلمة، ويأخذ كلمة الملف فقط إن لم تكن له
@@ -20257,11 +20736,11 @@ async function abRestore(filename){
     let r;
     try{ r=await readBackupChunked(dir,filename); }
     catch(e){ const dflt=await abDefaultDir(); if(!dflt||dflt===dir) throw e; r=await readBackupChunked(dflt,filename); }
-    const text=String(r&&r.content||'');
+    let text=String(r&&r.content||''); const _warn=b1ImportMemoryWarning(text.length*2); if(_warn&&!confirm(_warn)){return false;}
     if(!text) throw new Error('الملف فاضي أو تعذّرت قراءته');
     if(!/^[0-9a-f]{64}$/.test(String(r.sha256||''))) throw new Error('لم ترجع بصمة للملف — لم تُستعد النسخة');
     showToast('⏳ جارٍ قراءة النسخة: '+filename);
-    const _ok=await importText(text, 'استعادة النسخة التلقائية: '+filename);
+    const _p=importText(text, 'استعادة النسخة التلقائية: '+filename); text=''; if(r)r.content=''; const _ok=await _p;
     abRenderStatus(); return _ok===true;
   }catch(e){ showToast('❌ تعذّرت الاستعادة: '+(e&&e.message||e)); }
   abRenderStatus(); return false;
@@ -20842,7 +21321,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){

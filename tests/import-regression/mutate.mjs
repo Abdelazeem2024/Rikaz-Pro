@@ -1397,14 +1397,14 @@ const MUTATIONS = [
     id: 'M184', name: 'the invoice form goes back to claiming the overpayment is not carried',
     target: 'T66', guard: 'the form note no longer says the overpayment is not carried',
     transform: replaceOnce(
-      "opNote.textContent=`⚠️ يزيد عن الفاتورة بـ ${fmt(overpaid)} — الزيادة رصيد دائن للعميل، يظهر في كشف حسابه وفي الفاتورة المطبوعة`;",
+      "opNote.textContent=`⚠️ يزيد عن الفاتورة بـ ${fmt(overpaid)} — الزيادة تدخل رصيد العميل`;",
       "opNote.textContent=`⚠️ يزيد عن الفاتورة بـ ${fmt(overpaid)} — سيُسجَّل كتحصيل زائد على هذه الفاتورة فقط (لا يُرحَّل لأي فاتورة أخرى)`;"),
   },
   {
     id: 'M185', name: 'the printed invoice drops the customer credit line',
-    target: 'T66', guard: 'the printed invoice carries a credit line of 50',
+    target: 'T66', guard: 'the printed invoice five lines: remaining after invoice is -50.00 credit',
     transform: replaceOnce(
-      "${n2(inv.paid-inv.net)>0?`<div style=\"text-align:center\"><div style=\"font-size:9pt;color:#555\">رصيد دائن للعميل</div><div style=\"font-size:13pt;font-weight:900;color:#1a6fa8\">${fmt(n2(inv.paid-inv.net))}</div></div>`:''}",
+      "<div style=\"text-align:center\"><div style=\"font-size:9pt;color:#555\">الرصيد السابق${_prev!==null&&_prev<0?' (دائن له)':''}</div>",
       ""),
   },
   {
@@ -1437,16 +1437,16 @@ const MUTATIONS = [
   },
   {
     id: 'M190', name: 'the overpayment box label claims the excess stays on the invoice again',
-    target: 'T71', guard: 'the overpayment box label names a customer credit',
+    target: 'T71', guard: 'the totals box is the five lines in order',
     transform: replaceOnce(
-      "<div class=\"lbl\">رصيد دائن للعميل (الزيادة)</div>",
-      "<div class=\"lbl\">زيادة محتفظ بها على هذه الفاتورة</div>"),
+      "<div class=\"lbl\">الرصيد السابق</div>",
+      "<div class=\"lbl\">زيادة محتفظ بها</div>"),
   },
   {
     id: 'M191', name: 'the save confirmation claims the excess is held on this invoice again',
-    target: 'T71', guard: 'the save confirmation names a customer credit',
+    target: 'T71', guard: 'the save confirmation names the excess entering the client balance',
     transform: replaceOnce(
-      "const excessMsg=paidOnNew>net?` | رصيد دائن للعميل: ${fmt(n2(paidOnNew-net))}`:'';",
+      "const excessMsg=paidOnNew>net?` | زيادة عن الفاتورة دخلت رصيد العميل: ${fmt(n2(paidOnNew-net))} | المتبقي بعد الفاتورة: ${fmt(n2(_prevBal+net-paidOnNew))}`:'';",
       "const excessMsg=paidOnNew>net?` | زيادة محتفظ بها على هذه الفاتورة فقط: ${fmt(n2(paidOnNew-net))}`:'';"),
   },
   {
@@ -2887,8 +2887,8 @@ const MUTATIONS = [
     id: 'M296', name: 'picking the client leaves the delegate blank again, so the shop types it on every document and a missed field books the sale to nobody',
     target: 'T171', guard: 'picking the client fills his delegate',
     transform: replaceOnce(
-      "textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); }",
-      "textContent=route?'خط السير: '+route:''; }"),
+      "textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); _invPrevKey=''; refreshInvPrevBal(); }",
+      "textContent=route?'خط السير: '+route:''; _invPrevKey=''; refreshInvPrevBal(); }"),
   },
   {
     id: 'M297', name: 'the print guard ignores the book and only checks the filters again, so a sheet is printed from figures the shop has already changed',
@@ -3718,7 +3718,7 @@ const REPOINTED_123 = {
   "M98": { transform: replaceOnce("      }else rows+=sline(dTxt(d.date),'<b>'+billNo+'</b>','فاتورة بيع (بلا بنود)','—','—','—','—',n2(d.net));", "      }else rows+=sline(dTxt(d.date),'<b>'+billNo+'</b>','فاتورة بيع (بلا بنود)','—','—','—','—',0);") },
   "M99": { transform: replaceOnce("        const splits=acctSplitExact(cash,items.map(it=>n2(it.total)));", "        const splits=items.map(()=>0); /* mutation: gross in the credit column */") },
   "M100": { transform: replaceOnce("          '—','—','—','—',n2(-retNet(d)));\n      }", "          '—','—','—','—',0);\n      }") },
-  "M101": { transform: replaceOnce("          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),esc(it.qty),fmt(it.price),fmt(it.total),n2(it.total)); });", "          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),esc(it.qty),fmt(it.price),fmt(it.total),n2(n2(it.total)+1)); });") },
+  "M101": { transform: replaceOnce("          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(it.total)); });", "          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(n2(it.total)+1)); });") },
   "M102": { transform: replaceOnce("      +'</tbody><tfoot><tr><td>الرصيد الختامي كما في نهاية الفترة</td><td colspan=\"2\"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'", "      +'</tbody><tfoot><tr><td>الرصيد الختامي كما في نهاية الفترة</td><td colspan=\"2\"><b>'+fmt(row.netSales)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'") },
   "M103": { transform: replaceOnce("    const rem=clRemain(cl.id), dl=C.delegates.find(d=>acctSameId(d.id,cl.delegateId));", "    const rem=n2(-clRemain(cl.id)), dl=C.delegates.find(d=>acctSameId(d.id,cl.delegateId));") },
   "M104": { transform: replaceOnce("    if(cl&&cl.blacklisted){ if(r>0)frozenDebit=n2(frozenDebit+r); else frozenCredit=n2(frozenCredit-r); }", "    if(cl&&cl.blacklisted){ if(r>0){frozenDebit=n2(frozenDebit+r);debt=n2(debt+r);} else {frozenCredit=n2(frozenCredit-r);credit=n2(credit-r);} }") },
@@ -3766,7 +3766,7 @@ const REPOINTED_123 = {
       replaceOnce("    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'", "    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+pr.name+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'")) },
   "M165": { transform: replaceOnce("    return`<tr><td style=\"color:var(--td);font-size:.78rem\">${esc(dl.id)}</td><td><b>${esc(dl.name)}</b>", "    return`<tr><td style=\"color:var(--td);font-size:.78rem\">${esc(dl.id)}</td><td><b>${dl.name}</b>") },
   "M166": { transform: replaceOnce("<td class=\"pr-hide-narrow\">${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}</td>", "<td class=\"pr-hide-narrow\">${it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—'}</td>") },
-  "M168": { transform: replaceOnce("      +'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>'", "      +'<td>'+(r.items||[]).map(it=>it.prodName+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>'") },
+  "M168": { transform: replaceOnce("      +'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>'", "      +'<td>'+(r.items||[]).map(it=>it.prodName+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>'") },
   "M174": { transform: replaceOnce("  disc=Math.min(100,Math.max(0,disc));", "  /* mutation: discount percentage not clamped */") },
   "M175": { transform: replaceOnce("  const _mgNeg=split.mg.net<0; const effDisc=_mgNeg?0:disc;   // a discount on a negative net would raise the total", "  const _mgNeg=split.mg.net<0; const effDisc=disc; /* mutation: discount on raw negative net */") },
   "M176": { transform: replaceOnce("  const mgAfterDisc=n2(split.mg.net*(1-effDisc/100));", "  const mgAfterDisc=n2(Math.max(0,split.mg.net)*(1-effDisc/100));") },
@@ -3862,7 +3862,7 @@ const REPOINTED_123 = {
   "MR90": { transform: replaceOnce("    +(row.frozen?'<div style=\"color:var(--red);font-weight:700;margin-bottom:12px\">🚫 عميل مجمّد</div>':'')", "    +''") },
   "MR92": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:balance>0&&overdueAge!==null&&overdueAge>days, /* mutation: frozen counted overdue */") },
   "MR97": { transform: compose(
-    replaceOnce("    const newInv=acctSnapshots({id:uid(),num:invNum,prefix:prefix,date,", "    const newInv=acctSnapshots({id:uid(),num:invNum,date,"),
+    replaceOnce("    const newInv=acctSnapshots({id:uid(),num:invNum,clientBalanceBefore:_prevBal,prefix:prefix,date,", "    const newInv=acctSnapshots({id:uid(),num:invNum,clientBalanceBefore:_prevBal,date,"),
     replaceOnce("C.delegates.find(d=>acctSameId(d.id,dlId)),prefix);", "C.delegates.find(d=>acctSameId(d.id,dlId)),null); /* mutation: prefix not stored */")) },
   "MR98": { transform: replaceOnce("  (adjs||[]).forEach(a=>{ if(upto(a.date)) movs.push({id:a.id,num:a.num,date:isoDate(a.date),amt:n2(-adjNet(a)),kind:'adjustment',createdAt:a.createdAt||0}); });", "  (adjs||[]).forEach(a=>{ if(false) movs.push({id:a.id,num:a.num,date:isoDate(a.date),amt:n2(-adjNet(a)),kind:'adjustment',createdAt:a.createdAt||0}); });") },
   "MR99": { transform: replaceOnce("  const bucketOf=age=>age<=30?'d0_30':age<=60?'d31_60':age<=90?'d61_90':'d90p';", "  const bucketOf=age=>age<=30?'d90p':age<=60?'d31_60':age<=90?'d61_90':'d90p';") },
@@ -3890,9 +3890,9 @@ const REPOINTED_123 = {
   "M334": { transform: replaceOnce("  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير اليومي — '+dTxt(date)+'</div>'", "  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير اليومي</div>'") },
   "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+(r.lastInvoice?dTxt(r.lastInvoice):'—')+'</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>—</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')") },
   "M337": { transform: replaceOnce("    +rets.map(r=>'<tr><td>RET-'+esc(r.num)+'</td><td>'+esc(r.manualInvoiceRef||'—')+'</td><td>'+dTxt(r.date)+'</td><td>'+esc(clientName(r.clientId))+'</td>'", "    +rets.map(r=>'<tr><td>RET-'+esc(r.num)+'</td><td>'+esc(r.manualInvoiceRef||'—')+'</td><td>'+String(r.date).split('-').reverse().join('-')+'</td><td>'+esc(clientName(r.clientId))+'</td>'") },
-  "M354": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
-  "M355": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
-  "M356": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
+  "M354": { transform: replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')") },
+  "M355": { transform: replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')") },
+  "M356": { transform: replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')") },
   "M360": { transform: replaceOnce("  document.getElementById('s1').innerHTML=fmt(led.total.sales)+'<span> جنيه</span>'+_blNote;", "  document.getElementById('s1').innerHTML=fmt(led.total.paid)+'<span> جنيه</span>'+_blNote;") },
   "M362": { transform: replaceOnce("    if(el) el.textContent='فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;", "    if(el) el.textContent='فواتير: '+(ic-1)+' | مرتجعات: '+(rc-1)+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;") },
   "M364": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.overdueRows.length+aging.frozenRows.filter(r=>r.balance>0&&r.overdueAge>90).length;") },
@@ -4133,9 +4133,9 @@ const REPOINTED_136 = {
   "M157": { name: "local keys outside the old whitelist neither travel nor restore (owner: everything travels)", guard: "a local key outside the old whitelist survives a round trip through the backup", transform: compose(
       replaceOnce("      data.localState[k]=v; }", "      if(B1_LOCAL_KEYS.includes(k)) data.localState[k]=v; } /* mutation: whitelist only */"),
       replaceOnce("        apply.push([k,v]);", "        if(B1_LOCAL_KEYS.includes(k)) apply.push([k,v]); /* mutation: whitelist only */")) },
-  "M168": { transform: replaceOnce("      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')", "      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>it.prodName+' ×'+esc(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')") },
+  "M168": { transform: replaceOnce("      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')", "      +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>it.prodName+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')") },
   "M187": { transform: replaceOnce("        مستحق متراكم: <b>${fmt(st.accruedTotal!==undefined?st.accruedTotal:accruedBySettle.get(st.id))}</b> جنيه |", "") },
-  "M190": { transform: replaceOnce("<div class=\"iti\" id=\"overpaidBox\" style=\"display:none\"><div class=\"lbl\">رصيد دائن</div>", "<div class=\"iti\" id=\"overpaidBox\" style=\"display:none\"><div class=\"lbl\">زيادة محتفظ بها على هذه الفاتورة</div>") },
+  "M190": { transform: replaceOnce("<div class=\"lbl\">الرصيد السابق</div>", "<div class=\"lbl\">زيادة محتفظ بها</div>") },
   "M266": { transform: replaceOnce("  document.getElementById('rMonthOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير الشهري — '+periodTxt(from,to)+'</div>'", "  document.getElementById('rMonthOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير الشهري — '+periodTxt(from,to)+'</div>'\n    +'<div>بطاقات الفترة: الافتتاحي + المبيعات − المرتجعات − التحصيلات − التسويات</div>'") },
   "M271": { transform: replaceOnce("    +_clientRowsTable(led.rows,true,_repCols('rClOut'))", "    +_clientRowsTable(led.rows.filter(r=>r.closing!==0||r.movement!==0),true,_repCols('rClOut'))") },
   "M272": { transform: replaceOnce("  const show=k=>!cols||cols.has(k);", "  const show=k=>(k==='cashRefund'||k==='adjNet')?false:(!cols||cols.has(k)); /* mutation: cash/adjustment columns removed */") },

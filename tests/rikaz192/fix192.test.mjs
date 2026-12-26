@@ -90,7 +90,7 @@ test('assistant sequential Egyptian context/follow-ups', () => {
 
 test('spelling ركاز/المناديب, custody hamza search, contrast, ann reconnect', () => {
   assert.ok(!html.includes('ركاز في هذه النسخة'));
-  assert.match(A.asstAnswer('الأرباح كام؟', data), /بلا صفحة أرباح/);
+  assert.match(A.asstAnswer('الأرباح كام؟', data), /غير مصرح لي أن أتكلم فيها/);
   assert.ok(!html.includes('كل المناديب')&&!html.includes('تقرير المناديب'), 'displayed المناديب -> المندوبين (input variant still accepted)');
   assert.match(html, /custodyProdDropRender[\s\S]{0,300}arNameMatch\(p\.name,t\)/);
   assert.match(html, /arNormName\(p\.name\)===arNormName\(t\)/);

@@ -137,24 +137,21 @@ test('accounting attacks that held: 600 cash, mixed/backdated returns caps, froz
   assert.equal(aging.frozenDebit, 700);
 });
 
-test('no shop profit/cost reachable: nav, reports, assistant, print, WhatsApp', () => {
-  for (const dead of ['صافي الربح', 'acctProfit', 'acctPnl', 'genProfitRep', 'showProfitRep',
-      'printProfitRep', 'rpanel-profitrep', 'page-profits', 'sb-profits', 'prCost'])
+test('profits only on password page: not reports/assistant/print/WhatsApp', () => {
+  for (const dead of ['acctPnl', 'genProfitRep', 'showProfitRep',
+      'printProfitRep', 'rpanel-profitrep'])
     assert.ok(!html.includes(dead), 'unreachable: ' + dead);
-  // New documents write no cost fields; legacy cost is only deleted/ignored.
-  assert.ok(!/costPrice\s*:/.test(html), 'no costPrice written');
-  assert.ok(html.includes("delete rec.cost"), 'legacy cost stripped on save path');
-  // Assistant answers profit/cost with the no-profit scope, expenses standalone.
+  assert.ok(html.includes('id="page-profits"') && html.includes('id="sb-profits"'));
+  assert.ok(html.includes('id="profCostBox"'), 'optional cost field');
+  assert.ok(/costPrice\s*:/.test(html), 'costPrice written on item');
   const asst = core('/*B8-CORE-START*/', '/*B8-CORE-END*/', 'asstAnswer');
-  assert.match(asst.asstAnswer('الربح كام؟', {}), /بلا صفحة أرباح/);
+  assert.match(asst.asstAnswer('الربح كام؟', {}), /غير مصرح لي أن أتكلم فيها/);
+  assert.doesNotMatch(asst.asstAnswer('الربح كام؟', {}), /\d/);
   assert.match(asst.asstAnswer('المصروفات فين؟', {}), /صفحة مستقلة/);
   assert.match(asst.asstAnswer('السلام عليكم', {}), /وعليكم السلام/);
-  // WhatsApp/print text builders carry no profit label.
   const waSrc = html.split('/*WA-CORE-START*/')[1].split('/*WA-CORE-END*/')[0];
-  assert.ok(!/ربح|profit/i.test(waSrc.replace(/No profit figure[^\n]*/, '')));
-  // Expenses standalone page + report panel exist; no net-profit deduction claim.
+  assert.ok(!/ربح|profit/i.test(waSrc.split('\n').filter(l=>!/financier|ممول/i.test(l)).join('\n')));
   assert.ok(html.includes('id="page-expenses"') && html.includes('id="sb-expenses"'));
-  assert.ok(!html.includes('بعد المصروفات'), 'no net-after-expenses figure');
 });
 
 test('expenses standalone report + export/import round-trip (custom category, string ids)', () => {

@@ -474,7 +474,7 @@ test('r2-ي supplier pair/owed/period, profit, weather part named',()=>{
  assert.match(per,/مشتريات المورد النور من 2026-12-01 إلى 2026-12-31: 4,000\.00/);
  assert.match(per,/الرصيد الحالي كله: 5,000\.00/);
  const prof=askR2('مبيعات الشهر ده وربحها كام؟');
- assert.match(prof,/9,100\.00/); assert.match(prof,/بلا تكاليف\/أرباح/);
+ assert.doesNotMatch(prof,/9,100/); assert.match(prof,/غير مصرح لي أن أتكلم فيها/);
  const w=askR2('مبيعات الشهر ده كام؟ الجو حلو النهارده');
  assert.match(w,/9,100\.00/); assert.match(w,/الجو حلو النهارده.*مش فاهمه/);
 });

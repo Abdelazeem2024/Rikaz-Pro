@@ -304,8 +304,8 @@ test('static guards: stores in JS+Rust, format v12, app 1.1.90, page + guards wi
   assert.ok(html.includes('acctAddExpenseItem') && html.includes('>إضافة صنف</button>'));
   assert.ok(html.includes('deleteFinSettlement'));
   assert.ok(html.includes('acctConsumptionProblems') && html.includes('acctEditGuardProblems'));
-  assert.ok(!html.includes('صافي الربح'), 'owner decision: no shop-profit figure anywhere');
-  assert.ok(!html.includes('id="rpanel-profitrep"') && !html.includes('id="prCost"'));
+  assert.ok(html.includes('id="page-profits"') && html.includes('id="profCostBox"'), 'owner 2026-12-26 profits page + optional cost');
+  assert.ok(!html.includes('id="rpanel-profitrep"'), 'profits not inside reports');
   assert.ok(html.includes('id="page-expenses"'), 'standalone expenses page');
   const dash = html.split('id="page-dashboard"')[1].split('id="page-invoice"')[0];
   assert.ok(!dash.includes('صافي الربح'), 'net profit never on home');

@@ -133,7 +133,7 @@ const src = [
   seg('/*WA-CORE-START*/', '/*WA-CORE-END*/'),
   seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/'),
   seg('function printAcctSummary()', 'const _REPORT_STAMP'),
-  seg('function invoicePrintHtml(inv)', '// ── حذف الفاتورة'),
+  seg('function invoicePrintHtml(inv, prevBalance)', '// ── حذف الفاتورة'),
   seg('function printReturn(retArg)', 'function _repVal(id)'),
   seg('function _repVal(id)', 'async function showLastInv()'),
   seg('async function showLastInv()', '// ═══════════════════════════════════════════════════════════\n//  CLIENTS'),
@@ -146,7 +146,7 @@ const src = [
 ].join('\n');
 
 const app = new Function(
-  'n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsNum','dTxt','periodTxt',
+  'n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','_validPrevStamp','_dayBefore','jsStr','jsNum','dTxt','periodTxt',
   'document','C','BAL','FIN','acctLoadBook','idbAll','idbGet','idbPageByIndex','idb','kvDocPage','_docClientIds',
   'prOpen','openPrintWin','_printGuard','waSnapSet','waSnapLedger','waPeriodLabel','waLedgerLines',
   'pwGuard','showToast','clRemain','remLabel','remCls','repDlLabel','td','defaultPeriod',
@@ -161,7 +161,7 @@ const app = new Function(
   showLastInv,printClientHistory,acctRenderSummary,printAcctSummary,renderClients,printClients,
   renderProds,printProducts,renderDelegates,printDelegates,renderInvoices,printInvoiceById,
   printFilteredInvoices,renderReturns,printReturn,printFinStatement,printCollection};`)(
-  n2, isoDate, retNet, adjNet, esc, fmt, jsStr, jsNum, dTxt, periodTxt,
+  n2, isoDate, retNet, adjNet, esc, fmt, v=>String(v), v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e15&&n2(v)===v, d=>{const t=new Date(String(d).slice(0,10)+'T00:00:00Z');t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);}, jsStr, jsNum, dTxt, periodTxt,
   documentStub, C, BAL, FIN,
   async () => book,
   async store => book[store] || [],

@@ -189,9 +189,9 @@ test('600 example: returns/cash correctness only, no profit anywhere', () => {
   assert.equal(led.total.cashRefund, 600);
   assert.equal(led.total.retDeducted, 0);
   assert.equal(led.total.closing, 0);
-  assert.ok(!html.includes('صافي الربح'));
-  assert.ok(!html.includes('acctProfit') && !html.includes('acctPnl'));
-  assert.ok(!html.includes('rpanel-profitrep') && !html.includes('id="prCost"'));
+  assert.ok(html.includes('id="page-profits"') && html.includes('acctProfitLedger'));
+  assert.ok(!html.includes('acctPnl'));
+  assert.ok(!html.includes('rpanel-profitrep') && html.includes('id="profCostBox"'));
   assert.ok(!html.includes('genProfitRep') && !html.includes('showProfitRep'));
 });
 
@@ -375,6 +375,6 @@ test('static wiring: matrix surfaces, triple naming, standalone expenses, no bar
   assert.match(html, /finTxMethod/, 'financier payment method');
   assert.match(html, /invMethod/, 'invoice payment method');
   assert.match(html, /retMethod/, 'return refund method');
-  assert.ok(html.includes('لا صفحة أرباح') || html.includes('بلا صفحة أرباح'),
-    'assistant answers no-profits-page');
+  assert.ok(html.includes('غير مصرح لي أن أتكلم فيها'),
+    'assistant directs to locked profits page only');
 });

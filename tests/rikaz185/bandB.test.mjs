@@ -55,7 +55,7 @@ const uiSrc=[
   seg('async function acctRenderSummary()','// EXT-180: native .xlsx'),
   seg('async function deleteInvoice(id)','// ── مسودة الفاتورة'),
 ].join('\n');
-const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsNum','dTxt','periodTxt',
+const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','jsStr','jsNum','dTxt','periodTxt',
   'document','C','BAL','acctLoadBook','idbAll','idbGet','idbDel','idb','prOpen','openPrintWin',
   'showToast','confirm','td','defaultPeriod','_rangeRefusal','coName','coHeadSubHtml','waSnapSet','waLedgerLines',
   'waPeriodLabel','_repVal','_repPeriod','remLabel','remCls','rebuildClientBAL','renderInvoices',
@@ -63,7 +63,7 @@ const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','jsStr','jsN
   'let _lastSavedInv=null;\n'+core+'\n'+uiSrc+
   ';return{rebuildAllBalances,sumLedger,groupLedgerBy,totalDebt,totalCredit,printDelegates,'+
   'renderDelegates,loadDlStats,genDlRep,genOverdue,acctRenderSummary,deleteInvoice};')(
-  n2,isoDate,retNet,adjNet,esc,fmt,jsStr,jsNum,dTxt,periodTxt,
+  n2,isoDate,retNet,adjNet,esc,fmt,v=>String(v),jsStr,jsNum,dTxt,periodTxt,
   documentStub,{get clients(){return book.clients;},get delegates(){return book.delegates;},
     get products(){return book.products;},settings:{company:'شركة',invPrefix:'INV'}},
   BAL,async()=>book,async st=>book[st]||[],

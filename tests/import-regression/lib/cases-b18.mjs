@@ -1590,9 +1590,9 @@ export function printAndMoneyCases() {
           invoice: (src.match(/\b(?:i|inv)\.remain\b/g) || []).length,
         };
         ctx.check('the stored-remain read count is unchanged (22, classified ledger 6 / assistant 8 / invoice 8)',
-          remainReads === 22 && remainBy.ledger === 6 && remainBy.assistant === 8 && remainBy.invoice === 8 &&
+          remainReads === 21 && remainBy.ledger === 6 && remainBy.assistant === 8 && remainBy.invoice === 7 &&
             remainBy.ledger + remainBy.assistant + remainBy.invoice === remainReads,
-          `found ${remainReads} reads of .remain, classified ${JSON.stringify(remainBy)}, inventory says 22 = 6+8+8`);
+          `found ${remainReads} reads of .remain, classified ${JSON.stringify(remainBy)}, inventory says 21 = 6+8+7`);
         return { truth: r.truth, covered: r.out.length, file_readers: FILE_READERS, readers: r.out.map(o => o.name).join(','),
                  tiles: r.tiles, footChecks: r.footChecks, csv, sequence: gotSeq, not_covered: NOT_COVERED };
       },
@@ -3313,7 +3313,7 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T66', group: 'T',
-      title: 'an overpayment prints as a customer credit on the invoice form and on the printed invoice, and nothing claims it is not carried',
+      title: 'an overpayment enters the client balance: five-line totals, remaining after invoice -50 credit, nothing claims it is not carried',
       run: async ctx => {
         const prod = ctx.be.rows('products')[0];
         const cl = ctx.be.rows('clients')[0];
@@ -3337,16 +3337,16 @@ export function printAndMoneyCases() {
             .replace(/[\\u0660-\\u0669]/g, ch => String('\\u0660\\u0661\\u0662\\u0663\\u0664\\u0665\\u0666\\u0667\\u0668\\u0669'.indexOf(ch)))
             .replace(/\\u066b/g,'.').replace(/[^0-9.\\-]/g,''); const v=Number(t); return isFinite(v)?v:null; };
           const noteCredit = numTxt((noteText.match(/([0-9\\u0660-\\u0669][0-9\\u0660-\\u0669\\u066b.,]*)/)||[])[1]);
-          const docCreditNum = numTxt((doc.match(/رصيد دائن[^<]*<\\/div><div[^>]*>([^<]+)/)||[])[1]);
-          return { noteText, shown, docHasCredit: doc.indexOf('رصيد دائن')>=0, noteCredit, docCreditNum,
+          const docCreditNum = numTxt((doc.match(/المتبقي بعد الفاتورة[^<]*<\\/div><div[^>]*>([^<]+)/)||[])[1]);
+          return { noteText, shown, docHasCredit: doc.indexOf('دائن له')>=0 && doc.indexOf('الرصيد السابق')>=0 && doc.indexOf('الإجمالي الكلي')>=0, noteCredit, docCreditNum,
                    docText: d.textContent.replace(/\\s+/g,' ').slice(0,400) };
         `);
         ctx.check('the form note no longer says the overpayment is not carried',
           !/لا يُرحَّل/.test(r.noteText) && !/هذه الفاتورة فقط/.test(r.noteText), JSON.stringify({ note: r.noteText, shown: r.shown }));
-        ctx.check('the form note names a customer credit of exactly 50.00', /دائن/.test(r.noteText) && r.noteCredit !== null && Math.abs(Number(r.noteCredit) - 50) < 0.01,
+        ctx.check('the form note names the excess entering the client balance, exactly 50.00', /تدخل رصيد العميل/.test(r.noteText) && r.noteCredit !== null && Math.abs(Number(r.noteCredit) - 50) < 0.01,
           JSON.stringify({ note: r.noteText, credit: r.noteCredit }));
-        ctx.check('the printed invoice carries a credit line of exactly 50.00 for a 150 payment on a 100 invoice',
-          r.docHasCredit && r.docCreditNum !== null && Math.abs(Number(r.docCreditNum) - 50) < 0.01,
+        ctx.check('the printed invoice five lines: remaining after invoice is -50.00 credit for a 150 payment on a 100 invoice',
+          r.docHasCredit && r.docCreditNum !== null && Math.abs(Number(r.docCreditNum) + 50) < 0.01,
           JSON.stringify({ has: r.docHasCredit, credit: r.docCreditNum, text: r.docText }));
         return r;
       },
@@ -3517,7 +3517,7 @@ export function printAndMoneyCases() {
     },
     {
       id: 'T71', group: 'T',
-      title: 'the invoice screen and its save confirmation name a customer credit, never that the excess stays on the invoice, and the balance after the save is -50',
+      title: 'the invoice screen five lines and save confirmation name the excess entering the client balance, never that it stays on the invoice, balance after save -50',
       run: async ctx => {
         const r = await ctx.app.run(`
           await idbPut('clients',{id:97801,name:'عميل تجربة 71',delegateId:null,route:'',address:'',phone:''});
@@ -3534,7 +3534,7 @@ export function printAndMoneyCases() {
           rowCnt=0;
           addRow(pr.id, pr.name, '1', '100', pr.itemType||'');
           calcTotals();
-          const boxLbl=(document.querySelector('#overpaidBox .lbl')||{}).textContent||'';
+          const boxLbl=[...document.querySelectorAll('.inv-totals .lbl')].map(e=>e.textContent).join(' | ');
           const note=(document.getElementById('overpaidNote')||{}).textContent||'';
           const before=clRemain(cl.id);
           if(window.__toasts) window.__toasts.length=0;
@@ -3556,9 +3556,9 @@ export function printAndMoneyCases() {
                    datePrinted:(block.match(/(\d{4}-\d{2}-\d{2})/)||[])[1]||'', block:block.replace(/\s+/g,' ').slice(0,160) };
         `);
         const claim=/على هذه الفاتورة/.test(r.boxLbl) || /على هذه الفاتورة فقط/.test(r.toasts) || /محتفظ/.test(r.boxLbl) || /محتفظ/.test(r.toasts);
-        ctx.check('the overpayment box label names a customer credit', /دائن/.test(r.boxLbl) && !claim, JSON.stringify({ label: r.boxLbl, toasts: r.toasts }));
-        ctx.check('the save confirmation names a customer credit and does not claim the money stays on the invoice',
-          /دائن/.test(r.toasts + ' ' + r.ok) && !/على هذه الفاتورة/.test(r.toasts + ' ' + r.ok) && !/محتفظ/.test(r.toasts + ' ' + r.ok),
+        ctx.check('the totals box is the five lines in order', /إجمالي الفاتورة.*الرصيد السابق.*الإجمالي الكلي.*المسدَّد.*المتبقي بعد الفاتورة/.test(r.boxLbl) && !claim, JSON.stringify({ label: r.boxLbl, toasts: r.toasts }));
+        ctx.check('the save confirmation names the excess entering the client balance and does not claim it stays on the invoice',
+          /دخلت رصيد العميل/.test(r.toasts + ' ' + r.ok) && !/على هذه الفاتورة/.test(r.toasts + ' ' + r.ok) && !/محتفظ/.test(r.toasts + ' ' + r.ok),
           JSON.stringify({ toasts: r.toasts, ok: r.ok }));
         ctx.check('the client balance after the save is -50, so the excess is a credit in the balance', r.after === -50, JSON.stringify({ before: r.before, after: r.after }));
         ctx.check('a settlement stored with a dd-mm-yyyy date prints as yyyy-mm-dd like the rest of the app',

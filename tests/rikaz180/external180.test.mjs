@@ -77,9 +77,10 @@ test('S1-6 native xlsx bytes are a real zip with typed numbers',()=>{
   assert.match(rust,/fn save_file_dialog_base64/);
   assert.match(html,/exportXLSX/); assert.match(html,/xlsxExpensesRep/);
 });
-test('no profit page/cost reintroduced',()=>{
-  assert.ok(!html.includes('function acctProfit'));
-  assert.match(html,/Quantities only — Rikaz carries no item cost/);
+test('profits page only, password locked (owner 2026-12-26)',()=>{
+  assert.ok(html.includes('function acctProfitLedger'));
+  assert.ok(html.includes('id="page-profits"') && html.includes('profitsGo'));
+  assert.ok(!html.includes('rpanel-profitrep'));
 });
 test('version consistent',()=>{ assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'")); });
 test('adversarial: licence mirror gated on plan, all rows proven same device',()=>{

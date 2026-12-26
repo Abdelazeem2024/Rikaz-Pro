@@ -53,7 +53,7 @@ test('report total is expenses total only — no net-profit deduction claim', ()
   const rep = core.acctExpensesReport(b, '2026-12-01', '2026-12-31', null);
   assert.equal(rep.total, 6370.50);
   assert.equal('net' in rep, false);
-  assert.ok(!html.includes('صافي الربح'), 'no shop-profit figure anywhere');
+  assert.ok(html.includes('id="page-profits"'), 'profits only on its password page');
   assert.match(html, /id="page-expenses"/);
   assert.match(html, /id="sb-expenses"/);
 });

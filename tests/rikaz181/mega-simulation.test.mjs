@@ -208,7 +208,7 @@ test('SIM assistant greetings all forms + delegate/supplier/profit/expenses',()=
  for(const q of ['السلام عليكم','صباح الخير','مساء النور','أخبارك إيه','إزيك','أهلًا','شكرًا'])
   assert.ok(A.asstAnswer(q,{}).length>3,q);
  assert.match(A.asstAnswer('المندوب مين؟',{}),/مندوب الشركة/);
- assert.match(A.asstAnswer('الأرباح كام؟',{}),/بلا صفحة أرباح/);
+ assert.match(A.asstAnswer('الأرباح كام؟',{}),/غير مصرح لي أن أتكلم فيها/);
  assert.match(A.asstAnswer('المصروفات فين؟',{}),/إضافة صنف/);
 });
 test('SIM xlsx native typed numbers RTL, formula injection neutralized',()=>{
@@ -245,7 +245,7 @@ test('SIM adversarial first-day employee: zero/negative/huge/duplicate/backdate 
  assert.ok(C.acctValidateDoc('invoice',{date:'2026-01-01',clientId:1,items:[{prodId:100,qty:0,price:0,total:0}],net:0,paid:0},ctx).length>0);
  assert.ok(C.acctValidateDoc('invoice',{date:'2026-01-01',clientId:1,items:[{prodId:100,qty:-1,price:300,total:-300}],net:-300,paid:0},ctx).length>0);
  const b=book0(); b.invoices=[inv(1),inv(1)]; assert.ok(C.acctBookProblems(b,{}).length>0);
- assert.ok(!html.includes('function acctProfit'),'no profit code');
+ assert.ok(html.includes('function acctProfitLedger'),'profits ledger present');
 });
 test('SIM static surfaces: delegate/supplier/expenses/print/whatsapp/update labels present',()=>{
  for(const s of ['إدارة مندوبي الشركة/الموزّع','المحاسبة والموردون','تقرير المصروفات','البحث عن تحديثات','💬 واتساب','🖨️ طباعة'])

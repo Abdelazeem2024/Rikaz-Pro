@@ -44,8 +44,8 @@ test('every free-value/repeatable field is wired to smart suggestions', () => {
 });
 
 test('no unclassified text input: entity, filter, suggest, or free-by-nature', () => {
-  const entity = new Set(['invClSearch','retClSearch','stmClSearch','adjClSearch','blClSearch','liClSearch','rSplitClSearch','custProdSearch']);
-  const filter = new Set(['globalSearch','invSearch','retSearch','clSearch','prSearch','finSearch']);
+  const entity = new Set(['invClSearch','retClSearch','stmClSearch','adjClSearch','blClSearch','liClSearch','rSplitClSearch','custProdSearch','profClSearch','profCostSearch']);
+  const filter = new Set(['globalSearch','invSearch','retSearch','clSearch','prSearch','finSearch','profCostListSearch']);
   const suggest = new Set([...html.match(/const SS_SUGGEST_FIELDS=\{([\s\S]*?)\};/)[1].matchAll(/(\w+):'/g)].map(x => x[1]));
   // free writing / unique values: reasons, notes, manual refs, doc numbers,
   // assistant questions, single-value settings — no list to search in

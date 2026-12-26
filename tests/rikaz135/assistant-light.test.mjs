@@ -49,7 +49,7 @@ test('note44 explicit apology + not-in-program, with suggestion chips', () => {
   const r = ask('ايه رأيك في الجو؟');
   assert.match(r.text, /مش فاهم قصدك بالظبط/);
   assert.ok(Array.isArray(r.ctx.suggest) && r.ctx.suggest.length >= 2);
-  assert.match(ask('الأرباح كام؟').text, /البيانات دي مش في البرنامج/);
+  assert.match(ask('الأرباح كام؟').text, /غير مصرح لي أن أتكلم فيها/);
   assert.doesNotMatch(html, /تمام، سمعتك/);
 });
 
