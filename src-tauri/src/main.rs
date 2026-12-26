@@ -299,6 +299,7 @@ fn check_ops(ops: &[AtomicOp]) -> Result<(), String> {
 // Owner generator ID not visible; Rikaz likely PROD-003. Accept both, reject others.
 const LIC_ACCEPTED_PRODUCT_IDS: [&str; 2] = ["PROD-003", "PROD-009"];
 const LIC_TRIAL_DAYS: i64 = 30;
+const LIC_EXTRA30_SHA256: &str = "5c494a20ba9cc2337d692f4db2be2d12b7adc27b28b3fbe9fc04426ce10d01e3"; // owner universal extra-30 code, hash only
 const LIC_DAY_MS: i64 = 86_400_000;
 // Raw Ed25519 public key decoded from the PEM in license.cjs. A Node test
 // parses license.cjs and asserts these bytes match, so the copies cannot drift.
@@ -338,7 +339,55 @@ fn lic_str(v: &serde_json::Value, key: &str) -> String {
     v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
 }
 fn lic_num(v: &serde_json::Value, key: &str) -> i64 {
-    v.get(key).and_then(|x| x.as_f64()).map(|n| n as i64).unwrap_or(0)
+    // Numeric strings from old versions coerce; present-but-unreadable is 0
+    // only for fields where 0 is the safe value (trialStart handled by the
+    // transition never moving it forward from a readable old stamp).
+    match v.get(key) {
+        Some(x) => x.as_f64().map(|n| n as i64)
+            .or_else(|| x.as_str().and_then(|t| t.trim().parse::<f64>().ok()).map(|n| n as i64))
+            .unwrap_or(0),
+        None => 0,
+    }
+}
+fn lic_extra30_until(rec: &serde_json::Value) -> i64 {
+    // Authoritative shape only: until is always usedAt + exactly 30 days.
+    let used = lic_num(rec, "extra30UsedAt");
+    if used > 0 { used + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 }
+}
+fn lic_anchor_extra_used_disk() -> i64 {
+    // Reinstall/wipe: DB may be fresh while the ProgramData anchor still
+    // carries the one-time marker. Rust reads it directly (JS values are
+    // never trusted) so the gate and transition cannot strip/reset it.
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(pd) = std::env::var("PROGRAMDATA") {
+        if !pd.trim().is_empty() { paths.push(std::path::PathBuf::from(pd).join("RikazPro").join("license-anchor.json")); }
+    }
+    if let Ok(la) = std::env::var("LOCALAPPDATA") {
+        if !la.trim().is_empty() { paths.push(std::path::PathBuf::from(la).join("com.rosetta.erp").join("license-anchor.json")); }
+    }
+    let mut earliest = 0i64;
+    for path in paths {
+        if let Ok(md) = std::fs::metadata(&path) {
+            if !md.is_file() || md.len() > 65_536 { continue; }
+        } else { continue; }
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                let used = lic_num(&v, "extra30UsedAt");
+                if used > 0 && used < 4_102_444_800_000 && used <= lic_now_ms() + 2 * LIC_DAY_MS && (earliest == 0 || used < earliest) { earliest = used; }
+            }
+        }
+    }
+    earliest
+}
+fn lic_extra30_earliest(rec_used: i64) -> i64 {
+    let anchor = lic_anchor_extra_used_disk();
+    match (rec_used, anchor) { (0, x) => x, (x, 0) => x, (x, y) => x.min(y) }
+}
+fn lic_extra30_code_ok(code: &str) -> bool {
+    let norm: String = code.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    if norm.is_empty() || norm.len() > 128 { return false; }
+    let mut h = Sha256::new(); h.update(norm.as_bytes());
+    format!("{:x}", h.finalize()) == LIC_EXTRA30_SHA256
 }
 // Clock guard mirroring licNow: rollback is pinned to lastSeen, a far-future
 // lastSeen (>2d skew) is a wrong clock / restored copy and is not believed.
@@ -362,7 +411,7 @@ fn lic_effective_now(rec: &serde_json::Value, now_ms: i64) -> i64 {
     if behind <= 2 * LIC_DAY_MS {
         return prev_max;
     }
-    let expiry_ms = match rec.get("verifiedExpiresAt").and_then(|v| v.as_str()) {
+    let expiry_ms = lic_extra30_until(rec).max(match rec.get("verifiedExpiresAt").and_then(|v| v.as_str()) {
         Some(s) if s.len() >= 10 => {
             let compact = s.replace('-', "");
             match lic_parse_yyyymmdd(&compact[..8.min(compact.len())]) {
@@ -371,8 +420,11 @@ fn lic_effective_now(rec: &serde_json::Value, now_ms: i64) -> i64 {
             }
         }
         _ => trial_start + LIC_TRIAL_DAYS * LIC_DAY_MS,
-    };
-    if prev_max > expiry_ms && prev_max - expiry_ms <= 180 * LIC_DAY_MS && now_ms < expiry_ms {
+    });
+    let extra_until = lic_extra30_until(rec);
+    if extra_until > 0 && prev_max > extra_until && now_ms < extra_until {
+        prev_max // consumed extra-30 never revives, however far the clock travelled
+    } else if prev_max > expiry_ms && prev_max - expiry_ms <= 180 * LIC_DAY_MS && now_ms < expiry_ms {
         prev_max // rollback past expiry: stay locked
     } else if behind > 180 * LIC_DAY_MS && now_ms >= trial_start - 2 * LIC_DAY_MS {
         now_ms // absurd forward jump corrected
@@ -615,7 +667,8 @@ fn lic_candidates(rec: &serde_json::Value, hw: Option<&[String]>) -> Vec<String>
 fn lic_revoked(rec: &serde_json::Value, revocations: Option<&serde_json::Value>) -> bool {
     let code = lic_str(rec, "code");
     if code.trim().is_empty() {
-        return false;
+        // Sticky marker: a revoked licence stays revoked after code clearing.
+        return !lic_str(rec, "revokedCodeHash").trim().is_empty();
     }
     let entries = match revocations.and_then(|r| r.get("entries")).and_then(|e| e.as_array()) {
         Some(e) => e,
@@ -722,6 +775,13 @@ fn lic_gate_evaluate(
         if now < end {
             return LicGate { locked: false, reason: "trial".to_string(), until_ms: Some(end), bootstrap: false };
         }
+    }
+    let extra_until = {
+        let u = lic_extra30_earliest(lic_num(rec, "extra30UsedAt"));
+        if u > 0 { u + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 }
+    };
+    if extra_until > now {
+        return LicGate { locked: false, reason: "extra30".to_string(), until_ms: Some(extra_until), bootstrap: false };
     }
     locked("expired")
 }
@@ -932,6 +992,80 @@ fn lic_transition(
             out["activatedAt"] = serde_json::json!(0);
         }
     }
+    // Extra-30 (owner universal code): Rust is authoritative. JS may only
+    // present the code once, after trial expiry and with no active paid
+    // licence; forged extra30UsedAt/Until values are never trusted. Once
+    // used on this device record it is preserved forever (anchor mirrors it
+    // outside app data), so reinstall/wipe/restore cannot renew it.
+    {
+        let old_used = lic_extra30_earliest(old.map(|r| lic_num(r, "extra30UsedAt")).unwrap_or(0));
+        let presented = lic_str(&out, "extra30Code");
+        let mut used = old_used;
+        if used <= 0 && restore {
+            // 1.3.26: a marker inside a backup file is editable text, so it
+            // may never GRANT an active extra period — editing a plain JSON
+            // export to extra30UsedAt=now and restoring it must not mint 30
+            // days without the owner code. Only an already-expired marker
+            // travels, as a consumption tombstone; a legitimately active
+            // period on this device is carried by the device record/anchor
+            // above (old_used), never by the file.
+            let file_used = lic_num(&out, "extra30UsedAt");
+            let eff_now = lic_effective_now(&out, now_ms);
+            if file_used > 0 && file_used + LIC_TRIAL_DAYS * LIC_DAY_MS <= eff_now {
+                used = file_used;
+            }
+        }
+        if used <= 0 && !presented.trim().is_empty() {
+            if !lic_extra30_code_ok(&presented) {
+                return Err("كود الـ30 يوم الإضافية غير صحيح — لم يُحفظ شيء".to_string());
+            }
+            if lic_revoked(&out, revocations) {
+                return Err("لا يعمل كود الـ30 يوم الإضافية مع إلغاء الترخيص — لم يُحفظ شيء".to_string());
+            }
+            if let Some(usable) = hw {
+                let bound = old.and_then(|r| r.get("hw")).map(|h| lic_str(h, "fingerprint")).unwrap_or_default();
+                if lic_hex32(&bound) && !usable.iter().any(|u| u == &bound) {
+                    return Err("لا يعمل كود الـ30 يوم الإضافية بعد تغيّر بصمة الجهاز — لم يُحفظ شيء".to_string());
+                }
+            }
+            let eff_now = lic_effective_now(&out, now_ms);
+            let trial_start = lic_num(&out, "trialStart");
+            let trial_end = if trial_start > 0 { trial_start.min(eff_now) + LIC_TRIAL_DAYS * LIC_DAY_MS } else { eff_now };
+            if eff_now < trial_end {
+                return Err("كود الـ30 يوم الإضافية يعمل بعد انتهاء الفترة التجريبية فقط — لم يُستخدم الآن".to_string());
+            }
+            if matches!(&check, Some(c) if c.valid) {
+                return Err("البرنامج مفعّل أصلًا — لم يُستخدم كود الـ30 يوم الإضافية".to_string());
+            }
+            used = now_ms; // real stamp: a pinned maxSeen must not stretch the 30 real days
+        } else if used > 0 && !presented.trim().is_empty() && old_used > 0 {
+            return Err("كود الـ30 يوم الإضافية استُخدم قبل ذلك على هذا الجهاز ولا يتجدد — لم يُحفظ شيء".to_string());
+        }
+        if used > 0 {
+            out["extra30UsedAt"] = serde_json::json!(used);
+            out["extra30Until"] = serde_json::json!(used + LIC_TRIAL_DAYS * LIC_DAY_MS);
+        } else {
+            out["extra30UsedAt"] = serde_json::json!(0);
+            out["extra30Until"] = serde_json::json!(0);
+        }
+        if let Some(obj) = out.as_object_mut() { obj.remove("extra30Code"); }
+    }
+    // 1.3.26: revocation is sticky. Clearing the code cannot erase it; only
+    // a different valid code (seller reissue) clears the marker.
+    {
+        let old_marker = old.map(|r| lic_str(r, "revokedCodeHash")).unwrap_or_default();
+        let cur_revoked = lic_revoked(&out, revocations);
+        let valid_new = matches!(&check, Some(c) if c.valid) && !cur_revoked;
+        if valid_new && code_changed {
+            out["revokedCodeHash"] = serde_json::json!("");
+        } else if cur_revoked {
+            let clean: String = new_code.chars().filter(|c| !c.is_whitespace()).collect();
+            let mut h = Sha256::new(); h.update(clean.as_bytes());
+            out["revokedCodeHash"] = serde_json::json!(format!("{:x}", h.finalize()));
+        } else {
+            out["revokedCodeHash"] = serde_json::json!(old_marker);
+        }
+    }
     match lic_code_payload_unverified(&new_code) {
         Some(p) => {
             out["codeReissueCount"] = serde_json::json!(p.reissue_count);
@@ -1047,6 +1181,8 @@ fn lic_prepare_writes(
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
                         "codeReissueCount": 0,
                         "codeMachineId": "",
+                        "extra30UsedAt": lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")),
+                        "extra30Until": { let u = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")); if u > 0 { u + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 } },
                     });
                     prepared.push(PreparedOp { op: "put".to_string(), store: op.store, id: op.id, data: Some(tombstone.to_string()) });
                 }
@@ -2053,6 +2189,7 @@ fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: Str
                         "verifiedExpiresAt": null, "verifiedType": "",
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
                         "codeReissueCount": 0, "codeMachineId": "",
+                        "extra30UsedAt": lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")), "extra30Until": { let u = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt")); if u > 0 { u + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 } },
                     });
                     lic_prepared = Some(PreparedOp { op: "put".to_string(), store: "license".to_string(), id: "main".to_string(), data: Some(tombstone.to_string()) });
                 }
@@ -4045,6 +4182,8 @@ struct LicAnchor {
     max_seen: Option<i64>,
     code: String,
     install_id: String,
+    extra30_used_at: Option<i64>,
+    extra30_until: Option<i64>,
 }
 
 fn lic_anchor_paths(app: &tauri::AppHandle) -> Vec<std::path::PathBuf> {
@@ -4077,11 +4216,17 @@ fn lic_anchor_merge(base: LicAnchor, next: LicAnchor) -> LicAnchor {
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
     };
+    let extra_used = match (lic_anchor_sane_ts(base.extra30_used_at), lic_anchor_sane_ts(next.extra30_used_at)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
     LicAnchor {
         trial_start: earlier,
         max_seen: later,
         code: if next.code.trim().is_empty() { base.code } else { next.code },
         install_id: if next.install_id.trim().is_empty() { base.install_id } else { next.install_id },
+        extra30_used_at: extra_used,
+        extra30_until: extra_used.map(|u| u + LIC_TRIAL_DAYS * LIC_DAY_MS),
     }
 }
 
@@ -4095,6 +4240,8 @@ fn lic_anchor_read_one(path: &std::path::Path) -> Option<LicAnchor> {
         max_seen: lic_anchor_sane_ts(a.max_seen),
         code: if a.code.len() <= 8192 { a.code } else { String::new() },
         install_id: if a.install_id.len() <= 128 { a.install_id } else { String::new() },
+        extra30_used_at: lic_anchor_sane_ts(a.extra30_used_at),
+        extra30_until: lic_anchor_sane_ts(a.extra30_used_at).map(|u| u + LIC_TRIAL_DAYS * LIC_DAY_MS),
     })
 }
 
@@ -4109,7 +4256,7 @@ fn lic_anchor_read_merged(app: &tauri::AppHandle) -> Option<LicAnchor> {
         }
     }
     merged.filter(|a| a.trial_start.is_some() || a.max_seen.is_some()
-        || !a.code.trim().is_empty() || !a.install_id.trim().is_empty())
+        || !a.code.trim().is_empty() || !a.install_id.trim().is_empty() || a.extra30_used_at.is_some())
 }
 
 #[tauri::command]
@@ -4122,19 +4269,37 @@ fn lic_anchor_read(app: tauri::AppHandle) -> Result<Option<LicAnchor>, String> {
 #[tauri::command]
 fn lic_anchor_write(
     app: tauri::AppHandle,
+    db: State<DbState>,
     trial_start: Option<i64>,
     max_seen: Option<i64>,
     code: String,
     install_id: String,
+    extra30_used_at: Option<i64>,
+    extra30_until: Option<i64>,
 ) -> Result<bool, String> {
     if code.len() > 8192 || install_id.len() > 128 {
         return Err("بيانات مرساة الترخيص أكبر من المسموح".to_string());
     }
+    let _ = (extra30_used_at, extra30_until); // JS-supplied extra30 is never trusted
+    // 1.3.26: the extra-30 marker anchored here comes only from the stored
+    // licence record, which Rust itself granted in lic_transition after the
+    // owner code verified. A tampered frontend calling this command with a
+    // forged extra30UsedAt therefore anchors nothing; the monotonic merge
+    // below still preserves a marker already on disk.
+    let db_extra_used = {
+        let conn = db.0.lock().map_err(|_| "قاعدة البيانات مشغولة".to_string())?;
+        match lic_read_row(&conn, "license", "main") {
+            Ok(Some(rec)) => lic_anchor_sane_ts(Some(lic_num(&rec, "extra30UsedAt"))),
+            _ => None,
+        }
+    };
     let incoming = LicAnchor {
         trial_start: lic_anchor_sane_ts(trial_start),
         max_seen: lic_anchor_sane_ts(max_seen),
         code,
         install_id,
+        extra30_used_at: db_extra_used,
+        extra30_until: db_extra_used.map(|u| u + LIC_TRIAL_DAYS * LIC_DAY_MS),
     };
     // Monotonic merge with whatever is already anchored on this machine.
     let merged = match lic_anchor_read_merged(&app) {
@@ -4144,6 +4309,7 @@ fn lic_anchor_write(
     let text = serde_json::to_string(&merged)
         .map_err(|e| format!("تعذّر تجهيز مرساة الترخيص: {}", e))?;
     let mut last_err = String::from("لا يوجد مسار متاح لمرساة الترخيص");
+    let mut landed = false;
     for path in lic_anchor_paths(&app) {
         let parent = match path.parent() { Some(d) => d.to_path_buf(), None => continue };
         if let Err(e) = std::fs::create_dir_all(&parent) {
@@ -4174,13 +4340,15 @@ fn lic_anchor_write(
         match written {
             Ok(()) => {
                 // Read-back: success is what is on disk, not the write call.
-                if lic_anchor_read_one(&path).is_some() { return Ok(true); }
-                last_err = "قراءة عكسية لمرساة الترخيص غير مطابقة".to_string();
+                // 1.3.26: write EVERY anchor path, not first-success, so
+                // deleting one copy cannot reset the one-time marker.
+                if lic_anchor_read_one(&path).is_some() { landed = true; }
+                else { last_err = "قراءة عكسية لمرساة الترخيص غير مطابقة".to_string(); }
             }
             Err(e) => { let _ = std::fs::remove_file(&tmp); last_err = e; }
         }
     }
-    Err(last_err)
+    if landed { Ok(true) } else { Err(last_err) }
 }
 
 // Async + spawn_blocking: WMI never blocks the UI/startup thread.
@@ -5945,6 +6113,57 @@ mod tests {
         let bare = lic_test_rec(serde_json::json!({"code": "AGRI2.invalid.invalid"}));
         let g = lic_gate_evaluate(Some(&bare), None, None, LIC_T0 + 31 * LIC_DAY_MS, &LIC_PUBLIC_KEY);
         assert!(g.locked);
+    }
+
+    #[test]
+    fn lic_extra30_one_time_tamper_and_rollback() {
+        // Code itself is owner-held; test uses its hash contract via a wrong
+        // code refusal and forged-field stripping, plus gate/rollback shape.
+        let expired = lic_test_rec(serde_json::json!({"lastSeen": LIC_T0 + 31 * LIC_DAY_MS}));
+        let forged = lic_test_rec(serde_json::json!({
+            "lastSeen": LIC_T0 + 31 * LIC_DAY_MS,
+            "extra30UsedAt": LIC_T0 + 31 * LIC_DAY_MS,
+            "extra30Until": LIC_T0 + 999 * LIC_DAY_MS
+        }));
+        let stored = lic_transition(Some(&expired), &forged, None, None, LIC_T0 + 31 * LIC_DAY_MS, &LIC_PUBLIC_KEY, false, true).unwrap();
+        assert_eq!(lic_num(&stored, "extra30UsedAt"), 0, "forged usedAt stripped");
+        assert_eq!(lic_num(&stored, "extra30Until"), 0);
+        let wrong = lic_test_rec(serde_json::json!({"lastSeen": LIC_T0 + 31 * LIC_DAY_MS, "extra30Code": "WRONG"}));
+        assert!(lic_transition(Some(&expired), &wrong, None, None, LIC_T0 + 31 * LIC_DAY_MS, &LIC_PUBLIC_KEY, false, true).is_err());
+        // 1.3.26: an edited backup file cannot mint an active period.
+        let forged_restore = lic_test_rec(serde_json::json!({
+            "lastSeen": LIC_T0 + 31 * LIC_DAY_MS,
+            "extra30UsedAt": LIC_T0 + 31 * LIC_DAY_MS,
+            "extra30Until": LIC_T0 + 61 * LIC_DAY_MS
+        }));
+        let stored = lic_transition(Some(&expired), &forged_restore, None, None, LIC_T0 + 31 * LIC_DAY_MS, &LIC_PUBLIC_KEY, true, false).unwrap();
+        assert_eq!(lic_num(&stored, "extra30UsedAt"), 0, "active file marker never grants");
+        // An already-expired file marker travels as a consumption tombstone.
+        let tomb_restore = lic_test_rec(serde_json::json!({
+            "lastSeen": LIC_T0 + 31 * LIC_DAY_MS,
+            "extra30UsedAt": LIC_T0,
+            "extra30Until": LIC_T0 + 30 * LIC_DAY_MS
+        }));
+        let stored = lic_transition(Some(&expired), &tomb_restore, None, None, LIC_T0 + 31 * LIC_DAY_MS, &LIC_PUBLIC_KEY, true, false).unwrap();
+        assert_eq!(lic_num(&stored, "extra30UsedAt"), LIC_T0, "expired tombstone travels");
+        // Used marker: gate opens exactly 30d, rollback cannot revive, reuse refused.
+        let used_at = LIC_T0 + 31 * LIC_DAY_MS;
+        let used = lic_test_rec(serde_json::json!({"extra30UsedAt": used_at, "extra30Until": used_at + 30 * LIC_DAY_MS, "lastSeen": used_at}));
+        let g = lic_gate_evaluate(Some(&used), None, None, used_at + 29 * LIC_DAY_MS, &LIC_PUBLIC_KEY);
+        assert!(!g.locked && g.reason == "extra30");
+        let g = lic_gate_evaluate(Some(&used), None, None, used_at + 30 * LIC_DAY_MS, &LIC_PUBLIC_KEY);
+        assert!(g.locked, "extra ends at exactly 30 days");
+        let rolled = lic_test_rec(serde_json::json!({"extra30UsedAt": used_at, "lastSeen": used_at + 31 * LIC_DAY_MS, "maxSeen": used_at + 31 * LIC_DAY_MS}));
+        let g = lic_gate_evaluate(Some(&rolled), None, None, LIC_T0, &LIC_PUBLIC_KEY);
+        assert!(g.locked, "clock rollback cannot revive extra30");
+        let again = lic_test_rec(serde_json::json!({"extra30Code": "WRONG"}));
+        assert!(lic_transition(Some(&used), &again, None, None, used_at + 40 * LIC_DAY_MS, &LIC_PUBLIC_KEY, false, true).is_err(), "reuse refused");
+        // Anchor merge: earliest used wins, until derived exactly +30d.
+        let a = LicAnchor { extra30_used_at: Some(used_at), ..Default::default() };
+        let b = LicAnchor { extra30_used_at: Some(used_at + 10 * LIC_DAY_MS), ..Default::default() };
+        let m = lic_anchor_merge(a, b);
+        assert_eq!(m.extra30_used_at, Some(used_at));
+        assert_eq!(m.extra30_until, Some(used_at + 30 * LIC_DAY_MS));
     }
 
     #[test]
