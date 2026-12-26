@@ -329,3 +329,31 @@ test('1.3.31: cases lane pinned — live count, workflow steps, deleted voice fi
     assert.ok(!fs.existsSync(path.join(ROOT, rel)),
       rel + ' still in repo — delete it on GitHub by path');
 });
+
+test('1.3.34: case anchors track product wording + range-guard list (CI 1.3.33 lesson)', () => {
+  // CI 1.3.33: five cases (T5/T27/ST2/ST6/R6) failed on the untouched tree
+  // because product wording/structure moved in 1.3.32/1.3.33 and the cases
+  // did not — every mutation guarding them then MISSed on control FAIL.
+  // Pin the coupling in the fast gate: a wording change without its case
+  // update fails here in seconds, named, before any shard runs.
+  const page = read('index.html');
+  const ids = [...page.matchAll(/_rangeRefusal\(from,\s*to,\s*'([^']+)'\)/g)].map(m => m[1]);
+  const b18 = read('tests/import-regression/lib/cases-b18.mjs');
+  const guarded = (b18.match(/const GUARDED = \[([^\]]+)\]/) || [])[1] || '';
+  const listed = [...guarded.matchAll(/'([^']+)'/g)].map(m => m[1]);
+  assert.deepEqual([...listed].sort(), [...ids].sort(),
+    'T27 GUARDED list must equal every _rangeRefusal call site in index.html');
+  const r012 = read('tests/import-regression/lib/cases-r012.mjs');
+  const cases = read('tests/import-regression/lib/cases.mjs');
+  for (const [label, anchor] of [
+    ['invoice badge excess wording', 'زيادة عن الفاتورة'],
+    ['printed remaining credit label', 'المتبقي بعد الفاتورة (دائن له)'],
+    ['printed paid label', 'المسدَّد'],
+  ]) assert.ok(page.includes(anchor), label + ' missing from index.html: ' + anchor);
+  assert.ok(b18.includes('زيادة عن الفاتورة'), 'T5 case must expect the shipped badge wording');
+  assert.ok(r012.includes('زيادة عن الفاتورة') && r012.includes('المسدَّد'),
+    'ST2/ST6 cases must expect the shipped print wording');
+  assert.ok(page.includes("const _p=importText(text, 'استعادة النسخة التلقائية: '+filename); text='';"),
+    'restore path line moved — update R6 case with it');
+  assert.ok(cases.includes('const _p=importText'), 'R6 case must pin the shipped restore line');
+});

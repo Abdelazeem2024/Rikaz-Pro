@@ -2726,7 +2726,7 @@ function staticRustCases() {
         ctx.check('it accepts only the same names and folders as the writer', /fn backup_read[\s\S]{0,700}is_auto_backup_name/.test(main) && /fn backup_read[\s\S]{0,900}allowed_backup_dir/.test(main), '');
         ctx.check('it is registered with the other backup commands', /backup_write, backup_read, backup_list/.test(main), '');
         ctx.check('the page reads the new copy back before deleting anything', /verifiedNew/.test(page) && /if\(!verifiedNew\)/.test(page), '');
-        ctx.check('the restore path goes through the same import function', /async function importText\(fileText, sourceLabel\)/.test(page) && /await importText\(text, 'استعادة النسخة التلقائية: '/.test(page), '');
+        ctx.check('the restore path goes through the same import function', /async function importText\(fileText, sourceLabel\)/.test(page) && /const _p=importText\(text, 'استعادة النسخة التلقائية: '\+filename\); text=''; if\(r\)r\.content=''; const _ok=await _p;/.test(page), '');
         ctx.check('the restore refuses a file with no digest', /لم ترجع بصمة للملف — لم تُستعد النسخة/.test(page), '');
         return {};
       },

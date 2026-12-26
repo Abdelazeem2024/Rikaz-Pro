@@ -92,10 +92,11 @@ export function printAndMoneyCases() {
         ctx.check('the dashboard does not name the credit total (privacy)', !r.note.includes(r.creditText), r.note.slice(0,300));
         ctx.check('a credit is labelled, not left looking settled', r.label === 'دائن (له)', r.label);
         ctx.check('a credit is blue, not the green of a settled balance', r.cls === 'var(--blue)', r.cls);
-        ctx.check('the badge is the credit badge', /class="[^"]*\bbgb\b[^"]*"[^>]*>\s*دائن \(له\)/.test(r.invoiceRow) || (r.invoiceRow.includes('bgb') && r.invoiceRow.includes('دائن (له)')), r.invoiceRow.slice(0, 300));
+        // 1.3.32 owner five-lines: invoice-list badge names the excess itself, never a false «دائن»
+        ctx.check('the badge is the credit badge', /class="[^"]*\bbgb\b[^"]*"[^>]*>\s*زيادة عن الفاتورة/.test(r.invoiceRow), r.invoiceRow.slice(0, 300));
         ctx.check('the clients list shows the credit in blue with its label',
           r.clientsRow.includes('var(--blue)') && r.clientsRow.includes('دائن (له)'), r.clientsRow.slice(0, 300));
-        ctx.check('the invoices list shows the credit badge', r.invoiceRow.includes('bgb'), r.invoiceRow.slice(0, 300));
+        ctx.check('the invoices list shows the credit badge and never a false «دائن (له)» on an invoice row', r.invoiceRow.includes('bgb') && !r.invoiceRow.includes('دائن (له)'), r.invoiceRow.slice(0, 300));
         return { rem: r.rem, credit: r.credit, debt: r.debt, note: r.note };
       },
     },
@@ -1552,7 +1553,7 @@ export function printAndMoneyCases() {
         // miss the guard. The two statements and the product audit were added after the reviewer found them
         // unguarded - the paper a customer is handed was the one surface with no refusal at all.
         // R-046: the monthly report now calls the same refusal as the rest, so it joins the list.
-        const GUARDED = ['acctSummary','stmContent','rMonthOut','rClOut','rDlOut','rRtOut','rBsOut','rPerfOut','rSettleOut','rBalOut','rRetOut','rExpOut','rSplitOut']; // note57: commissions page deleted, its guard call gone with it
+        const GUARDED = ['acctSummary','profOut','stmContent','rMonthOut','rClOut','rDlOut','rRtOut','rBsOut','rPerfOut','rSettleOut','rBalOut','rRetOut','rExpOut','rSplitOut']; // note57: commissions page deleted; 1.3.33 profits page joins (owner)
         ctx.check('every report that takes a range calls the guard, and the list is the list',
           GUARDED.every(id => new RegExp("_rangeRefusal\\(from,\\s*to,\\s*'" + id + "'\\)").test(src)) && calls('_rangeRefusal') === GUARDED.length,
           JSON.stringify({ guarded: GUARDED.length, calls: calls('_rangeRefusal'),

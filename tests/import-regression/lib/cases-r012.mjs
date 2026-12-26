@@ -876,8 +876,8 @@ export function returnDateCases() {
           const stored=(await idbAll('invoices')).find(i=>String(i.id)===String(inv.id))||{};
           out.storedPaid=stored.paid;
           const after=shot();
-          out.afterPaid=num((after.match(/المدفوع[^٠-٩]*([٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
-          out.afterRemain=num((after.match(/المتبقي[^٠-٩]*([٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.afterPaid=num((after.match(/المسدَّد<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.afterRemain=num((after.match(/المتبقي بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           const rc=window.confirm; window.confirm=()=>true;
           await deleteInvoice(inv.id);
           window.confirm=rc;
@@ -1074,7 +1074,7 @@ export function returnDateCases() {
     },
     {
       id: 'ST6', group: 'ST',
-      title: 'R-040: an overpaid invoice stores a signed remainder, prints it as a credit, badges it as «دائن (له)» and never enters the overdue alert',
+      title: 'R-040: an overpaid invoice stores a signed remainder, prints «المتبقي بعد الفاتورة (دائن له)» signed, badges «زيادة عن الفاتورة» and never enters the overdue alert',
       run: async ctx => {
         const r = await ctx.app.run(`
           const out={};
@@ -1099,11 +1099,11 @@ export function returnDateCases() {
           const ro=window.prOpen;
           const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printInvoice(); window.prOpen=ro;
           const plain=String(cap.join(' ').replace(/<[^>]*>/g,' ')).replace(/\\s+/g,' ');
-          out.printCredit=/دائن \\(له\\)/.test(plain);
-          out.printFig=num((plain.match(/دائن \\(له\\)[^٠-٩]*([٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.printCredit=/المتبقي بعد الفاتورة \\(دائن له\\)/.test(plain);
+          out.printFig=num((plain.match(/المتبقي بعد الفاتورة \\(دائن له\\)[^٠-٩-]*(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           await renderInvoices();
           const listText=String(document.getElementById('invTbody')?document.getElementById('invTbody').textContent:'(no invTbody)');
-          out.listBadge=/دائن \\(له\\)/.test(listText);
+          out.listBadge=/زيادة عن الفاتورة/.test(listText);
           const t0=String((document.getElementById('toast')||{}).textContent||'');
           await checkOverdueAlert();
           out.overdueToast=String((document.getElementById('toast')||{}).textContent||'');
@@ -1111,9 +1111,9 @@ export function returnDateCases() {
           return out;`);
         ctx.check('the overpaid invoice stores net 1,000, paid 1,200 and a signed remainder of -200',
           r.net === 1000 && r.paid === 1200 && r.remain === -200, JSON.stringify({ net: r.net, paid: r.paid, remain: r.remain }));
-        ctx.check('the printed invoice labels it as a credit with 200, not as a remainder of 0',
-          r.printCredit === true && r.printFig === 200, JSON.stringify({ credit: r.printCredit, fig: r.printFig }));
-        ctx.check('the invoice list badges it «دائن (له)»', r.listBadge === true, String(r.listBadge));
+        ctx.check('the printed invoice labels it as a credit with signed -200, not as a remainder of 0',
+          r.printCredit === true && r.printFig === -200, JSON.stringify({ credit: r.printCredit, fig: r.printFig }));
+        ctx.check('the invoice list badges it «زيادة عن الفاتورة»', r.listBadge === true, String(r.listBadge));
         ctx.check('and the overdue alert does not count it', r.overdueMentions === false, JSON.stringify({ toast: r.overdueToast }));
         return r;
       },
