@@ -357,3 +357,43 @@ test('1.3.34: case anchors track product wording + range-guard list (CI 1.3.33 l
     'restore path line moved — update R6 case with it');
   assert.ok(cases.includes('const _p=importText'), 'R6 case must pin the shipped restore line');
 });
+
+test('1.3.35: ARCHIVE-IDENTITY hashes are fresh in the npm gate (CI 1.3.34 lesson)', async () => {
+  // CI 1.3.34: identity was regenerated, then index.html/tauri.conf.json
+  // moved again, and nothing local noticed — check-identity only ran in
+  // CI. Run the real gate here so a stale identity fails the fast local
+  // gate, named, before any package is cut. Regen is the LAST cut step:
+  // node tools/regen-identity.mjs --gate=<g> --cases=<c> --anchors=<a>
+  const { execFileSync } = await import('node:child_process');
+  let out = '';
+  try {
+    out = execFileSync(process.execPath, ['tools/check-identity.mjs'],
+      { cwd: ROOT, encoding: 'utf8' });
+  } catch (e) {
+    assert.fail('identity stale — regenerate LAST, after every edit: ' +
+      String(e.stderr || e.stdout || e.message));
+  }
+  assert.match(out, /identity ok: version /, 'check-identity must pass in-tree');
+});
+
+test('1.3.35 startup: one quick_check, loading-first window, HW failure cached, counters one read', () => {
+  // Owner device: ~40s startup (10s black + 30s splash) vs ~5s very old
+  // Rosetta. Root causes pinned so they cannot creep back:
+  const rust = read('src-tauri/src/main.rs');
+  assert.equal((rust.match(/PRAGMA quick_check/g) || []).length, 1,
+    'exactly one quick_check per boot — the duplicate full scan doubled splash time');
+  assert.match(rust, /failures are cached too/, 'HW fingerprint failure must be negative-cached');
+  assert.equal((rust.match(/hw_read_blocking\(\)/g) || []).length, 2,
+    'one HW prewarm + the command; no second boot read');
+  const conf = JSON.parse(read('src-tauri/tauri.conf.json'));
+  const wins = conf.app.windows;
+  assert.equal(wins.find(w => w.label === 'loading').visible, true, 'tiny loading paints first');
+  assert.equal(wins.find(w => w.label === 'main').visible, false, 'main hidden until splash parsed');
+  assert.match(rust, /fn frontend_ready\(app: tauri::AppHandle/, 'frontend_ready shows main');
+  const page = read('index.html');
+  assert.match(page, /rows=await idbAll\('counters'\)/, 'counters load in one read');
+  assert.match(page, /_dbReadFailed=true; return; \} \/\/ read failure never seeds/,
+    'counter read failure must never seed over real counters');
+  assert.match(page, /if\(_dbReadFailed\)\{ err\.textContent='تعذّرت قراءة البيانات/,
+    'deferred store read failure blocks login, never empty lists');
+});

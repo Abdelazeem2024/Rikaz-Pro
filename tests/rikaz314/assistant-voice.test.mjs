@@ -17,7 +17,7 @@ test('no voice UI, download, or read-aloud anywhere shipped',()=>{
   assert.ok(!csp.includes('python.org')&&!csp.includes('pythonhosted'),'no voice download hosts in CSP');
 });
 test('orphaned voice pack cleaned by exact name',()=>{
-  assert.match(read('src-tauri/src/main.rs'),/remove_dir_all\(app_dir\.join\("voice-pack"\)\)/);
+  assert.match(read('src-tauri/src/main.rs'),/remove_dir_all\(voice_app_dir\.join\("voice-pack"\)\)/);
   assert.match(read('index.html'),/removeItem\('rikazAsstVoice'\)/);
 });
 test('assistant answers are program text directly, data cached per DATA_VER',()=>{

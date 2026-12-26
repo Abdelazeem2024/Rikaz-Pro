@@ -2132,11 +2132,16 @@ async function counterGet(name){
   return Number(C.settings[name])||1;
 }
 async function counterLoad(){
+  // 1.3.35 startup: one read for every counter (was 28 sequential IPC
+  // round-trips on the splash). Same values, same seeding of missing rows.
+  let rows=[]; try{ rows=await idbAll('counters'); }catch(e){ _dbReadFailed=true; return; } // read failure never seeds over real counters
+  const byId={}; (rows||[]).forEach(r=>{ if(r&&r.id!==undefined) byId[String(r.id)]=r; });
   for(const name of DOC_COUNTERS){
-    const v=await counterGet(name);
+    const row=byId[name];
+    const v=(row&&Number.isFinite(Number(row.value)))?Number(row.value):(Number(C.settings[name])||1);
     if(!Number.isFinite(v) || v<=0) continue;
     C.settings[name]=v;
-    try{ const row=await idbGet('counters',name); if(!row) await idbPut('counters',{id:name,value:v}); }catch(e){}
+    if(!row){ try{ await idbPut('counters',{id:name,value:v}); }catch(e){} }
   }
 }
 function counterOp(name,value){ return {store:'counters',op:'put',key:name,data:{id:name,value:Number(value)}}; }
@@ -9754,6 +9759,7 @@ async function _doLoginInner() {
     : true;
   if(u===C.settings.adminUser && okPass){
     if(_bootDeferred&&!_bootDeferredDone){ err.textContent='جارٍ التهيئة…'; try{ await _bootDeferred; }catch(e){} err.textContent=''; }
+    if(_dbReadFailed){ err.textContent='تعذّرت قراءة البيانات — أغلق البرنامج وأعد فتحه. لم يُحفظ شيء.'; return; }
     _adminAuthed=pwIsSet();
     if(Number(C.settings.loginFails)||Number(C.settings.loginLockUntil)){
       try{ await settingsPatch({loginFails:0,loginLockUntil:0}); }catch(e){}
@@ -14485,9 +14491,13 @@ async function boot() {
     prog(15,'فتح قاعدة البيانات...');
     await openIDB();
     prog(35,'تحميل بيانات النظام...');
-    let cls,prs,dls,settings;
+    // 1.3.35 startup (external diagnosis verified): login needs settings +
+    // licence only. Clients/products/delegates load behind the login
+    // screen in _bootDeferred (doLogin awaits it, figures never half-built).
+    let settings, shopCounts=[0,0,0];
     try {
-      [cls,prs,dls,settings]=await Promise.all([idbAll('clients'),idbAll('products'),idbAll('delegates'),idbGetSettings()]);
+      [settings,...shopCounts]=await Promise.all([idbGetSettings(),
+        idbCount('clients').catch(()=>0),idbCount('products').catch(()=>0),idbCount('delegates').catch(()=>0)]);
     } catch(readErr){
       _dbReadFailed=true;
       prog(0,'');
@@ -14497,7 +14507,7 @@ async function boot() {
     }
     if (settings && settings.__corrupt) { prog(0,''); await showSettingsRepair('corrupt'); return; }
     if (!settings) {
-      let anyData = (cls.length||prs.length||dls.length)>0;
+      let anyData = shopCounts.some(n=>Number(n)>0);
       if (!anyData) {
         try { const stores=(await invoke('kv_list_stores'))||[];
           for(const stn of stores){ if(stn!=='settings'&&(await idbCount(stn))>0){ anyData=true; break; } } }
@@ -14508,7 +14518,6 @@ async function boot() {
     if (settings) { // H1: a bad-typed settings row coerces safely, never bricks boot
       const _coerced=(typeof b1CoerceSettings==='function')?b1CoerceSettings(settings).settings:settings;
       Object.assign(C.settings,_coerced); _settingsMarkCommitted(_coerced); }
-    C.clients=cls; C.products=prs; C.delegates=dls;
     applyCompanyName();
     // 1.3.23 (old data on another device): licence FIRST, before any boot
     // migration write. An expired trial / hardware mismatch locks writes in
@@ -14521,7 +14530,7 @@ async function boot() {
     // password), writes nothing, and defers every migration: licActivate
     // reloads after a successful activation so boot reruns unlocked and the
     // migrations apply then. Data is preserved untouched meanwhile.
-    await licInit({shopData:!!(settings||cls.length||prs.length||dls.length)}); licStartTicker();
+    await licInit({shopData:!!(settings||shopCounts.some(n=>Number(n)>0))}); licStartTicker();
     if (licLocked()) {
       _bootDeferredLocked=true;
       prog(100,'جاهز ✓');
@@ -14539,13 +14548,10 @@ async function boot() {
     if (!settings || !settings.seeded) {
       prog(50,'تهيئة النسخة...');
       try{ await seedDefault(); }catch(e){ console.warn('[BOOT] seed deferred:',e); }
-      const [c2,p2,d2]=await Promise.all([idbAll('clients'),idbAll('products'),idbAll('delegates')]);
-      C.clients=c2; C.products=p2; C.delegates=d2;
     }
     try{ await pwMigrate(); }catch(e){ console.warn('[BOOT] pwMigrate deferred:',e); }
     if (!C.settings.nextRetNum) C.settings.nextRetNum=1;
     if (!C.settings.nextFinId) C.settings.nextFinId=1;
-    try{ await counterLoad(); }catch(e){}
     try{ await ensureBackupKey(C.settings); }catch(e){} // key exists before any backup/import, so a failed import writes nothing
     licEnforce();
     // 1.3.30 direct open: login shows as soon as settings+licence are
@@ -14561,17 +14567,21 @@ async function boot() {
     document.getElementById('loginScreen').style.display='flex';
     const _lf=document.getElementById('loginPass'); if(_lf) _lf.focus();
     _bootDeferred=(async()=>{
+      try{ const [c2,p2,d2]=await Promise.all([idbAll('clients'),idbAll('products'),idbAll('delegates')]);
+        C.clients=c2; C.products=p2; C.delegates=d2; }catch(e){ _dbReadFailed=true; console.warn('[BOOT] stores deferred:',e); }
+      try{ await counterLoad(); }catch(e){}
       try{ await finLoadAll(); }catch(e){ console.warn('[BOOT] finLoadAll deferred:',e); }
       try{ await rebuildAllBalances(); }catch(e){ console.warn('[BOOT] balances deferred:',e); }
       try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
       _bootMark('ready');
     })();
     _bootDeferred.then(()=>{ _bootDeferredDone=true; },()=>{ _bootDeferredDone=true; });
-    setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),8000);
+    setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),45000); // 1.3.35: daily backup must not contend with first screens
     _abTimer=setInterval(()=>_externalEntry(()=>autoBackupKickoff()), 60*60*1000);
     // health check is a full-book scan: background after the deferred
     // figures, never in front of the login screen.
     _bootHealth=_bootDeferred.then(async()=>{
+      await new Promise(r=>setTimeout(r,20000)); // 1.3.35: health scan after first screens settle
       loadHCLog();
       try{ await runHealthCheck(true); }catch(e){ console.warn('[BOOT] health check deferred:',e); }
       _reportBadRows();
@@ -19551,7 +19561,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.34';
+const APP_VERSION = '1.3.35';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

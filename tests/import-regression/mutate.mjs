@@ -531,7 +531,7 @@ const MUTATIONS = [
   {
     id: 'M45', name: 'startup skips the integrity check',
     target: 'R5', guard: 'the database is optimised, compacted when it pays off, and checked at startup',
-    rustBreak: ['main', 'let _ = startup_integrity_guard(&conn, &db_path, &app_dir);', '// mutation: no integrity check'],
+    rustBreak: ['main', 'check(conn)?;', '// mutation: no integrity check'], // 1.3.35: single quick_check lives in startup_sequence
   },
   {
     id: 'M46', name: 'the exit path only checkpoints again (no optimize, no compaction)',

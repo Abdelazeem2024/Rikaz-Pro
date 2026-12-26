@@ -105,23 +105,24 @@ test('smart search in every non-dropdown entity field', () => {
   assert.match(html, /function ssFillSuggest\(\)/);
 });
 
-test('startup: direct open — main visible at once, splash paints, heavy work behind login', () => {
+test('startup: loading-first — tiny window paints, main on frontend_ready, heavy work behind login', () => {
   const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g, '\n'));
   const rust = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8').replace(/\r\n/g, '\n');
   const wins = conf.app.windows;
   const loading = wins.find(w => w.label === 'loading');
   const main = wins.find(w => w.label === 'main');
-  // 1.3.30 owner: black screen ~10s. Main opens directly (its in-page
-  // splash is first paint); no hidden window waiting on frontend_ready.
-  assert.equal(main.visible, true, 'main window visible from the start');
-  assert.equal(loading.visible, false, 'separate loading window not shown');
+  // 1.3.35 owner: ~40s startup, 10s black. The 259-byte loading window
+  // paints instantly; main (1.5MB page) stays hidden until its splash is
+  // parsed (frontend_ready), with a 20s watchdog — never a black main.
+  assert.equal(main.visible, false, 'main hidden until splash parsed');
+  assert.equal(loading.visible, true, 'tiny loading window shown first');
   const bg = (html.match(/--bg:(#[0-9a-f]{6})/i) || [])[1];
   assert.ok(bg, 'theme --bg present');
   assert.equal(main.backgroundColor, bg);
   assert.match(html, /id="splash"/, 'in-page splash present');
   assert.match(rust, /std::thread::spawn\(move \|\| \{\s*heavy_startup/, 'heavy init off main thread');
-  assert.match(rust, /get_webview_window\("main"\)[^}]*w\.show\(\)/, 'setup shows main immediately');
-  assert.ok(!rust.includes('Duration::from_secs(15)'), 'no 15s frontend_ready watchdog gate');
+  assert.match(rust, /fn frontend_ready\(app: tauri::AppHandle/, 'frontend_ready shows main');
+  assert.ok(rust.includes('Duration::from_secs(20)'), '20s watchdog shows main if signal never arrives');
   // login shows before financiers/balances/stock/health; doLogin awaits
   // the deferred work so no half-built figures ever show.
   const bootAt = html.indexOf('async function boot()');

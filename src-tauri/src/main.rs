@@ -29,8 +29,14 @@ fn startup_status(state: State<StartupState>) -> StartupInfo {
 // after heavy_startup, with a bounded watchdog so a dead frontend can never
 // leave the program stuck on the loading window.
 #[tauri::command]
-fn frontend_ready(state: State<StartupState>) {
+fn frontend_ready(app: tauri::AppHandle, state: State<StartupState>) {
     if let Ok(mut g) = state.0.lock() { g.frontend_ready = true; }
+    // 1.3.35 startup: the tiny loading window paints instantly; the main
+    // window (1.5MB page) stays hidden until its splash is parsed, so the
+    // owner never watches a black main window parse. Watchdog in setup
+    // shows main anyway if this signal never arrives.
+    if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
+    if let Some(w) = app.get_webview_window("loading") { let _ = w.close(); }
 }
 
 // E38: مجلد النسخ يُحدَّد في Rust فقط — الافتراضي المحسوب هنا أو اللي اختاره المستخدم من نافذة النظام
@@ -2954,11 +2960,16 @@ where
     init_db(conn, db_path)
 }
 
-fn startup_integrity_guard(conn: &Connection, db_path: &std::path::Path, app_dir: &std::path::Path) -> Option<String> {
-    let res: Result<String, _> = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0));
-    match res {
-        Ok(v) if v == "ok" => None,
-        Ok(v) => {
+fn startup_integrity_guard(conn: &Connection, db_path: &std::path::Path, app_dir: &std::path::Path, startup: &Result<(), String>) -> Option<String> {
+    // 1.3.35 startup: ONE quick_check per boot. startup_sequence already ran
+    // it before any write; re-running the identical full scan here doubled
+    // the splash time on large books for zero extra integrity. This guard
+    // now only does the copy+warning on the failure path.
+    let _ = conn;
+    match startup {
+        Ok(()) => None,
+        Err(v) => {
+            let v = v.clone();
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_secs())
@@ -2981,11 +2992,6 @@ fn startup_integrity_guard(conn: &Connection, db_path: &std::path::Path, app_dir
                 .set_level(rfd::MessageLevel::Warning)
                 .show();
             Some(v)
-        }
-        Err(e) => {
-            let msg = format!("تعذّر فحص سلامة قاعدة البيانات: {}", e);
-            let _ = std::fs::write(app_dir.join("integrity-warning.log"), &msg);
-            Some(msg)
         }
     }
 }
@@ -3698,7 +3704,7 @@ fn hw_from_pairs(pairs: &[(&str, &str)]) -> Result<HwFingerprint, String> {
 fn hw_read_blocking() -> Result<HwFingerprint, String> {
     // 60-second cache: re-reads (NEW-L4) stay honest without a PowerShell per tick.
     use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, HwFingerprint)>>> = OnceLock::new();
+    static CACHE: OnceLock<Mutex<Option<(std::time::Instant, Result<HwFingerprint, String>)>>> = OnceLock::new();
     // 1.3.30 single-flight: boot background thread and the frontend
     // licInit race used to launch two PowerShell/WMI reads; the second
     // caller now waits here and then hits the 60s cache.
@@ -3708,7 +3714,10 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
     let cache = CACHE.get_or_init(|| Mutex::new(None));
     if let Ok(g) = cache.lock() {
         if let Some((at, v)) = &*g {
-            if at.elapsed() < std::time::Duration::from_secs(60) { return Ok(v.clone()); }
+            // 1.3.35 startup: failures are cached too (60s). A sick WMI used
+            // to cost the full 8s timeout on every boot caller (setup
+            // prewarm, DB thread, licInit = up to ~24s of splash).
+            if at.elapsed() < std::time::Duration::from_secs(60) { return v.clone(); }
         }
     }
     #[cfg(not(windows))]
@@ -3736,7 +3745,14 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
-        let mut child = cmd.spawn().map_err(|e| format!("تعذّر قراءة بصمة العتاد: {}", e))?;
+        let mut child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = format!("تعذّر قراءة بصمة العتاد: {}", e);
+                if let Ok(mut g) = cache.lock() { *g = Some((std::time::Instant::now(), Err(msg.clone()))); }
+                return Err(msg);
+            }
+        };
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
         let out = loop {
             match child.try_wait() {
@@ -3745,7 +3761,9 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
                 Ok(None) => {
                     if std::time::Instant::now() > deadline {
                         let _ = child.kill();
-                        return Err("انتهت مهلة قراءة بصمة العتاد".to_string());
+                        let msg = "انتهت مهلة قراءة بصمة العتاد".to_string();
+                        if let Ok(mut g) = cache.lock() { *g = Some((std::time::Instant::now(), Err(msg.clone()))); }
+                        return Err(msg);
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));
                 }
@@ -3757,9 +3775,9 @@ fn hw_read_blocking() -> Result<HwFingerprint, String> {
             .find_map(|l| l.trim().strip_prefix(k).map(|v| v.trim().to_string()))
             .unwrap_or_default();
         let (s1, s2, s3) = (get("S1="), get("S2="), get("S3="));
-        let result = hw_from_pairs(&[("S1", &s1), ("S2", &s2), ("S3", &s3)])?;
+        let result = hw_from_pairs(&[("S1", &s1), ("S2", &s2), ("S3", &s3)]);
         if let Ok(mut g) = cache.lock() { *g = Some((std::time::Instant::now(), result.clone())); }
-        Ok(result)
+        result
     }
 }
 
@@ -4232,7 +4250,7 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             // تالفة كانت تُكتب فوقها قبل أن يعرف أحد. الآن: فحص، فإن رفض لا كتابة ولا فتح.
             // النسخ والسجل والنافذة التحذيرية باقية كما كانت (startup_integrity_guard) بعد الترتيب الجديد.
             let startup = startup_sequence(&mut conn, &db_path, integrity_check);
-            let _ = startup_integrity_guard(&conn, &db_path, &app_dir);   // E92
+            let _ = startup_integrity_guard(&conn, &db_path, &app_dir, &startup);   // E92, single quick_check
             if let Err(e) = startup {
                 fail_startup(&app_dir, &refusal_message(&e, &db_path));
             }
@@ -4271,35 +4289,25 @@ fn heavy_startup(handle: &tauri::AppHandle) {
                 lic_refresh_cache(&conn, &gate);
             }
             handle.manage(DbState(Mutex::new(conn)));
-            {
-                let bg = handle.clone();
-                std::thread::spawn(move || {
-                    let hw = hw_read_blocking();
-                    if let Some(gate) = bg.try_state::<LicGateState>() {
-                        if let Ok(mut cache) = gate.0.lock() {
-                            match &hw {
-                                Ok(h) => { cache.hw_ok = true; cache.hw_usable = h.usable.clone(); }
-                                Err(_) => { cache.hw_ok = false; cache.hw_usable.clear(); }
-                            }
-                        }
-                        if let Some(db) = bg.try_state::<DbState>() {
-                            if let Ok(conn) = db.0.lock() {
-                                lic_refresh_cache(&conn, &gate);
-                            }
-                        }
-                    }
-                });
-            }
+            // 1.3.35 startup: no second HW read here — setup prewarm and
+            // licInit share the single-flight cached read; the gate cache
+            // is refreshed by the hw_fingerprint command itself.
             handle.manage(BackupDir(Mutex::new(restored_backup_dir)));
             // نفس app_dir المشتق مرة واحدة أعلاه — لا اشتقاق ثانٍ للمجلد
             // 1.3.30 voice deleted: one-time exact-name cleanup of the
             // orphaned voice pack (~122MB) and old engine beside the exe.
-            let _ = std::fs::remove_dir_all(app_dir.join("voice-pack"));
-            if let Ok(exe) = std::env::current_exe() {
-                if let Some(dir) = exe.parent() {
-                    let _ = std::fs::remove_file(dir.join("espeak-ng.exe"));
-                    let _ = std::fs::remove_file(dir.join("COPYING-espeak-ng"));
-                }
+            {
+                // 1.3.35 startup: deleting ~122MB must not hold the splash.
+                let voice_app_dir = app_dir.clone();
+                std::thread::spawn(move || {
+                    let _ = std::fs::remove_dir_all(voice_app_dir.join("voice-pack"));
+                    if let Ok(exe) = std::env::current_exe() {
+                        if let Some(dir) = exe.parent() {
+                            let _ = std::fs::remove_file(dir.join("espeak-ng.exe"));
+                            let _ = std::fs::remove_file(dir.join("COPYING-espeak-ng"));
+                        }
+                    }
+                });
             }
             let pack_dir = app_dir.join("assistant-pack");
             if let Err(e) = std::fs::create_dir_all(&pack_dir) {
@@ -4397,8 +4405,22 @@ fn main() {
             // with DB startup and page parse, so licInit usually hits
             // the cache instead of waiting on WMI in front of login.
             std::thread::spawn(|| { let _ = hw_read_blocking(); });
-            if let Some(w) = app.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
-            if let Some(w) = app.get_webview_window("loading") { let _ = w.close(); }
+            // 1.3.35 startup: loading window (259-byte page) is visible from
+            // the start; main stays hidden until frontend_ready. Watchdog:
+            // a dead frontend can never leave the program on loading.
+            if let Some(w) = app.get_webview_window("loading") { let _ = w.show(); let _ = w.set_focus(); }
+            {
+                let wd = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    let shown = wd.get_webview_window("main")
+                        .map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
+                    if !shown {
+                        if let Some(w) = wd.get_webview_window("main") { let _ = w.show(); let _ = w.set_focus(); }
+                        if let Some(w) = wd.get_webview_window("loading") { let _ = w.close(); }
+                    }
+                });
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 heavy_startup(&handle);
