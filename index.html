@@ -68,6 +68,24 @@ body{font-family:'Cairo',sans-serif;background:var(--bg);color:var(--tx);min-hei
 /* 1.3.15: glowing medium voice download/read button beside assistant input */
 #asstVoiceBtn{padding:10px 20px;font-size:.95rem;font-weight:800;border-radius:12px;border:1px solid var(--gb);background:linear-gradient(135deg,var(--g),var(--gl));color:#fff;cursor:pointer;font-family:'Cairo',sans-serif;animation:lastinvGlow 1.8s ease-in-out infinite;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){#asstVoiceBtn{animation:none}}
+/* 1.3.21: floating animated assistant ball on every page (Messenger-like):
+   design 10 astronaut robot (owner choice), pulse/float/glow, draggable,
+   click opens quick assistant */
+#asstBall{position:fixed;left:24px;bottom:24px;width:64px;height:64px;border-radius:50%;border:2px solid #7fd4ff;background:radial-gradient(circle at 32% 24%,#2f9be8,#0b4fa8 58%,#062a63);color:#fff;line-height:1;display:flex;align-items:center;justify-content:center;cursor:grab;z-index:9997;touch-action:none;user-select:none;-webkit-user-select:none;padding:0;overflow:visible;animation:asstBallFloat 2.6s ease-in-out infinite,asstBallGlow 1.8s ease-in-out infinite;will-change:transform,box-shadow}
+#asstBall span{pointer-events:none;display:block;width:60px;height:60px;animation:asstBallBob 2.6s ease-in-out infinite}
+#asstBall svg{width:100%;height:100%;overflow:visible;display:block;filter:drop-shadow(0 2px 5px rgba(0,20,60,.55))}
+#asstBall::after{content:'';position:absolute;inset:-2px;border-radius:50%;border:2px solid rgba(127,212,255,.8);pointer-events:none;animation:asstBallRing 1.8s ease-out infinite}
+#asstBall:hover{border-color:var(--gol)}
+#asstBall.dragging{cursor:grabbing;animation:none;transition:none}
+#asstBall.dragging span{animation:none}
+#asstBall.snap{transition:left .28s ease,top .28s ease}
+body.lic-locked #asstBall{display:none!important}
+@keyframes asstBallFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-8px) scale(1.05)}}
+@keyframes asstBallBob{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+@keyframes asstBallGlow{0%,100%{box-shadow:0 6px 18px rgba(0,0,0,.45),0 0 8px rgba(74,180,255,.6)}50%{box-shadow:0 10px 24px rgba(0,0,0,.45),0 0 28px rgba(74,180,255,1)}}
+@keyframes asstBallRing{0%{transform:scale(1);opacity:.85}100%{transform:scale(1.45);opacity:0}}
+@media (prefers-reduced-motion:reduce){#asstBall,#asstBall span,#asstBall::after{animation:none}}
+@media print{#asstBall{display:none!important}}
 .credit-bar{text-align:center;padding:14px;border-top:1px solid var(--brd);margin-top:auto;font-size:.85rem;font-weight:700;letter-spacing:2px;background:linear-gradient(270deg,#2dd885,#c9a227,#4a9edd,#2dd885);background-size:400% 100%;-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;animation:shimmer 3s linear infinite,creditGlow 2.2s ease-in-out infinite;direction:ltr;letter-spacing:.6px;font-size:.8rem;white-space:nowrap;padding:14px 4px}
 @keyframes creditGlow{0%,100%{filter:drop-shadow(0 0 4px rgba(45,216,133,.55)) drop-shadow(0 0 9px rgba(74,158,221,.35))}50%{filter:drop-shadow(0 0 8px rgba(45,216,133,.95)) drop-shadow(0 0 20px rgba(74,158,221,.8))}}
 @keyframes shimmer{0%{background-position:100% 50%}100%{background-position:-100% 50%}}
@@ -454,6 +472,7 @@ img{max-width:100%}
 
   <!-- notification strip: not a dialog, never blocking, empty when nothing needs action -->
   <div id="notifyStrip" role="status" aria-live="polite"></div>
+  <button id="asstBall" type="button" aria-label="المساعد الذكي" title="المساعد الذكي"><span aria-hidden="true"><svg viewBox="0 0 64 64" role="img" aria-label="روبوت رائد الفضاء"><line x1="32" y1="9" x2="32" y2="1.5" stroke="#eaf7ff" stroke-width="2.4" stroke-linecap="round"/><circle cx="32" cy="1.8" r="3.4" fill="#ffb51e" stroke="#ffe08a" stroke-width="1"/><circle cx="32" cy="35" r="27" fill="#1273d9" data-helmet="asstHelmet" stroke="#aee7ff" stroke-width="2"/><circle cx="32" cy="35" r="22.5" fill="none" stroke="#eaf7ff" stroke-width="3"/><ellipse cx="32" cy="36" rx="18.5" ry="17" fill="#062544"/><ellipse cx="25" cy="34" rx="3.6" ry="5" fill="#7fe7ff"/><ellipse cx="39" cy="34" rx="3.6" ry="5" fill="#7fe7ff"/><circle cx="26.2" cy="32" r="1.2" fill="#fff"/><circle cx="40.2" cy="32" r="1.2" fill="#fff"/><path d="M26.5 43.5 Q32 48.5 37.5 43.5" fill="none" stroke="#dff6ff" stroke-width="2.4" stroke-linecap="round"/><path d="M13 22 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2z" fill="#fff"/><path d="M50 25 l.8 2 2 .8 -2 .8 -.8 2 -.8 -2 -2 -.8 2 -.8z" fill="#ffe08a"/><circle cx="51.5" cy="50" r="3.2" fill="#ff7d9c" stroke="#ffd3de" stroke-width="1"/><ellipse cx="21" cy="17" rx="8" ry="3.4" fill="#fff" opacity=".28" transform="rotate(-24 21 17)"/></svg></span></button>
 
   <!-- Topbar -->
   <div class="topbar">
@@ -12599,6 +12618,43 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Escape') asstQuickClose(); });
 document.addEventListener('click',e=>{ const o=document.getElementById('asstQuick');
   if(o&&o.style.display!=='none'&&e.target===o) asstQuickClose(); });
+// 1.3.21: الكرة العائمة المتحركة — سحب لأي مكان (تلتصق بأقرب حافة مثل
+// ماسنجر)، وضغطة بلا سحب تفتح المساعد السريع فوق أي صفحة. الموضع يُحفظ.
+const ASST_BALL_KEY='rikazAsstBallPos';
+function asstBallClamp(x,y){ const m=8,s=64;
+  return {x:Math.min(Math.max(m,x),Math.max(m,window.innerWidth-s-m)),
+          y:Math.min(Math.max(m,y),Math.max(m,window.innerHeight-s-m))}; }
+function asstBallPlace(ball,x,y){ const p=asstBallClamp(x,y);
+  ball.style.left=p.x+'px'; ball.style.top=p.y+'px'; ball.style.bottom='auto'; return p; }
+function asstBallSave(p){ try{ localStorage.setItem(ASST_BALL_KEY,JSON.stringify(p)); }catch(e){} }
+function asstBallInit(){ const ball=document.getElementById('asstBall'); if(!ball||ball._asstBallReady)return;
+  ball._asstBallReady=true;
+  try{ const saved=JSON.parse(localStorage.getItem(ASST_BALL_KEY)||'null');
+    if(saved&&isFinite(saved.x)&&isFinite(saved.y)) asstBallPlace(ball,saved.x,saved.y); }catch(e){}
+  let drag=null, suppressClickUntil=0;
+  ball.addEventListener('pointerdown',e=>{ if(e.button!==undefined&&e.button!==0)return;
+    const r=ball.getBoundingClientRect();
+    drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,ox:r.left,oy:r.top,moved:false};
+    ball.classList.remove('snap');
+    try{ ball.setPointerCapture(e.pointerId); }catch(err){} });
+  ball.addEventListener('pointermove',e=>{ if(!drag||e.pointerId!==drag.id)return;
+    const dx=e.clientX-drag.sx, dy=e.clientY-drag.sy;
+    if(!drag.moved&&Math.hypot(dx,dy)<6)return;
+    drag.moved=true; ball.classList.add('dragging');
+    asstBallPlace(ball,drag.ox+dx,drag.oy+dy); e.preventDefault(); });
+  const end=e=>{ if(!drag||e.pointerId!==drag.id)return; const wasDrag=drag.moved; drag=null;
+    ball.classList.remove('dragging');
+    if(wasDrag){ suppressClickUntil=Date.now()+350;
+      const r=ball.getBoundingClientRect();
+      const edgeX=(r.left+r.width/2<window.innerWidth/2)?16:Math.max(16,window.innerWidth-r.width-16);
+      ball.classList.add('snap'); const p=asstBallPlace(ball,edgeX,r.top); asstBallSave(p);
+      setTimeout(()=>ball.classList.remove('snap'),320); } };
+  ball.addEventListener('pointerup',end); ball.addEventListener('pointercancel',end);
+  ball.addEventListener('click',e=>{ if(Date.now()<suppressClickUntil){ e.preventDefault(); e.stopPropagation(); return; }
+    asstQuickOpen(); });
+  window.addEventListener('resize',()=>{ const r=ball.getBoundingClientRect();
+    if(ball.style.top) asstBallSave(asstBallPlace(ball,r.left,r.top)); }); }
+asstBallInit();
 
 // 1.3.15: الصوت المصري النسائي tiny-voca — يُنزَّل أول مرة على جهاز العميل
 // (ليس في المثبّت) ببصمة لكل ملف، ثم يعمل أوفلاين. الزر المتوهج بجانب
@@ -12667,9 +12723,9 @@ function asstVoicePick(voices){
     let sc=0; if(lang==='ar-eg')sc+=40; else if(lang.startsWith('ar'))sc+=20; else return -1;
     if(fem.test(name))sc+=30; if(v.localService)sc+=5; if(/natural|neural/i.test(name))sc+=3; return sc; };
   return (voices||[]).map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0]).map(x=>x[1])[0]||null; }
-function asstVoiceUi(pct){
+function asstVoiceUi(pct,note){
   const b=document.getElementById('asstVoiceBtn');
-  if(b) b.textContent=_asstVoiceBusy?('⬇️ جارٍ تنزيل الصوت '+Math.floor(pct||0)+'%')
+  if(b) b.textContent=_asstVoiceBusy?('⬇️ جارٍ تنزيل الصوت '+Math.floor(pct||0)+'%'+(note?' — '+note:''))
     :(!_asstVoiceReady?('⬇️ تنزيل الصوت المصري ('+Math.round(ASST_VOICE_TOTAL/1000000)+' ميجا)')
     :(_asstVoiceOn?'🔊 قراءة صوتية':'🔇 قراءة صوتية'));
   const q=document.getElementById('asstQuickVoiceBtn');
@@ -12678,6 +12734,12 @@ async function asstVoiceRefresh(){
   try{ const st=await invoke('voice_pack_status',{files:ASST_VOICE_FILES});
     _asstVoiceReady=!!(st&&st.ready); }catch(e){ _asstVoiceReady=false; }
   asstVoiceUi(); return _asstVoiceReady; }
+// 1.3.22: التنزيل من Rust (curl.exe) لا من fetch داخل المتصفح الداخلي.
+// السبب الجذري للتوقف الحتمي عند 71%: python.org وfiles.pythonhosted.org
+// لا يرسلان Access-Control-Allow-Origin، فيحجب CORS أول ملف غير
+// HuggingFace ‏(runtime/python-embed.zip = 71.4% بالضبط) في كل استئناف.
+// curl خارج المتصفح: لا CORS ولا CSP، ويستأنف من الجزء المحفوظ (-C -)،
+// والتقدم يُقرأ من حجم الأجزاء على القرص أثناء التنزيل.
 async function asstVoiceDownload(){
   if(_asstVoiceBusy) return {status:'busy'};
   _asstVoiceBusy=true; asstVoiceUi(0);
@@ -12686,46 +12748,36 @@ async function asstVoiceDownload(){
     for(const f of ASST_VOICE_FILES){
       let begin=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
       if(begin&&begin.installed){ doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL); continue; }
-      let offset=Number(begin&&begin.partBytes)||0;
-      let failures=0;
+      let failures=0, lastPart=Number(begin&&begin.partBytes)||0;
       for(;;){
+        const poll=setInterval(async()=>{
+          try{ const st=await invoke('voice_pack_status',{files:ASST_VOICE_FILES});
+            if(st&&st.totalBytes) asstVoiceUi(st.downloadedBytes*100/st.totalBytes);
+          }catch(e){}
+        },1000);
         try{
-          const headers=offset>0?{Range:'bytes='+offset+'-'}:{};
-          const res=await fetch(f.url,{headers,cache:'no-store'});
-          if(res&&res.status===416&&offset>0){
-            await invoke('voice_file_truncate',{path:f.path}); offset=0;
-            throw new Error('HTTP 416'); }
-          if(!res||!(res.ok||res.status===206)) throw new Error('HTTP '+String(res&&res.status));
-          if(offset>0&&res.status===200){
-            await invoke('voice_file_truncate',{path:f.path}); offset=0; }
-          const reader=(res.body&&res.body.getReader)?res.body.getReader():null;
-          if(!reader) throw new Error('تعذّرت قراءة التنزيل');
-          for(;;){
-            const r=await reader.read(); if(r.done) break;
-            const chunk=r.value; if(!chunk||!chunk.length) continue;
-            if(offset+chunk.length>f.size) throw new Error('ملف الصوت أكبر من المعلن');
-            for(let i=0;i<chunk.length;i+=1048576){
-              const piece=chunk.subarray(i,Math.min(chunk.length,i+1048576));
-              await invoke('voice_file_write_chunk',{path:f.path,offset,
-                data:RikazLicShim.Buf.from(piece).toString('base64')});
-              offset+=piece.length;
-            }
-            asstVoiceUi((doneBytes+offset)*100/ASST_VOICE_TOTAL);
-          }
-          if(offset!==f.size) throw new Error('نزّل ناقص: '+offset+' من '+f.size);
+          await invoke('voice_file_download',{path:f.path,sha256:f.sha256,size:f.size,url:f.url});
+          clearInterval(poll);
+          asstVoiceUi((doneBytes+f.size)*100/ASST_VOICE_TOTAL,'تحقق');
           await invoke('voice_file_finalize',{path:f.path,sha256:f.sha256,size:f.size});
           break;
         }catch(e){
+          clearInterval(poll);
+          const b2=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
+          if(b2&&b2.installed) break;
+          const part=Number(b2&&b2.partBytes)||0;
+          if(part>lastPart) failures=0;
+          lastPart=part;
           failures++;
           if(failures>12) throw e;
-          await new Promise(r=>setTimeout(r,Math.min(30000,2000*Math.pow(2,failures-1))));
-          const b2=await invoke('voice_file_begin',{path:f.path,sha256:f.sha256,size:f.size});
-          offset=Number(b2&&b2.partBytes)||0;
+          asstVoiceUi((doneBytes+part)*100/ASST_VOICE_TOTAL,'إعادة محاولة '+failures);
+          await new Promise(r=>setTimeout(r,Math.min(15000,1000*Math.pow(2,failures-1))));
         }
       }
       doneBytes+=f.size; asstVoiceUi(doneBytes*100/ASST_VOICE_TOTAL);
     }
     showToast('جارٍ تجهيز الصوت المصري…');
+    asstVoiceUi(100,'تجهيز');
     await invoke('voice_pack_prepare');
     _asstVoiceReady=true; _asstVoiceOn=true;
     try{ localStorage.setItem('rikazAsstVoice','1'); }catch(e){}
@@ -17851,7 +17903,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.19';
+const APP_VERSION = '1.3.22';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
