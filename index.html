@@ -6129,7 +6129,9 @@ async function finLoadAll(){
     idbAll('financiers'), idbAll('finTransactions'), idbAll('finSettlements')
   ]);
   // R-009: الترحيل أولًا، ثم الكاش كله نصوصًا — فمقارنة واحدة بـ=== لا تفوّت ممولًا معرّفه رقمي
-  await finMigrateStringKeys(fins, txs, setts);
+  // 1.3.23: a refused migration write (licence gate on old data, disk) must
+  // not brick boot or lose the in-memory book — it retries next launch.
+  try{ await finMigrateStringKeys(fins, txs, setts); }catch(e){ console.warn('[FIN] key migration deferred:',e); }
   FIN.financiers = fins.map(f=>Object.assign({},f,{id:String(f.id)}));
   FIN.transactions = txs.map(t=>Object.assign({},t,{finId:String(t.finId)}));
   FIN.settlements = setts.map(x=>Object.assign({},x,{finId:String(x.finId)}));
@@ -6141,7 +6143,7 @@ async function finLoadAll(){
     if(missing||derivedWrong){
       row.st.accruedTotal=row.run;
       row.st.accruedDerived=true;
-      await idbPut('finSettlements',row.st);
+      try{ await idbPut('finSettlements',row.st); }catch(e){ console.warn('[FIN] accrued repair deferred:',e); }
     }
   }
 }
@@ -7169,6 +7171,7 @@ function licTrialDaysLeft(trialStart,now,trialDays){
 function licBannerText(s){
   if(!s) return '';
   if(s.mode==='trial') return 'متبقي '+s.trialLeft+' يوم تجريبي';
+  if(s.mode==='extra30') return 'متبقي '+s.extra30Left+' يوم إضافي';
   if(s.mode==='activated') return s.daysLeft===null||s.daysLeft===undefined ? 'مُفعّل — ترخيص دائم' : 'مُفعّل — متبقي '+s.daysLeft+' يوم';
   if(s.mode==='mismatch') return '🔒 الجهاز مش متأكد منه — بصمة العتاد اتغيرت';
   if(s.mode==='revoked') return '🔒 أُلغي هذا الترخيص — تواصل مع البائع';
@@ -7311,9 +7314,13 @@ function licClockPlan(rec,sysNow){
   // Known entitlement expiry (trial end / verified YEAR expiry): maxSeen
   // just past expiry + sys before expiry is a rollback, however far sys fell.
   const _expRaw=r.verifiedExpiresAt?Date.parse(r.verifiedExpiresAt):NaN;
-  const expiryMs=Number.isFinite(_expRaw)?_expRaw:(trialStart+30*B67_DAY);
+  const _extraUntil=pos(r.extra30Until);
+  const expiryMs=Math.max(Number.isFinite(_expRaw)?_expRaw:0,_extraUntil,trialStart+30*B67_DAY);
   if(behind>2*B67_DAY){
-    if(prevMax>expiryMs&&prevMax-expiryMs<=180*B67_DAY&&sys<expiryMs){ rollback=true; now=prevMax; }
+    // 1.3.26: a consumed extra-30 period never revives by clock games,
+    // however far maxSeen travelled past its expiry.
+    if(_extraUntil&&prevMax>_extraUntil&&sys<_extraUntil){ rollback=true; now=prevMax; }
+    else if(prevMax>expiryMs&&prevMax-expiryMs<=180*B67_DAY&&sys<expiryMs){ rollback=true; now=prevMax; }
     else if(behind>180*B67_DAY&&sys>=trialStart-2*B67_DAY){ forwardJump=true; now=sys; }
     else { rollback=true; now=prevMax; }
   }else if(behind>0){ rollback=behind>0; now=Math.max(sys,prevMax); }
@@ -7349,7 +7356,13 @@ function licRestorePlan(device,file,opts){
       :(keepDevice?(dev.verifiedExpiresAt===undefined?null:dev.verifiedExpiresAt):null),
     verifiedType: codeOk?String(o.codeType||''):(keepDevice?String(dev.verifiedType||''):''),
     hw: codeOk?{fingerprint:String(o.matchedHw||''),source:'',sources:{},at:now}
-      :(keepDevice&&dev.hw?dev.hw:null)
+      :(keepDevice&&dev.hw?dev.hw:null),
+    // 1.3.26: a file marker never grants an active period (editable text);
+    // only the device marker, or an already-expired file tombstone, travels.
+    extra30UsedAt:(()=>{const d=pos(dev.extra30UsedAt),f=pos(fil.extra30UsedAt);
+      const v=[d,(f&&f+30*B67_DAY<=now)?f:null].filter(Boolean);return v.length?Math.min(...v):0;})(),
+    extra30Until:(()=>{const d=pos(dev.extra30UsedAt),f=pos(fil.extra30UsedAt);
+      const v=[d,(f&&f+30*B67_DAY<=now)?f:null].filter(Boolean);return v.length?Math.min(...v)+30*B67_DAY:0;})()
   };
   return {row,codeApplied:codeOk,keptDeviceCode:keepDevice,trialStart};
 }
@@ -7365,6 +7378,7 @@ function licRestorePlan(device,file,opts){
 //  • مستقل تماماً عن الحسابات: لا يقرأ ولا يكتب أي رصيد أو فاتورة.
 // ═══════════════════════════════════════════════════════════════════════
 const LIC_TRIAL_DAYS = 30;
+const LIC_EXTRA30_SHA256 = '5c494a20ba9cc2337d692f4db2be2d12b7adc27b28b3fbe9fc04426ce10d01e3'; // owner universal code: hash only, never the code
 const LIC_LS_KEY = 'rikazLic_v1';
 const LIC_DAY = 86400000;
 let LICREC = null, LICMOD = null, LICMOD_ERR = '', LICSTATE = null, LIC_SIG = '', LICREV = null;
@@ -7389,6 +7403,7 @@ function licNow(rec){
   let expiryMs=null;
   if(r.verifiedExpiresAt&&Number.isFinite(Date.parse(r.verifiedExpiresAt)))
     expiryMs=Date.parse(r.verifiedExpiresAt);
+  if(Number(r.extra30Until)>0) expiryMs=Math.max(expiryMs||0,Number(r.extra30Until));
   else if(r.code){
     try{ const _b64=String(r.code).split('.')[1]||'';
       const _pad=_b64.replace(/-/g,'+').replace(/_/g,'/');
@@ -7473,6 +7488,7 @@ async function licPersist(){
     const back=await idbGet('license','main');
     db=!!back && String(back.code||'')===String(LICREC.code||'')
       && String(back.installId||'')===String(LICREC.installId||'');
+    if(db&&back){ LICREC.extra30UsedAt=Number(back.extra30UsedAt)||0; LICREC.extra30Until=Number(back.extra30Until)||0; delete LICREC.extra30Code; }
     if(!db) error='read-back mismatch';
   }catch(e){ error=String((e&&e.message)||e); console.warn('[LIC] db',e); }
   // Anchor outside app data (%PROGRAMDATA%\RikazPro, Rust-side fallback to
@@ -7480,7 +7496,8 @@ async function licPersist(){
   let anchor=false;
   try{ if(typeof invoke==='function'){
     await invoke('lic_anchor_write',{trialStart:LICREC.trialStart||null,maxSeen:LICREC.maxSeen||null,
-      code:String(LICREC.code||''),installId:String(LICREC.installId||'')});
+      code:String(LICREC.code||''),installId:String(LICREC.installId||''),
+      extra30UsedAt:LICREC.extra30UsedAt||null,extra30Until:LICREC.extra30Until||null});
     anchor=true; } }catch(e){ console.warn('[LIC] anchor write',e); }
   if(db){ try{ localStorage.setItem(LIC_LS_KEY,JSON.stringify(LICREC)); mirror=true; }
     catch(e){ // Chaos6: licence mirror failure is named, never silent
@@ -7491,13 +7508,13 @@ async function licPersist(){
   return {ok:db,db,mirror,anchor,error};
 }
 
-async function licInit(){
+async function licInit(opts){
+  let rec=null, ls=null, anchor=null;
   try{
-    let rec=null, ls=null, anchor=null;
     try{ rec=await idbGet('license','main'); }catch(e){}
     try{ ls=JSON.parse(localStorage.getItem(LIC_LS_KEY)||'null'); }catch(e){}
     try{ if(typeof invoke==='function') anchor=await invoke('lic_anchor_read'); }catch(e){ anchor=null; }
-    const num=v=>(Number.isFinite(v)&&v>0)?v:null;
+    const num=v=>{const n=Number(v);return (Number.isFinite(n)&&n>0)?n:null;};
     // Anchor merge: trialStart earlier wins, maxSeen later wins (below),
     // code/installId survive an app-data wipe.
     const starts=[num(rec&&rec.trialStart),num(ls&&ls.trialStart),num(anchor&&anchor.trialStart)].filter(Boolean);
@@ -7508,13 +7525,14 @@ async function licInit(){
     const base=score(ls)>score(rec)?ls:(rec||ls||{});
     const other=base===ls?rec:ls;
     const validId=v=>(v&&/^[0-9A-F]{32}$/.test(v))?v:'';
+    const legacyOf=x=>(x&&Array.isArray(x.legacyInstallIds))?x.legacyInstallIds:[];
     const ids=[validId(rec&&rec.installId),validId(base.installId),validId(other&&other.installId),validId(anchor&&anchor.installId),
-      ...((base.legacyInstallIds||[]).map(validId)),...(((other&&other.legacyInstallIds)||[]).map(validId))].filter(Boolean);
+      ...(legacyOf(base).map(validId)),...(legacyOf(other).map(validId))].filter(Boolean);
     const id=ids[0]||licHex32();
     LICREC={
       installId:id,
       legacyInstallIds:[...new Set(ids.filter(v=>v!==id))],
-      trialStart:starts.length?Math.min(Math.min(...starts),now):now,
+      trialStart:starts.length?Math.min(Math.min(...starts),now):((opts&&opts.shopData)?now-31*LIC_DAY:now),
       lastSeen:Math.max(num(rec&&rec.lastSeen)||0,num(ls&&ls.lastSeen)||0),
       maxSeen:Math.max(num(rec&&rec.maxSeen)||0,num(ls&&ls.maxSeen)||0,num(anchor&&anchor.maxSeen)||0,
         num(rec&&rec.lastSeen)||0,num(ls&&ls.lastSeen)||0),
@@ -7527,7 +7545,10 @@ async function licInit(){
       verifiedType:base.verifiedType||(other&&other.verifiedType)||'',
       hw:(()=>{ const h=(base.hw&&base.hw.fingerprint)?base.hw:((other&&other.hw)||null);
         return h?{fingerprint:String(h.fingerprint||''),source:String(h.source||''),
-          sources:licSanitizeSources(h.sources),at:Number(h.at)||0}:null; })()
+          sources:licSanitizeSources(h.sources),at:Number(h.at)||0}:null; })(),
+      extra30UsedAt:(()=>{const v=[num(rec&&rec.extra30UsedAt),num(ls&&ls.extra30UsedAt),num(anchor&&anchor.extra30UsedAt)].filter(x=>x&&x<=now+2*LIC_DAY);return v.length?Math.min(...v):0;})(),
+      extra30Until:(()=>{const v=[num(rec&&rec.extra30UsedAt),num(ls&&ls.extra30UsedAt),num(anchor&&anchor.extra30UsedAt)].filter(x=>x&&x<=now+2*LIC_DAY);return v.length?Math.min(...v)+LIC_TRIAL_DAYS*LIC_DAY:0;})(),
+      revokedCodeHash:String((rec&&rec.revokedCodeHash)||(ls&&ls.revokedCodeHash)||'')
     };
     // Chaos2: monotonic max-seen — never erased/backward. lastSeen repairs
     // only on an absurd forward-jump correction (licClockPlan); maxSeen stays.
@@ -7537,7 +7558,13 @@ async function licInit(){
     await licPersist();
   }catch(e){
     console.warn('[LIC] init',e);
-    if(!LICREC) LICREC={installId:licHex32(),trialStart:Date.now(),lastSeen:Date.now(),maxSeen:Date.now(),installSeen:Date.now(),code:'',activatedAt:0};
+    if(!LICREC){
+      // Fail closed: any licence evidence existed but could not be merged —
+      // never fabricate a fresh trial over old shop data.
+      const hadEvidence=!!(rec||ls||anchor||(opts&&opts.shopData));
+      const t=Date.now();
+      LICREC={installId:licHex32(),trialStart:hadEvidence?t-31*LIC_DAY:t,lastSeen:t,maxSeen:t,installSeen:t,code:'',activatedAt:0,extra30UsedAt:0,extra30Until:0,revokedCodeHash:''};
+    }
   }
   try{ LICREV=await idbGet('revocations','main'); }catch(e){ LICREV=null; }
   licLoadMod(); await licHwRead(); licRefreshUI();
@@ -7573,8 +7600,11 @@ function licEvaluate(){
   const now=licNow(rec);                                          // R-089: لا يرجع للخلف، ولا يُصدَّق مستقبل بعيد
   const trialEnd=rec.trialStart+LIC_TRIAL_DAYS*LIC_DAY;
   const s={ fingerprint:(licHwValue()||rec.installId), trialEnd, trialLeft:licTrialDaysLeft(rec.trialStart,now,LIC_TRIAL_DAYS),
-            trialActive:now<trialEnd, mode:'trial', locked:false, type:null, expiresAt:null, daysLeft:null, message:'', codeProblem:'', error:LICMOD_ERR, activatedAt:rec.activatedAt||0 };
+            trialActive:now<trialEnd, extra30Active:Number(rec.extra30Until)>now, extra30Until:Number(rec.extra30Until)||0, extra30Left:Number(rec.extra30Until)>now?Math.ceil((Number(rec.extra30Until)-now)/LIC_DAY):0, mode:'trial', locked:false, type:null, expiresAt:null, daysLeft:null, message:'', codeProblem:'', error:LICMOD_ERR, activatedAt:rec.activatedAt||0 };
   if(rec.code&&licCodeRevoked(rec.code)){
+    s.mode='revoked'; s.locked=true; s.message='أُلغي هذا الترخيص — تواصل مع البائع'; return s;
+  }
+  if(rec.revokedCodeHash&&!rec.code){
     s.mode='revoked'; s.locked=true; s.message='أُلغي هذا الترخيص — تواصل مع البائع'; return s;
   }
   const mod=licLoadMod();
@@ -7595,6 +7625,7 @@ function licEvaluate(){
       return s;
     }
     if(s.trialActive){ s.mode='trial'; return s; }
+    if(s.extra30Active){ s.mode='extra30'; return s; }
     s.mode='expired'; s.locked=true; return s;
   }
   const cands=licCandidates();
@@ -7646,6 +7677,7 @@ function licEvaluate(){
     return s;
   }
   if(s.trialActive){ s.mode='trial'; return s; }
+  if(s.extra30Active){ s.mode='extra30'; return s; }
   s.mode='expired'; s.locked=true;
   s.expiredKind=(rec.code&&/انتهت صلاحية/.test(s.codeProblem||''))?'paid':'trial';
   return s;
@@ -7660,6 +7692,7 @@ function licRefreshUI(){
   if(chip){
     let txt=licBannerText(s), cls='';
     if(s.mode==='trial') cls=s.trialLeft<=7?'lic-warn':'lic-trial';
+    else if(s.mode==='extra30') cls=s.extra30Left<=7?'lic-warn':'lic-trial';
     else if(s.mode==='activated') cls='lic-ok';
     else if(s.mode==='mismatch'||s.mode==='expired') cls='lic-expired';
     else cls='lic-warn';
@@ -7668,7 +7701,7 @@ function licRefreshUI(){
   }
   const av=document.getElementById('appVersionSettings');
   if(av) av.textContent=APP_VERSION;               // «الإصدار» + الرقم فقط
-  const sig=[s.mode,s.trialLeft,s.daysLeft,s.type,s.codeProblem,s.fingerprint,s.legacyInstallId?'legacy':'',s.expiredKind||''].join('|');
+  const sig=[s.mode,s.trialLeft,s.extra30Left,s.daysLeft,s.type,s.codeProblem,s.fingerprint,s.legacyInstallId?'legacy':'',s.expiredKind||''].join('|');
   if(sig!==LIC_SIG){ LIC_SIG=sig; ['licPanelSettings','licPanelLogin'].forEach(id=>{ if(document.getElementById(id)) renderLicensePanel(id); }); }
 }
 
@@ -7685,6 +7718,8 @@ function renderLicensePanel(cid){
       <div class="lic-big">متبقي ${esc(s.trialLeft)} يوم تجريبي</div>
       <div class="lic-bar"><div style="width:${esc(pct)}%"></div></div>
       <div class="lic-sub">تنتهي ${licDate(s.trialEnd)}</div></div>`;
+  } else if(s.mode==='extra30'){
+    status=`<div class="lic-status ${s.extra30Left<=7?'lic-warn':'lic-trial'}"><div class="lic-big">متبقي ${esc(s.extra30Left)} يوم إضافي</div><div class="lic-sub">تنتهي ${licDate(s.extra30Until)} — لا يتجدد كود الـ30 يوم الإضافية على هذا الجهاز</div></div>`;
   } else if(s.mode==='activated'){
     status=`<div class="lic-status lic-ok"><div class="lic-big">✅ البرنامج مُفعّل — ${s.type==='permanent'?'ترخيص دائم':(s.type==='yearly'?'ترخيص سنوي':'ترخيص مؤقت')}</div>
       <div class="lic-sub">${esc(s.message)}${s.daysLeft!==null?' — متبقي <b>'+s.daysLeft+'</b> يوم':''}${s.activatedAt?' — تاريخ التفعيل '+licDate(s.activatedAt):''}</div></div>`;
@@ -7752,6 +7787,27 @@ async function licPrepareMsg(cid){
 async function licActivate(cid){
   const ta=document.getElementById(cid+'_code'); const raw=(ta&&ta.value||'').trim();
   if(!raw) return licMsg(cid,'❌ الصق كود التفعيل أولاً',false);
+  { const norm=raw.toUpperCase().replace(/\s+/g,'');
+    const hash=RikazLicShim.Buf.from(RikazLicShim.sha256(norm)).toString('hex');
+    if(hash===LIC_EXTRA30_SHA256){
+      const st=licEvaluate();
+      if(st.mode==='revoked'||st.mode==='mismatch') return licMsg(cid,'❌ لا يعمل كود الـ30 يوم الإضافية مع إلغاء الترخيص أو تغيّر بصمة الجهاز',false);
+      if(st.mode==='activated') return licMsg(cid,'❌ البرنامج مفعّل أصلًا — لم يُستخدم كود الـ30 يوم الإضافية',false);
+      if(st.trialActive) return licMsg(cid,'❌ كود الـ30 يوم الإضافية يعمل بعد انتهاء الفترة التجريبية فقط — لم يُستخدم الآن',false);
+      if(Number(LICREC.extra30UsedAt)>0) return licMsg(cid,'❌ كود الـ30 يوم الإضافية استُخدم قبل ذلك على هذا الجهاز ولا يتجدد',false);
+      LICREC.extra30Code=norm;
+      let saved=await licPersist();
+      if(saved.ok&&!saved.anchor) saved=await licPersist();
+      LIC_SIG=''; licRefreshUI();
+      if(!saved.ok||!(Number(LICREC.extra30Until)>licNow(LICREC))){
+        delete LICREC.extra30Code;
+        return licMsg(cid,'❌ تعذّر تفعيل الـ30 يوم الإضافية على هذا الجهاز — لم تُحتسب محاولة ناجحة',false);
+      }
+      licMsg(cid,'✅ تم تفعيل 30 يومًا إضافية مرة واحدة على هذا الجهاز',true);
+      try{ showToast('✅ تم تفعيل 30 يومًا إضافية'); }catch(e){}
+      if(typeof _bootDeferredLocked!=='undefined'&&_bootDeferredLocked){ _bootDeferredLocked=false; setTimeout(()=>location.reload(),900); }
+      return;
+    } }
   if(!licLoadMod()) return licMsg(cid,'❌ ملف الترخيص غير مُدمج في هذه النسخة — تواصل مع المطوّر',false);
   let r=null, matched='';
   for(const v of licCandidates()){ const t=licVerify(raw,v); if(t&&t.valid){ r=t; matched=v; break; } if(!r) r=t; }
@@ -7775,6 +7831,12 @@ async function licActivate(cid){
   }
   licMsg(cid,'✅ تم التفعيل بنجاح — '+r.message+(licIsLegacyMatch(matched)?' — تنبيه: هذا كود معرّف تثبيت قديم، اطلب إعادة إصداره على بصمة العتاد المعروضة حتى يعمل بعد الفورمات':''),true);
   try{ showToast('✅ تم تفعيل البرنامج — '+r.message); }catch(e){}
+  // 1.3.23: boot migrations were deferred while locked (old data); rerun
+  // boot unlocked so password hashing/counters/financier repairs apply.
+  if(typeof _bootDeferredLocked!=='undefined'&&_bootDeferredLocked){
+    _bootDeferredLocked=false;
+    setTimeout(()=>location.reload(),900);
+  }
 }
 
 function licOpenSettings(){ go('settings',document.getElementById('sb-settings')); setTimeout(()=>document.getElementById('licCardSettings')?.scrollIntoView({behavior:'smooth',block:'start'}),120); }
@@ -7882,7 +7944,7 @@ async function rebuildClientBAL(cid) {
 // ═══════════════════════════════════════════════════════════
 const _HC_KEY = 'rosettaHCLog_v3';
 let _hcLog = [];
-function loadHCLog()  { try { const s = localStorage.getItem(_HC_KEY); if(s) _hcLog=JSON.parse(s); }catch(e){ _hcLog=[]; } }
+function loadHCLog()  { try { const s = localStorage.getItem(_HC_KEY); const v=s?JSON.parse(s):[]; _hcLog=Array.isArray(v)?v:[]; }catch(e){ _hcLog=[]; } } // 1.3.23: old non-array log must not brick boot
 function saveHCLog()  { try { localStorage.setItem(_HC_KEY, JSON.stringify(_hcLog.slice(0,20))); }catch(e){} }
 function clearHCLog() { _hcLog=[]; saveHCLog(); renderHCLog(); showToast('✅ تم مسح سجل الفحص'); }
 
@@ -13132,6 +13194,7 @@ function b8Keyboard(){ document.querySelectorAll('div[data-act-click],span[data-
 // _bootMark/boot/startupDiagnostics undefined and the b8 startup test red).
 const _bootT0=(typeof performance!=='undefined'?performance.now():Date.now());
 const _startupTimings={};
+let _bootDeferredLocked=false; // 1.3.23: boot migrations deferred while licence-locked; activation reloads to run them
 function _bootMark(k){ try{ _startupTimings[k]=Math.round((typeof performance!=='undefined'?performance.now():Date.now())-_bootT0); }catch(e){} }
 function startupDiagnostics(){ return {timingsMs:Object.assign({},_startupTimings), version:(typeof APP_VERSION!=='undefined'?APP_VERSION:'')}; }
 async function boot() {
@@ -13170,29 +13233,56 @@ async function boot() {
     if (settings) { // H1: a bad-typed settings row coerces safely, never bricks boot
       const _coerced=(typeof b1CoerceSettings==='function')?b1CoerceSettings(settings).settings:settings;
       Object.assign(C.settings,_coerced); _settingsMarkCommitted(_coerced); }
+    C.clients=cls; C.products=prs; C.delegates=dls;
+    applyCompanyName();
+    // 1.3.23 (old data on another device): licence FIRST, before any boot
+    // migration write. An expired trial / hardware mismatch locks writes in
+    // Rust, so pwMigrate (legacy plaintext adminPass), seedDefault counters,
+    // finLoadAll accrued repair and the health-check counter repair were
+    // refused as a bare string rejection and boot died on the splash with
+    // 'خطأ في التهيئة: undefined' — the activation screen was never reached
+    // and the shop's data looked lost. Locked boot now opens login (the
+    // activation button lives there; login still accepts the legacy clear
+    // password), writes nothing, and defers every migration: licActivate
+    // reloads after a successful activation so boot reruns unlocked and the
+    // migrations apply then. Data is preserved untouched meanwhile.
+    await licInit({shopData:!!(settings||cls.length||prs.length||dls.length)}); licStartTicker();
+    if (licLocked()) {
+      _bootDeferredLocked=true;
+      prog(100,'جاهز ✓');
+      _bootMark('readyLocked');
+      try{ pwRefreshNotice(); }catch(e){}
+      try{ notifyRender(); }catch(e){}
+      document.getElementById('splash').style.display='none';
+      document.getElementById('loginScreen').style.display='flex';
+      try{ licEnforce(); }catch(e){ console.warn('[BOOT] licEnforce:',e); }
+      try{ updateStart(); }catch(e){ console.warn('[BOOT] updateStart locked:',e); }
+      return;
+    }
+    // Unlocked: a refused migration write (disk, gate race) still must not
+    // brick boot — it retries next launch, data untouched.
     if (!settings || !settings.seeded) {
       prog(50,'تهيئة النسخة...');
-      await seedDefault();
+      try{ await seedDefault(); }catch(e){ console.warn('[BOOT] seed deferred:',e); }
       const [c2,p2,d2]=await Promise.all([idbAll('clients'),idbAll('products'),idbAll('delegates')]);
       C.clients=c2; C.products=p2; C.delegates=d2;
-    } else { C.clients=cls; C.products=prs; C.delegates=dls; }
-    applyCompanyName();
-    await pwMigrate();
+    }
+    try{ await pwMigrate(); }catch(e){ console.warn('[BOOT] pwMigrate deferred:',e); }
     if (!C.settings.nextRetNum) C.settings.nextRetNum=1;
     if (!C.settings.nextFinId) C.settings.nextFinId=1;
     try{ await counterLoad(); }catch(e){}
     try{ await ensureBackupKey(C.settings); }catch(e){} // key exists before any backup/import, so a failed import writes nothing
     prog(60,'تحميل بيانات الممولين ()...');
-    await finLoadAll();
-    await licInit(); licStartTicker(); licEnforce();
+    try{ await finLoadAll(); }catch(e){ console.warn('[BOOT] finLoadAll deferred:',e); }
+    licEnforce();
     prog(65,'بناء ذاكرة الأرصدة (شامل المرتجعات)...');
-    await rebuildAllBalances();
-    await acctRefreshStockDerived();
+    try{ await rebuildAllBalances(); }catch(e){ console.warn('[BOOT] balances deferred:',e); }
+    try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
     setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),8000);
     _abTimer=setInterval(()=>_externalEntry(()=>autoBackupKickoff()), 60*60*1000);
     prog(85,'فحص سلامة البيانات...');
     loadHCLog();
-    await runHealthCheck(true);
+    try{ await runHealthCheck(true); }catch(e){ console.warn('[BOOT] health check deferred:',e); }
     _reportBadRows();
     pwRefreshNotice();
     updateStart();
@@ -13202,7 +13292,7 @@ async function boot() {
     document.getElementById('splash').style.display='none';
     document.getElementById('loginScreen').style.display='flex';
   } catch(err) {
-    if(st) st.textContent='❌ خطأ في التهيئة: '+err.message;
+    if(st) st.textContent='❌ خطأ في التهيئة: '+String((err&&err.message)||err||'غير معروف');
     console.error('Boot error:',err);
   }
 }
@@ -17903,7 +17993,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.22';
+const APP_VERSION = '1.3.26';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

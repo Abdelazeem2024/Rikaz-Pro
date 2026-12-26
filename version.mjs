@@ -81,6 +81,9 @@ if (CHECK) {
     ['src-tauri/Cargo.toml', read('src-tauri/Cargo.toml', t => (t.match(/^version = "([^"]*)"/m) || [])[1])],
     // NEW184-B3: the lock's own-package version must agree with Cargo.toml
     ['src-tauri/Cargo.lock', read('src-tauri/Cargo.lock', t => (t.match(/name = "rosetta-erp"\nversion = "([^"]*)"/) || [])[1])],
+    // 1.3.26: legacy-family UpgradeVersion Maximum is the current version
+    // (excluded); a bump that forgets the fragment ships a stale range.
+    ['src-tauri/windows/fragments/legacy-upgrade.wxs Maximum', read('src-tauri/windows/fragments/legacy-upgrade.wxs', t => (t.match(/Maximum="([^"]*)"/) || [])[1])],
   ];
   const bad = found.filter(([, v]) => v !== version);
   for (const [rel, v] of found) console.log((v === version ? '✅ ' : '❌ ') + rel + ': ' + v + (v === version ? '' : ' ≠ ' + version));
@@ -105,5 +108,14 @@ stampCargo('src-tauri/Cargo.toml');
   if (!re.test(raw)) { console.error('❌ لم أجد rosetta-erp في Cargo.lock'); process.exit(1); }
   fs.writeFileSync(f, raw.replace(re, '$1' + version + '$2'), 'utf8');
   console.log('✅ src-tauri/Cargo.lock -> ' + version);
+}
+// 1.3.26: stamp the legacy-family fragment Maximum with the same version.
+{
+  const f = path.join(here, 'src-tauri/windows/fragments/legacy-upgrade.wxs');
+  const raw = fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n');
+  const re = /(Maximum=")[^"]*(")/;
+  if (!re.test(raw)) { console.error('❌ لم أجد Maximum في legacy-upgrade.wxs'); process.exit(1); }
+  fs.writeFileSync(f, raw.replace(re, '$1' + version + '$2'), 'utf8');
+  console.log('✅ src-tauri/windows/fragments/legacy-upgrade.wxs Maximum -> ' + version);
 }
 console.log('الإصدار المستخدم في كل مكان: ' + version);
