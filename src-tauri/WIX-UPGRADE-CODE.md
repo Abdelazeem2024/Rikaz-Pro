@@ -5,9 +5,12 @@
     86a4f37d-2b9d-53df-b380-f4cc54a3893f
 
 ⚠️ `c785eca9-1c3e-54e1-8381-d3479427c417` (mentioned below) is the code Tauri
-WOULD derive for the name "Rikaz Pro" — it is **NOT** the shipped value and
-must never be put in `tauri.conf.json`; using it would install side-by-side
-instead of upgrading Rosetta ERP 1.0.0 in place.
+derives for the name "Rikaz Pro" — and, verified 2026-12-26 by parsing the
+shipped MSI, it **is** the UpgradeCode of the shipped Rikaz Pro 1.1.0
+(ProductCode `{ABEC742D-E4A4-4535-B85C-3C74D8CA8C91}`). It must never be put
+in `tauri.conf.json` as `upgradeCode`; using it as the primary code would
+install side-by-side instead of upgrading Rosetta ERP 1.0.0 in place. Its
+only place in this tree is the legacy-removal fragment below.
 
 JSON has no comments, so the derivation lives here.
 
@@ -33,9 +36,32 @@ confirmation of the mechanism, not the source of the number.
 The tree derives `c785eca9-1c3e-54e1-8381-d3479427c417` for `Rikaz Pro`, which is a different code. Left to derive,
 this build would install beside the shop's installation instead of over it.
 
+## The second family: Rikaz Pro 1.1.0 (removed by fragment since 1.3.24)
+
+Rikaz Pro 1.1.0 shipped with the derived code above, the same
+`rosetta-erp.exe`, and the same `rosetta.db` data. With only the pinned
+primary code, this build upgrades Rosetta ERP 1.0.0 in place but installs
+side-by-side over Rikaz Pro 1.1.0 — same folder and exe, the old product
+still registered, and uninstalling the old entry could remove the shared
+exe from under the new install.
+
+`src-tauri/windows/fragments/legacy-upgrade.wxs`, wired through
+`bundle.windows.wix.fragmentPaths` + `componentRefs` in both
+`tauri.conf.json` and `tauri.light.conf.json` (the full overlay inherits
+the base), adds an `Upgrade` row for the `c785…` family
+(`Minimum 0.0.0`, `Maximum` = current version excluded, property
+`RIKAZ110_UPGRADE_DETECTED`). The `RemoveExistingProducts` action already
+scheduled by Tauri's `MajorUpgrade` then removes 1.1.0 during install.
+The fragment's marker component is the linkage anchor — referencing it
+links the whole fragment; an unreferenced Upgrade-only fragment could be
+dropped by the linker silently. `tests/rikaz1324` guards both codes, the
+fragment, and both configs, and forces the fragment `Maximum` to track
+`APP_VERSION` on every bump.
+
 ## What must not change
 
 - This UpgradeCode never changes again.
+- The legacy fragment stays until no 1.1.0 install can remain in the field.
 - `productName`, `identifier` and the app data path stay as they are.
 
 ## Not covered by this file

@@ -39,7 +39,13 @@
       },
       "allowDowngrades": false,
       "wix": {
-        "upgradeCode": "86a4f37d-2b9d-53df-b380-f4cc54a3893f"
+        "upgradeCode": "86a4f37d-2b9d-53df-b380-f4cc54a3893f",
+        "fragmentPaths": [
+          "./windows/fragments/legacy-upgrade.wxs"
+        ],
+        "componentRefs": [
+          "RikazLegacyUpgradeMarker"
+        ]
       }
     }
   }
