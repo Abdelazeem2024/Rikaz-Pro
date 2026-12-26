@@ -65,10 +65,10 @@ test('licence lock: navigation and clicks redirect to Settings, Settings stays o
 });
 
 test('licence anchor carries installId in page, Rust and harness sim (monotonic)', async () => {
-  assert.match(html, /invoke\('lic_anchor_write',\{trialStart:LICREC\.trialStart\|\|null,maxSeen:LICREC\.maxSeen\|\|null,\s*\n?\s*code:String\(LICREC\.code\|\|''\),installId:String\(LICREC\.installId\|\|''\)\}\)/);
+  assert.match(html, /invoke\('lic_anchor_write',\{trialStart:LICREC\.trialStart\|\|null,maxSeen:LICREC\.maxSeen\|\|null,\s*\n?\s*code:String\(LICREC\.code\|\|''\),installId:String\(LICREC\.installId\|\|''\),\s*\n?\s*extra30UsedAt:LICREC\.extra30UsedAt\|\|null,extra30Until:LICREC\.extra30Until\|\|null\}\)/);
   assert.match(html, /anchor=await invoke\('lic_anchor_read'\)/);
   assert.match(html, /validId\(anchor&&anchor\.installId\)/);
-  for (const field of ['trial_start', 'max_seen', 'code', 'install_id']) {
+  for (const field of ['trial_start', 'max_seen', 'code', 'install_id', 'extra30_used_at', 'extra30_until']) {
     assert.ok(rust.includes(field), 'Rust LicAnchor field ' + field);
   }
   assert.match(rust, /fn lic_anchor_merge/);
