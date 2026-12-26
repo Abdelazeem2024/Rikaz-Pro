@@ -28,6 +28,9 @@
       "binaries/llama/llama.dll": "llama.dll",
       "binaries/llama/mtmd.dll": "mtmd.dll",
       "binaries/llama/LICENSE-LLVM-OpenMP": "LICENSE-LLVM-OpenMP",
+      "binaries/llama/vcruntime140.dll": "vcruntime140.dll",
+      "binaries/llama/vcruntime140_1.dll": "vcruntime140_1.dll",
+      "binaries/llama/msvcp140.dll": "msvcp140.dll",
       "binaries/espeak/COPYING-espeak-ng": "COPYING-espeak-ng"
     },
     "windows": {

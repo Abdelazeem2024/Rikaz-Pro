@@ -240,3 +240,20 @@ test('espeak fetch patches __has_include_next generically for MSVC', () => {
   assert.ok(ps.indexOf('__has_include_next') < ps.indexOf('cmake -S $src'),
     'patch runs before cmake configure/build');
 });
+
+test('VC++ CRT DLLs bundled beside llama/espeak engines', () => {
+  // Device 1.3.18: llama-cli.exe popup "VCRUNTIME140.dll was not found" on
+  // a customer PC without the VC++ redistributable. The CRT DLLs must ship
+  // beside the engines (app-local), staged by the fetch script from the
+  // runner VS redist, packed as flat resources, gated in the installer.
+  const ps = read('tools/fetch-llama-engine.ps1');
+  for (const dll of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll']) {
+    assert.ok(ps.includes("'" + dll + "'"), 'fetch stages ' + dll);
+    assert.ok(read('src-tauri/tauri.light.conf.json').includes('"binaries/llama/' + dll + '": "' + dll + '"'),
+      'light config packs ' + dll + ' beside the exe');
+    assert.ok(read('.github/workflows/tests.yml').includes("'" + dll + "'"),
+      'installer gate checks ' + dll);
+  }
+  assert.match(ps, /VC\\Redist\\MSVC/, 'CRT copied from VS redist folder');
+  assert.match(ps, /cannot bundle VCRUNTIME140\.dll/, 'fetch fails by name if redist missing');
+});
