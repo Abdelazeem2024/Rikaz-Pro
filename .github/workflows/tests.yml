@@ -894,7 +894,7 @@ jobs:
           # and never runs - the exact defect this gate now catches.
           $engine = Join-Path (Split-Path $exe) 'llama-cli.exe'
           if (-not (Test-Path $engine)) { throw 'installer gate: llama-cli.exe (assistant engine) missing beside the installed exe' }
-          foreach ($dll in 'llama.dll','llama-common.dll','llama-cli-impl.dll','llama-server-impl.dll','ggml.dll','ggml-base.dll','ggml-cpu-x64.dll') {
+          foreach ($dll in 'llama.dll','llama-common.dll','llama-cli-impl.dll','llama-server-impl.dll','ggml.dll','ggml-base.dll','ggml-cpu-x64.dll','vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll') {
             if (-not (Test-Path (Join-Path (Split-Path $exe) $dll))) { throw "installer gate: assistant engine DLL missing beside the installed exe: $dll" }
           }
           $engineVer = & $engine --version 2>&1 | Out-String
