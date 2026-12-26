@@ -229,6 +229,14 @@ test('espeak fetch patches __has_include_next generically for MSVC', () => {
     'patch rewrites the __has_include_next condition');
   assert.match(ps, /MSVC patch incomplete, __has_include_next remains/,
     'script fails by name if any __has_include_next survives the patch');
+  // CI 1.3.17: the replacement comment itself named the token, so the
+  // "remains" guard matched the comment and failed a correctly patched
+  // endian.h. Replacement must never reintroduce the token, and the
+  // guard must look for the token as a call, not a bare mention.
+  assert.ok(ps.includes("[regex]::Replace($text, '__has_include_next\\([^)]*\\)', '0')"),
+    'patch replaces the GCC-only test with plain 0, no token in replacement');
+  assert.ok(ps.includes("if ($fixed -match '__has_include_next\\s*\\(')"),
+    'remains-guard matches the token as a call, not a comment mention');
   assert.ok(ps.indexOf('__has_include_next') < ps.indexOf('cmake -S $src'),
     'patch runs before cmake configure/build');
 });

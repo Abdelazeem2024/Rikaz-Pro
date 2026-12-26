@@ -51,11 +51,13 @@ if ($LASTEXITCODE -ne 0) { throw 'espeak source extract failed' }
 $patchedFiles = 0
 Get-ChildItem -Path $src -Recurse -File -Include '*.h', '*.c' | ForEach-Object {
   $text = [IO.File]::ReadAllText($_.FullName)
-  if ($text -match '__has_include_next') {
-    $fixed = [regex]::Replace($text,
-      '(?m)^([ \t]*#[ \t]*(?:if|elif))[ \t]+__has_include_next\([^)]*\)',
-      '$1 0 /* Rikaz: MSVC has no __has_include_next; Windows fallback below */')
-    if ($fixed -match '__has_include_next') {
+  if ($text -match '__has_include_next\s*\(') {
+    # Replace the GCC-only test itself with 0 wherever it appears (plain,
+    # compound, or negated condition). Do NOT name the token in a comment
+    # here: 1.3.17 did, and its own "remains" guard then matched the
+    # comment and failed the build on a correctly patched file.
+    $fixed = [regex]::Replace($text, '__has_include_next\([^)]*\)', '0')
+    if ($fixed -match '__has_include_next\s*\(') {
       throw "espeak MSVC patch incomplete, __has_include_next remains in $($_.FullName)"
     }
     [IO.File]::WriteAllText($_.FullName, $fixed, [Text.UTF8Encoding]::new($false))
