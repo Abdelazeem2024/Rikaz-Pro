@@ -128,7 +128,8 @@ test('startup: direct open — main visible at once, splash paints, heavy work b
   const loginAt = html.indexOf("document.getElementById('loginScreen').style.display='flex';", bootAt);
   const balAt = html.indexOf('await rebuildAllBalances()', bootAt);
   assert.ok(loginAt > -1 && balAt > loginAt, 'login shown before balance rebuild');
-  assert.match(html, /if\(_bootDeferred\)\{[^}]*await _bootDeferred/, 'doLogin gates on deferred boot');
+  assert.match(html, /if\(_bootDeferred&&!_bootDeferredDone\)\{[^}]*await _bootDeferred/, 'doLogin gates on deferred boot only while pending');
+  assert.match(html, /if\(_loginBusy\) return; _loginBusy=true;/, 'login re-entrancy guard');
 });
 
 test('password minimum is 4 digits only everywhere a password is set (owner note 9)', () => {
@@ -198,11 +199,11 @@ test('WhatsApp everywhere sends a real report PDF file, not text (owner note 10)
   // carries only the short caption, never the report text/lines.
   assert.match(html, /waPdfBlocksFromDom\(outId\?document\.getElementById\(outId\):null\)/);
   assert.match(html, /invoke\('save_file_dialog_base64',\s*\n?\s*\{filename:_waCurrent\.filename,contentBase64:waBytesToB64\(pdf\)\}\)/);
-  const openNow = html.slice(html.indexOf('async function waOpenNow()'),
+  const openNow = html.slice(html.indexOf('async function waSaveAndOpenWhatsApp()'),
     html.indexOf('async function waRevealPdf()'));
   assert.ok(openNow.indexOf('waSavePdfFile()') < openNow.indexOf("invoke('open_whatsapp'"),
     'save before open');
-  assert.match(openNow, /if\(!saved\)\{ showToast\('❌ لم يُحفظ ملف PDF — لم يفتح واتساب'\); return; \}/);
+  assert.match(openNow, /if\(!saved\)\{ showToast\('❌ لم يُحفظ ملف PDF — لم يفتح واتساب'\); return false; \}/);
   assert.match(openNow, /waBuildUrl\(_waCurrent\.phone\.ok\?_waCurrent\.phone\.digits:null,_waCurrent\.caption\)/);
   assert.doesNotMatch(openNow, /_waCurrent\.text|snap\.text|waReportText/);
   assert.match(html, /تم فتح واتساب — أرفق ملف PDF من 📎 ثم اضغط إرسال/);
@@ -540,7 +541,7 @@ test('no long explanatory paragraphs in any report: short labels only (owner not
     'مجمّد موسوم', 'مجمّد مستثنى من الإجمالي', 'مجمّد داخل الإجمالي',
     'بلا مندوب محفوظ:', 'بلا نسبة محفوظة:', 'تحصيل غير موزّع (لا عمولة):',
     'الأقل مبيعاً',
-    'المتأخرات وعمر الديون — أكثر من', 'مجمّد خارج المتأخرات:',
+    'المتأخرات — آخر فاتورة منذ أكثر من', 'مجمّد خارج المتأخرات:',
     'حجر:', 'الحجر فارغ', 'اللي في العربية دلوقتي', 'إرشادية فقط',
     'تصحيح بعد تغيّر حركة:', 'ربح التصفية:', 'تسويات العميل — ',
     'بند بلا كود صنف — يُراجع يدويًا', 'الملف مرفق جاهز — اختر واتساب ثم الشخص ثم إرسال'])
@@ -1432,7 +1433,7 @@ test('note 43: assistant compound questions — top clients, overdue, month vs m
   // overdue: same 90-day definition as the report, count + clients + amount
   assert.match(A.asstAnswer('كام فاتورة متأخرة؟', data),
     /3 فاتورة مفتوحة أكثر من 90 يوم عند 2 عميل، بمبلغ مفتوح 4,500\.00 جنيه — محمود/);
-  assert.match(A.asstAnswer('مين العملاء المتأخرين؟', data), /منى \(1,500\.00 جنيه، أقدم مفتوح منذ 95 يوم\)/);
+  assert.match(A.asstAnswer('مين العملاء المتأخرين؟', data), /منى \(1,500\.00 جنيه، آخر فاتورة منذ 95 يوم\)/);
   assert.match(A.asstAnswer('كام فاتورة متأخرة؟', {...data, overdue:{days:90,invoices:0,clients:0,amount:0,rows:[]}}),
     /مفيش فواتير متأخرة/);
   // month vs month: same elapsed days, diff and percent from program numbers
@@ -1494,7 +1495,6 @@ test('note 50: every report checked one by one — optional columns rail on all 
     'rpanel-route': ['route','delegate','opening','returnsGross','retDeducted','cashRefund','adjNet','movement'],
     'rpanel-lastinvrep': ['since','overdue'],
     'rpanel-bs': ['itemType','retQty','returnsGross'],
-    'rpanel-overdue': ['route','lastActivity'],
     'rpanel-returnsrep': ['manualRef','items','retDeducted','cashRefund'],
     'rpanel-clientsettle': ['route','debit','credit','settleMonths'],
   };
@@ -1510,7 +1510,7 @@ test('note 50: every report checked one by one — optional columns rail on all 
   }
   // generators read the rail; no wide report renders all columns unconditionally
   for (const call of ["_repCols('rClOut')","_repCols('rBalOut')","_repCols('rRtOut')","_repCols('rLiOut')",
-    "_repCols('rBsOut')","_repCols('rOverdueOut')","_repCols('rRetOut')","_repCols('rSettleOut')"])
+    "_repCols('rBsOut')","_repCols('rRetOut')","_repCols('rSettleOut')"])
     assert.ok(html.includes(call), call);
   // filler diagnostics only when actually nonzero (bestsellers + split)
   assert.match(html, /\(led\.headerDiff\|\|led\.noLineCount\|\|led\.untypedLines\)/);
@@ -1534,12 +1534,12 @@ test('note 52: WhatsApp PDF already attached via Windows share sheet', () => {
   // WhatsApp -> person -> send); wa.me save+attach stays fallback only.
   assert.match(html, /الملف مرفق جاهز — اختر واتساب ثم الشخص ثم إرسال/);
   assert.match(html, /إرسال واتساب — الملف مرفق/);
-  const openNow = html.slice(html.indexOf('async function waOpenNow()'),
+  const openNow = html.slice(html.indexOf('async function waSaveAndOpenWhatsApp()'),
     html.indexOf('async function waRevealPdf()'));
   assert.match(openNow, /new File\(\[pdf\],_waCurrent\.filename,\{type:'application\/pdf'\}\)/);
   assert.match(openNow, /navigator\.canShare\(\{files:\[file\]\}\)/);
   assert.match(openNow, /navigator\.share\(\{files:\[file\]/);
-  assert.ok(openNow.indexOf('navigator.share') < openNow.indexOf("invoke('open_whatsapp'"),
+  assert.ok(openNow.indexOf('navigator.share') < openNow.lastIndexOf('await waSaveAndOpenWhatsApp()'),
     'share sheet first, wa.me fallback after');
   assert.match(openNow, /AbortError/); // owner closed the sheet: no fallback nag
   // PDF prebuilt when the modal opens, so the click keeps user activation

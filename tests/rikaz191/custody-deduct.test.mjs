@@ -64,8 +64,10 @@ test('report: separate named deduction section, screen + WhatsApp, equation foot
   assert.match(text, /خصم من العهدة اليوم \(بدون فاتورة\):/);
   assert.match(text, /تلف — لا يرجع للمخزن — كالسيوم — 2 عبوة — عبوة مكسورة/);
   assert.match(text, /إرجاع للمخزن — سليم — كالسيوم — 3 عبوة/);
-  assert.ok(text.indexOf('البضاعة القديمة') < text.indexOf('خصم من العهدة اليوم') &&
+  // owner 2026-12-26: only new-loaded, deduct-today, in-car — in this order
+  assert.ok(text.indexOf('البضاعة الجديدة المحمّلة اليوم') < text.indexOf('خصم من العهدة اليوم') &&
     text.indexOf('خصم من العهدة اليوم') < text.indexOf('اللي في العربية دلوقتي'), 'section order');
+  assert.ok(!text.includes('البضاعة القديمة') && !text.includes('تسويات اليوم'), 'only the three sections');
   const fn = html.slice(html.indexOf('function custodyReportHtml'), html.indexOf('async function custodyRenderPage'));
   assert.match(fn, /خصم من العهدة اليوم \(بدون فاتورة\)/, 'screen/print same section');
   assert.match(html, /deductions:comp\.deductions/, 'WhatsApp snapshot carries deductions');
@@ -113,4 +115,20 @@ test('version consistent, small edition only', () => {
   const conf = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8').replace(/\r\n/g,'\n'));
   assert.equal(conf.version, APP_VERSION);
   assert.equal(conf.bundle.windows.webviewInstallMode.type, 'downloadBootstrapper');
+});
+
+test('owner 2026-12-26: every non-invoice deduction today is named in section 2', () => {
+  const all = [
+    { id: 'l', kind: 'load', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: 50, date: D },
+    { id: 'u', kind: 'unload', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: 3, date: D },
+    { id: 'd', kind: 'damage', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: 2, date: D },
+    { id: 'x', kind: 'loss', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: 4, date: D },
+    { id: 'c', kind: 'correction', delegateId: 5, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: -1, date: D },
+    { id: 't', kind: 'transferOut', delegateId: 5, toDelegateId: 6, prodId: 100, prodName: 'كالسيوم', unit: 'عبوة', qty: 5, date: D },
+  ];
+  const c = cust(all);
+  assert.deepEqual(c.deductions.map(d => [d.kind, d.qty]).sort(),
+    [['correction', 1], ['damage', 2], ['loss', 4], ['transferOut', 5], ['unload', 3]],
+    'unload+damage+loss+correction+transfer-out all named, none vanishes');
+  assert.equal(c.rows[0].qty, 50 - 10 - 3 - 2 - 4 - 1 - 5, 'car now = 25 after invoice 10');
 });

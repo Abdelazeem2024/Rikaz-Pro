@@ -489,7 +489,7 @@ export function printAndMoneyCases() {
         const shown = await ctx.app.run(`
           const u=document.getElementById('loginUser'), p=document.getElementById('loginPass');
           if(u) u.value=C.settings.adminUser; if(p) p.value='1234';   // stored hashed now; this case only needs a login
-          try { doLogin(); } catch(e) {}
+          try { await doLogin(); } catch(e) {}
           await new Promise(r=>setTimeout(r,150));
           const el=document.getElementById('appVer');
           return { text: el ? el.textContent : null, has: !!el };
@@ -2202,7 +2202,7 @@ export function printAndMoneyCases() {
           // a wrong password, so the refusal is on screen too
           document.getElementById('loginUser').value=C.settings.adminUser||'admin';
           document.getElementById('loginPass').value='not-the-password';
-          try{ doLogin(); }catch(e){}
+          try{ await doLogin(); }catch(e){}
           await new Promise(r=>setTimeout(r,150));
           grab('login refusal');
           // settings, where the default notice lives

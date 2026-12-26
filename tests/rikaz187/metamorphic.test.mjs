@@ -408,13 +408,14 @@ test('R17 custody parity: compute rows = WhatsApp text, old+new−net-sale recon
     assert.equal(n2(r.oldRemaining + r.loadedToday - r.todayNetOut + r.todayOther), r.qty,
       'reconciliation identity for ' + r.name);
   const txt = CUST.custodyReportText({ delegateName: 'مندوب الشركة أ', date: '2026-01-12',
-    loadedToday: jan12.loadedToday, oldRows: jan12.oldRows, rows: jan12.rows,
-    warnings: jan12.warnings });
-  for (const frag of ['سماد — 15 شيكارة', 'سماد — 16 شيكارة', 'مبيد — 3 لتر'])
+    loadedToday: jan12.loadedToday, oldRows: jan12.oldRows, deductions: jan12.deductions,
+    rows: jan12.rows, warnings: jan12.warnings });
+  for (const frag of ['سماد — 16 شيكارة', 'مبيد — 3 لتر'])
     assert.ok(txt.includes(frag), 'custody WhatsApp carries ' + frag);
-  assert.ok(txt.indexOf('البضاعة الجديدة') < txt.indexOf('─'.repeat(10))
-    && txt.indexOf('─'.repeat(10)) < txt.indexOf('البضاعة القديمة'),
-    'owner order: new, separator, old');
+  assert.ok(txt.indexOf('البضاعة الجديدة') < txt.indexOf('خصم من العهدة اليوم')
+    && txt.indexOf('خصم من العهدة اليوم') < txt.indexOf('اللي في العربية دلوقتي'),
+    'owner 2026-12-26 order: new, deduct, in-car');
+  assert.ok(!txt.includes('البضاعة القديمة'),'only three sections');
 });
 
 test('R18 Excel parity: expenses/invoice/client figures are typed numeric cells', () => {

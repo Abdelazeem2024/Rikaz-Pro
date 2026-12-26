@@ -867,10 +867,10 @@ export function notificationPasswordUpdateCases() {
           const afterLong=C.settings.adminPassHash;
           window.showToast=o;
           document.getElementById('loginUser').value=C.settings.adminUser||'admin';
-          document.getElementById('loginPass').value='1234'; doLogin();
+          document.getElementById('loginPass').value='1234'; await doLogin();
           const oldWorks=document.getElementById('loginScreen').style.display==='none';
           if(oldWorks) doLogout();
-          document.getElementById('loginPass').value='20261234'; doLogin();
+          document.getElementById('loginPass').value='20261234'; await doLogin();
           const newWorks=document.getElementById('loginScreen').style.display==='none';
           return {before,afterShort,afterLong,toasts:window.__toasts.slice(),oldWorks,newWorks,min:PW_MIN_LEN,
                   field:document.getElementById('setPass').value};`);
@@ -894,7 +894,7 @@ export function notificationPasswordUpdateCases() {
           const bannerEl=document.querySelector('.pw-banner');
           const bannerShown=!!bannerEl && bannerEl.style.display!=='none';
           document.getElementById('loginUser').value=C.settings.adminUser||'admin';
-          document.getElementById('loginPass').value=C.settings.adminPass||''; doLogin();
+          document.getElementById('loginPass').value=C.settings.adminPass||''; await doLogin();
           const locked=licLocked();
           const dialogs=document.querySelectorAll('.modal-overlay.open').length;
           document.getElementById('setPass').value='20261234'; await saveSettings();

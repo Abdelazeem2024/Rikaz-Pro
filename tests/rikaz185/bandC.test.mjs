@@ -276,16 +276,16 @@ test('NEW184-A16 custody print equation reconciles incl. today settlements',()=>
   assert.equal(r.todayOther,-3); assert.equal(r.qty,7);
   assert.equal(r.oldRemaining+r.loadedToday-r.todayNetOut+r.todayOther,r.qty,'identity');
   const wa=CU.custodyReportText({delegateName:'أحمد',date:'2026-01-02',
-    loadedToday:comp.loadedToday,oldRows:comp.oldRows,rows:comp.rows,warnings:comp.warnings});
-  assert.match(wa,/تسويات اليوم.*-3/,'WhatsApp carries the settlement line');
+    loadedToday:comp.loadedToday,oldRows:comp.oldRows,deductions:comp.deductions,rows:comp.rows,warnings:comp.warnings});
+  // owner 2026-12-26: only new / deduct-today / in-car, in this order.
+  assert.match(wa,/خصم من العهدة اليوم \(بدون فاتورة\):[\s\S]*إرجاع للمخزن/,'WhatsApp deduct section');
+  assert.ok(!wa.includes('تسويات اليوم') && !wa.includes('البضاعة القديمة'),'only three sections');
   const fn=html.slice(html.indexOf('function custodyReportHtml'),
     html.indexOf('async function custodyRenderPage'));
-  assert.match(fn,/todayOther/,'screen/print builder reads todayOther');
-  assert.match(fn,/تسويات اليوم/,'screen/print shows the settlement line, same as WhatsApp');
+  assert.match(fn,/خصم من العهدة اليوم \(بدون فاتورة\)/,'screen/print deduct section');
+  assert.ok(!fn.includes('تسويات اليوم') && !fn.includes('البضاعة القديمة'),'print only three sections');
   assert.doesNotMatch(fn,/اللي في العربية دلوقتي \(/,'total heading is a short label (note 16)');
-  // order preserved: new, separator, old, settlements, total
-  const iNew=fn.indexOf('البضاعة الجديدة'),iSep=fn.indexOf('<hr'),
-    iOld=fn.indexOf('البضاعة القديمة'),iSet=fn.indexOf('تسويات اليوم'),
+  const iNew=fn.indexOf('البضاعة الجديدة'),iDed=fn.indexOf('خصم من العهدة اليوم'),
     iTot=fn.indexOf('اللي في العربية دلوقتي');
-  assert.ok(iNew>=0&&iNew<iSep&&iSep<iOld&&iOld<iSet&&iSet<iTot,'print order');
+  assert.ok(iNew>=0&&iNew<iDed&&iDed<iTot,'print owner order');
 });

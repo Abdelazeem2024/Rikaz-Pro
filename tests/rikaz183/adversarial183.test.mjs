@@ -20,7 +20,7 @@ test('custody today damage not negative old; id types unify',()=>{
   moves:[{delegateId:1,prodId:100,kind:'load',qty:20,date:'2026-01-02'},{delegateId:1,prodId:'0100',kind:'damage',qty:3,date:'2026-01-02',note:'كسر'}],
   invoices:[],returns:[]});
  assert.equal(c.rows.length,1); assert.equal(c.rows[0].qty,17); assert.equal(c.rows[0].oldRemaining,0);
- assert.ok(C.custodyReportText({delegateName:'أحمد',date:'2026-01-02',loadedToday:c.loadedToday,oldRows:c.oldRows,rows:c.rows}).includes('تسويات اليوم'));
+ assert.ok(C.custodyReportText({delegateName:'أحمد',date:'2026-01-02',loadedToday:c.loadedToday,deductions:c.deductions,rows:c.rows}).includes('خصم من العهدة اليوم (بدون فاتورة):'));
 });
 test('wipe alias + DOM clear wired',()=>{
  assert.ok(html.includes('normDir(dir)===normDir(keepDir)'));

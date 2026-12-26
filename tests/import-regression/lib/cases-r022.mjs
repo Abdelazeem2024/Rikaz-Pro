@@ -292,7 +292,7 @@ export function csvExportCases() {
           const mk=(id,name,bl)=>idbPut('clients',{ id, name, phone:'', address:'', delegateId:null, route:'', notes:'', settlementMonths:[], createdAt:1, blacklisted:!!bl, blacklistReason: bl?'شيك مرتجع':'' });
           await mk(9911,'متأخر A',false);      // owes, oldest open movement 120 days old
           await mk(9912,'مسدّد B',false);      // owes nothing, last document 150 days ago -> idle, not late
-          await mk(9913,'متأخر C',false);      // owes, one 120-day-old invoice hidden by a 10-day-old one
+          await mk(9913,'جدد C',false);       // owes old debt but a 10-day-old invoice resets the count (owner 2026-12-26)
           await mk(9914,'مجمّد D',true);       // owes 500, frozen
           await mk(9915,'متأخر E',false);      // owes on two old invoices: one client, two documents
           await idbPut('invoices',{ id:'a1', num:99101, refNum:'', date:d(120), clientId:9911, delegateId:null, route:'', net:1000, paid:0, remain:1000, createdAt:1,
@@ -307,10 +307,14 @@ export function csvExportCases() {
             items:[{ prodId:0, prodName:'صنف', itemType:'', qty:1, price:300, total:300, cost:120 }] });
           await idbPut('invoices',{ id:'e2', num:99107, refNum:'', date:d(120), clientId:9915, delegateId:null, route:'', net:400, paid:0, remain:400, createdAt:2,
             items:[{ prodId:0, prodName:'صنف', itemType:'', qty:1, price:400, total:400, cost:160 }] });
+          await mk(9917,'متأخر F',false);      // last invoice 120 days ago, collection yesterday: activity does not reset
+          await idbPut('invoices',{ id:'f1', num:99108, refNum:'', date:d(120), clientId:9917, delegateId:null, route:'', net:1000, paid:0, remain:1000, createdAt:1,
+            items:[{ prodId:0, prodName:'صنف', itemType:'', qty:1, price:1000, total:1000, cost:400 }] });
+          await idbPut('collections',{ id:'fcol', num:99109, date:d(1), clientId:9917, delegateId:null, amount:100, method:'cash', createdAt:2 });
           await idbPut('invoices',{ id:'d1', num:99105, refNum:'', date:d(100), clientId:9914, delegateId:null, route:'', net:500, paid:0, remain:500, createdAt:1,
             items:[{ prodId:0, prodName:'صنف', itemType:'', qty:1, price:500, total:500, cost:200 }] });
           C.clients=await idbAll('clients'); C.invoices=await idbAll('invoices');
-          for(const id of [9911,9912,9913,9914,9915]) await rebuildClientBAL(id);
+          for(const id of [9911,9912,9913,9914,9915,9917]) await rebuildClientBAL(id);
           return { ok:true };
         `);
         const r = await ctx.app.run(`
@@ -356,8 +360,8 @@ export function csvExportCases() {
         ctx.check('a client who paid everything and has not moved for 150 days is not late, and the report lists him as idle instead',
           !r.repNames.some(n => /مسدّد B/.test(n)) && r.idleNames.some(n => /مسدّد B/.test(n)),
           JSON.stringify({ repNames: r.repNames, idleNames: r.idleNames }));
-        ctx.check('a debtor whose oldest invoice is 120 days old is late even though his newest invoice is 10 days old',
-          r.repNames.some(n => /متأخر C/.test(n)) && Number(r.alertCount) === 3, JSON.stringify({ repNames: r.repNames }));
+        ctx.check('a new invoice resets the count: old debt with a 10-day-old last invoice is not late, but a collection yesterday does not reset a 120-day-old last invoice',
+          !r.repNames.some(n => /جدد C/.test(n)) && r.repNames.some(n => /متأخر F/.test(n)) && Number(r.alertCount) === 3, JSON.stringify({ repNames: r.repNames }));
         ctx.check('the frozen client is out of the alert count and his 500 is named as a frozen aggregate',
           Number(r.alertExcluded) === 1 && Math.abs(Number(r.alertExcludedAmt) - 500) < 0.01,
           JSON.stringify({ excluded: r.alertExcluded, amt: r.alertExcludedAmt, toast: r.toast }));

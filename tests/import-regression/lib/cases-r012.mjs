@@ -1587,7 +1587,7 @@ export function returnDateCases() {
     },
     {
       id: 'ST15', group: 'ST',
-      title: 'R-048: overdue is a positive balance plus the age of the oldest open invoice, the alert counts clients and skips the blacklist, and the no-activity list stays reachable',
+      title: 'R-048: overdue is a positive balance plus days since the LAST invoice (owner 2026-12-26, new invoice resets), the alert counts clients and skips the blacklist, and the no-activity list stays reachable',
       run: async ctx => {
         const r = await ctx.app.run(`
           const out={};
@@ -1623,9 +1623,9 @@ export function returnDateCases() {
           const rows=[...box.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim()));
           const rowA=rows.find(c=>String(c[0]).indexOf('عميل ST15 قديم')===0);
           out.overdueHasA=!!rowA;
-          out.aAge=rowA?num(rowA[3]):null; // default: name, debit, oldest, age
+          out.aAge=rowA?num(rowA[4]):null; // default: name, route, debit, last invoice, days since, last activity
           out.overdueHasB=rows.some(c=>String(c[0]).indexOf('عميل ST15 حديث')===0);
-          out.total=rowA?num(rowA[1]):null;
+          out.total=rowA?num(rowA[2]):null;
           out.count=num((t.match(/متأخرون .([0-9٠-٩]+)./)||[])[1]||''); out.head=t.slice(0,300);
           out.idleSection=/بلا حركة .[0-9٠-٩]+./.test(t);
           out.idleHasD=/عميل ST15 بلا حركة/.test(t);

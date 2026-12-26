@@ -792,11 +792,11 @@ const MUTATIONS = [
   },
 
   {
-    id: 'M93', name: 'the boot health check rebuilds with the full return total and writes it into the balances',
+    id: 'M93', name: 'the shared fresh-balance aggregation rebuilds with the full return total and writes it into the balances',
     target: 'T21', guard: 'the boot health check does not change the balance',
     transform: replaceOnce(
-      "b.returns = n2((b.returns||0) + retNet(ret));",
-      "b.returns = n2((b.returns||0) + n2(ret.total));"),
+      "counts.returns++;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+retNet(ret));",
+      "counts.returns++;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+n2(ret.total));"),
   },
   {
     id: 'M94', name: 'opening a return leaves the cash field empty, so re-saving zeroes the refund',
@@ -2786,7 +2786,7 @@ const MUTATIONS = [
       "    (iC[cl.id]||[]).forEach(i=>{ if(n2(i.remain)>0 && daysBetween(i.date,now)>90) count++; });"),
   },
   {
-    id: 'M282', name: 'the alert dates lateness on the client\'s newest invoice instead of his oldest open movement, so a debtor with a fresh invoice drops out of the alert while the report still lists him',
+    id: 'M282', name: 'the alert dates lateness on the newest activity instead of the last invoice, so a debtor who paid something yesterday drops out',
     target: 'T165', guard: 'a debtor whose oldest invoice is 120 days old is late even though his newest invoice is 10 days old',
     transform: replaceOnce(
       "    if(lateOf(cl, iC, rC, aC, 90, now).state==='overdue') count++;",
@@ -3138,7 +3138,7 @@ const MUTATIONS = [
       "\ud83d\udcc5 \u062a\u0642\u0631\u064a\u0631 \u064a\u0648\u0645"),
   },
   {
-    id: 'M335', name: "the aging report prints a dash where the oldest document date belongs, so no date reaches the paper",
+    id: 'M335', name: "the overdue report prints a dash where the last invoice date belongs, so no date reaches the paper",
     target: 'T140', guard: 'the printed date is in year-first order',
     transform: replaceOnce(
       "${oldest?dTxt(oldest):'\u2014'}",
@@ -3860,7 +3860,7 @@ const REPOINTED_123 = {
   "MR88": { transform: replaceOnce("    +_ledgerCards(row,'رأس الدفتر:')", "    +_ledgerCards(Object.assign({},row,{adjNet:0,adjIncrease:0,adjDeduct:0}),'رأس الدفتر:')") },
   "MR89": { transform: replaceOnce("  const rets=(book.returns||[]).filter(r=>acctSameId(r.clientId,clId))\n    .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||((b.createdAt||0)-(a.createdAt||0)));", "  const rets=(book.returns||[]).filter(r=>acctSameId(r.clientId,clId)); /* mutation: storage order */") },
   "MR90": { transform: replaceOnce("    +(row.frozen?'<div style=\"color:var(--red);font-weight:700;margin-bottom:12px\">🚫 عميل مجمّد</div>':'')", "    +''") },
-  "MR92": { transform: replaceOnce("    overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days,", "    overdue:balance>0&&oldestAge!==null&&oldestAge>days, /* mutation: frozen counted overdue */") },
+  "MR92": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:balance>0&&overdueAge!==null&&overdueAge>days, /* mutation: frozen counted overdue */") },
   "MR97": { transform: compose(
     replaceOnce("    const newInv=acctSnapshots({id:uid(),num:invNum,prefix:prefix,date,", "    const newInv=acctSnapshots({id:uid(),num:invNum,date,"),
     replaceOnce("C.delegates.find(d=>acctSameId(d.id,dlId)),prefix);", "C.delegates.find(d=>acctSameId(d.id,dlId)),null); /* mutation: prefix not stored */")) },
@@ -3875,8 +3875,8 @@ const REPOINTED_123 = {
   "M274": { transform: replaceOnce("  if(typeof window.__printClose==='function') window.__printClose();\n  showToast('✅ تم حذف الفاتورة'); renderInvoices(); refreshDash();", "  showToast('✅ تم حذف الفاتورة'); renderInvoices(); refreshDash();") },
   "M276": { transform: replaceOnce("  return /^[=+\\-@|\\t\\r]/.test(stripped)?\"'\"+s:s;", "  return s; /* mutation: live formula cell */") },
   "M278": { transform: replaceOnce("    +'<th>افتتاحي</th><th>مبيعات</th><th>مرتجعات إجمالية</th><th>مرتجعات مخصومة من الرصيد</th><th>مسترد نقدًا</th>'", "    +'<th>افتتاحي</th><th>مبيعات</th><th>المرتجعات</th><th>المرتجعات</th><th>مسترد نقدًا</th>'") },
-  "M281": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.rows.filter(r=>r.balance>0&&r.oldestAge!==null&&r.oldestAge>90).length; /* mutation: frozen counted */") },
-  "M282": { transform: replaceOnce("      overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days,", "      overdue:!frozen&&balance>0&&lastAge!==null&&lastAge>days, /* mutation: newest activity dates lateness */") },
+  "M281": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.rows.filter(r=>r.balance>0&&r.overdueAge!==null&&r.overdueAge>90).length; /* mutation: frozen counted */") },
+  "M282": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:!frozen&&balance>0&&lastAge!==null&&lastAge>days, /* mutation: newest activity dates lateness */") },
   "M283": { transform: replaceOnce("    const excl=(aging.frozenDebit||aging.frozenCredit)", "    const excl=false") },
   "M284": { transform: replaceOnce("  if(_cl&&_cl.blacklisted) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');", "  if(false) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');") },
   "M287": { name: "the dashboard cards use current/frozen-excluded policy instead of the daily history policy", transform: replaceOnce("  const led=acctClientLedger(book,{from:t,to:t,bl:'history'});\n  const frozenToday=led.frozenRows.filter(r=>r.docCount);", "  const led=acctClientLedger(book,{from:t,to:t,bl:'current'});\n  const frozenToday=led.frozenRows.filter(r=>r.docCount);") },
@@ -3888,14 +3888,14 @@ const REPOINTED_123 = {
   "M313": { transform: replaceOnce("    nextFinId:Math.max(finCode+1,top(rows('financiers'),'id'),(typeof s.nextFinId==='number'&&Number.isSafeInteger(s.nextFinId))?s.nextFinId:0,1),", "    nextFinId:(typeof s.nextFinId==='number'&&Number.isSafeInteger(s.nextFinId))?s.nextFinId:1,") },
   "M318": { transform: replaceOnce("            const beforeL=n2(lineQty.get(lk)||0);", "            const beforeL=0; /* mutation: each return line checked alone */") },
   "M334": { transform: replaceOnce("  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير اليومي — '+dTxt(date)+'</div>'", "  document.getElementById('rDailyOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">التقرير اليومي</div>'") },
-  "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+dTxt(r.oldestDate)+'</td><td>'+r.oldestAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>—</td><td>'+r.oldestAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')") },
+  "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+(r.lastInvoice?dTxt(r.lastInvoice):'—')+'</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>—</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')") },
   "M337": { transform: replaceOnce("    +rets.map(r=>'<tr><td>RET-'+esc(r.num)+'</td><td>'+esc(r.manualInvoiceRef||'—')+'</td><td>'+dTxt(r.date)+'</td><td>'+esc(clientName(r.clientId))+'</td>'", "    +rets.map(r=>'<tr><td>RET-'+esc(r.num)+'</td><td>'+esc(r.manualInvoiceRef||'—')+'</td><td>'+String(r.date).split('-').reverse().join('-')+'</td><td>'+esc(clientName(r.clientId))+'</td>'") },
   "M354": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
   "M355": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
   "M356": { transform: replaceOnce("  return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t);", "  try{ return JSON.parse(t.charCodeAt(0)===0xFEFF?t.slice(1):t); }catch(_e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; }") },
   "M360": { transform: replaceOnce("  document.getElementById('s1').innerHTML=fmt(led.total.sales)+'<span> جنيه</span>'+_blNote;", "  document.getElementById('s1').innerHTML=fmt(led.total.paid)+'<span> جنيه</span>'+_blNote;") },
   "M362": { transform: replaceOnce("    if(el) el.textContent='فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;", "    if(el) el.textContent='فواتير: '+(ic-1)+' | مرتجعات: '+(rc-1)+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;") },
-  "M364": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.overdueRows.length+aging.frozenRows.filter(r=>r.balance>0&&r.oldestAge>90).length;") },
+  "M364": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.overdueRows.length+aging.frozenRows.filter(r=>r.balance>0&&r.overdueAge>90).length;") },
   "M367": { transform: replaceOnce("async function pwNoteFail(){\n  try{\n    const next=await settingsPatch(latest=>{", "async function pwNoteFail(){\n  window.__pwFails=(window.__pwFails||0)+1; return window.__pwFails;\n  try{\n    const next=await settingsPatch(latest=>{") },
   "M368": { transform: replaceOnce("      }else _stampState = !_sig ? 'unsigned'\n        : (_sig===backupSignStamp(data.integrity) ? 'own' : 'foreign');", "      }else _stampState = 'own';") },
   "M369": { transform: compose(
@@ -3920,7 +3920,7 @@ const REPOINTED_123 = {
   "M394": { transform: replaceOnce("  const _impOp=opBegin('import',{nestedOf:null}); // import/restore are external entries, never inner nestings\n  if(_impOp===null) return;", "  const _impOp=opBegin('import',{nestedOf:null}); // mutation: holder never checked") },
   "M396": { transform: replaceOnce("  const settingsForBackup=Object.assign({},savedSettings);", "  const settingsForBackup=Object.assign({},C.settings);") },
   "M397": { transform: replaceOnce("      data.localState[k]=v; }", "      if(v.length<=200000) data.localState[k]=v; } /* mutation: large local key dropped silently */") },
-  "M401": { transform: replaceOnce("      overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days,", "      overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>=days,") },
+  "M401": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>=days,") },
   "M405": { transform: replaceOnce("      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(pfx)}-${esc(i.num)}</td>", "      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(C.settings.invPrefix||'INV')}-${esc(i.num)}</td>") },
   "M406": { transform: replaceOnce("      itemType:row.querySelector('.ir-itype')?.value||'',\n      unit,", "      itemType:row.querySelector('.ir-itype')?.value||'',\n      unit:'', /* mutation: unit not frozen on line */") },
   "M407": { transform: replaceOnce("    _editInvId=null; _invEditBase=null; _invEditStamp=null;\n    showAlert('invOk','as','✅ تم تحديث الفاتورة بنجاح');", "    showAlert('invOk','as','✅ تم تحديث الفاتورة بنجاح');") },
@@ -4141,7 +4141,7 @@ const REPOINTED_136 = {
   "M272": { transform: replaceOnce("  const show=k=>!cols||cols.has(k);", "  const show=k=>(k==='cashRefund'||k==='adjNet')?false:(!cols||cols.has(k)); /* mutation: cash/adjustment columns removed */") },
   "M274": { transform: replaceOnce("  await rebuildClientBAL(inv.clientId);\n  // the print frame that was showing this invoice stays on screen after the delete, over a page whose print\n  // button then refuses a new document. Deleting closes it.\n  if(typeof window.__printClose==='function') window.__printClose();", "  await rebuildClientBAL(inv.clientId);\n  /* mutation: print frame left on screen after delete */") },
   "M278": { transform: replaceOnce("    +(show('retDeducted')?'<th>مرتجعات مخصومة من الرصيد</th>':'')+(show('cashRefund')?'<th>مسترد نقدًا</th>':'')", "    +(show('retDeducted')?'<th>المرتجعات</th>':'')+(show('cashRefund')?'<th>مسترد نقدًا</th>':'')") },
-  "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+dTxt(r.oldestDate)+'</td><td>'+r.oldestAge+'</td>'+(_oc.has('lastActivity')?'<td>'+dTxt(r.lastActivity)+'</td>':'')+'</tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>'+'—'+'</td><td>'+r.oldestAge+'</td>'+(_oc.has('lastActivity')?'<td>'+dTxt(r.lastActivity)+'</td>':'')+'</tr>').join('')") },
+  "M335": { transform: replaceOnce("      +'<td>'+fmt(r.debit)+'</td><td>'+(r.lastInvoice?dTxt(r.lastInvoice):'—')+'</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')", "      +'<td>'+fmt(r.debit)+'</td><td>—</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')") },
   "M337": { transform: replaceOnce("      +'<td>'+dTxt(r.date)+'</td><td>'+esc(clientName(r.clientId))+'</td>'", "      +'<td>'+String(r.date).replace(/^(\\d{4})-(\\d{2})-(\\d{2})$/,'$3-$2-$1')+'</td><td>'+esc(clientName(r.clientId))+'</td>'") },
   // M377: same all-layers compose as M6 above (validator id/number/code,
   // staged number/reversal/id, book-check naming, staged-write duplicate

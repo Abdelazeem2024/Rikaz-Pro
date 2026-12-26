@@ -96,6 +96,19 @@ export async function loadApp({ html, backend, bootTimeoutMs = 25000, allowBootF
     throw new Error('app boot did not complete in ' + bootTimeoutMs + 'ms. splash=' + splash + ' errors=' + logs.errors.join(' | '));
   }
 
+  // 1.3.30 direct open shows login before deferred financiers/balances/stock
+  // and the background health check finish. Cases bypass the login gate, so
+  // wait for both here — otherwise a case seeding/importing immediately races
+  // boot work that can overwrite balances/counters from a stale snapshot.
+  if (booted) {
+    try {
+      await Promise.race([
+        win.eval('(async()=>{ try{ await _bootDeferred; }catch(e){} try{ await _bootHealth; }catch(e){} return true; })()'),
+        sleep(bootTimeoutMs),
+      ]);
+    } catch (_) {}
+  }
+
   // capture the app's own user-visible toasts (they carry the import result text)
   win.showToast = msg => {
     win.__toasts.push(String(msg));

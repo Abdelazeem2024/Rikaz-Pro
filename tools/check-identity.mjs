@@ -27,6 +27,9 @@ for (const rel of ['license.cjs','src-tauri/src/main.rs','src-tauri/tauri.conf.j
   if (!identity.includes(h)) problems.push(`identity ${rel} sha256 is stale — regenerate at cut, do not hand-edit`);
 }
 
+const gateLine = (identity.match(/^Gate:.*$/m) || [''])[0];
+if (!/cases [0-9]/.test(gateLine) || !/anchors \d+\/\d+/.test(gateLine))
+  problems.push('identity Gate line must record cases + anchors results, not npm alone — regenerate with --cases/--anchors');
 if (problems.length) {
   console.error('IDENTITY GATE FAILED:\n- ' + problems.join('\n- '));
   process.exit(1);

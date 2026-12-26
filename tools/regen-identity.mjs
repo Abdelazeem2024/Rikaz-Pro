@@ -2,7 +2,7 @@
 // tools/regen-identity.mjs — regenerate ARCHIVE-IDENTITY.txt hash/gate
 // lines from the shipped bytes (never hand-edit hashes). Owner-note
 // history is preserved; superseded lines are corrected here, by name.
-// Usage: node tools/regen-identity.mjs --gate=458/458
+// Usage: node tools/regen-identity.mjs --gate=458/458 --cases=376/376 --anchors=421/421
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,8 +10,12 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const gateArg = (process.argv.find(a => a.startsWith('--gate=')) || '').slice(7);
-if (!/^\d+\/\d+$/.test(gateArg)) {
-  console.error('usage: node tools/regen-identity.mjs --gate=<pass>/<total>');
+const casesArg = (process.argv.find(a => a.startsWith('--cases=')) || '').slice(8);
+const anchorsArg = (process.argv.find(a => a.startsWith('--anchors=')) || '').slice(10);
+// 1.3.31: npm gate alone once shipped red cases (CI 1.3.30). The Gate line
+// must record every suite actually run; a cut cannot claim what it skipped.
+if (!/^\d+\/\d+$/.test(gateArg) || !/^[0-9+\-a-z\/]+$/i.test(casesArg) || !/^\d+\/\d+$/.test(anchorsArg)) {
+  console.error('usage: node tools/regen-identity.mjs --gate=<pass>/<total> --cases=<result> --anchors=<pass>/<total>');
   process.exit(1);
 }
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
@@ -20,7 +24,7 @@ const version = (read('index.html').match(/APP_VERSION\s*=\s*'([^']+)'/) || [])[
 
 let id = read('ARCHIVE-IDENTITY.txt');
 id = id.replace(/^version:.*$/m, 'version: ' + version);
-id = id.replace(/^Gate:.*$/m, 'Gate: node --test ' + gateArg + ' LF + CRLF.');
+id = id.replace(/^Gate:.*$/m, 'Gate: node --test ' + gateArg + ' LF + CRLF; cases ' + casesArg + '; anchors ' + anchorsArg + '.');
 for (const rel of ['index.html', 'license.cjs', 'src-tauri/src/main.rs',
                    'src-tauri/tauri.conf.json']) {
   const re = new RegExp('^' + rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') +

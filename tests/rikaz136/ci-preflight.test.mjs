@@ -299,3 +299,33 @@ test('every file version.mjs --check reads is copied by T17 and appVariant', () 
       assert.ok(t.includes(rel), f + ' copy list missing ' + rel + ' (version.mjs --check reads it)');
   }
 });
+
+test('1.3.31: cases lane pinned — live count, workflow steps, deleted voice files absent', async () => {
+  // CI 1.3.30: npm gate green while cases red, because they are disjoint
+  // suites. Pin the live case count so a case cannot silently park/drop,
+  // and pin the workflow steps so the cases lane cannot quietly vanish.
+  // NOTE: importing cases.mjs pulls jsdom (harness dep). CI runs the unit
+  // gate BEFORE the harness npm ci, so the count pin must not hard-import
+  // here — run.mjs itself asserts 424/48/376 on every full cases run.
+  try {
+    const { CASES } = await import('../import-regression/lib/cases.mjs');
+    assert.equal(CASES.length, 424, 'defined cases');
+    assert.equal(CASES.filter(c => c.parkedSkip).length, 48, 'parked cases');
+    assert.equal(CASES.filter(c => !c.parkedSkip).length, 376, 'live cases');
+  } catch (e) {
+    assert.match(String(e && e.message || e), /jsdom/,
+      'only a missing harness dep may skip the count pin: ' + e);
+    assert.match(read('tests/import-regression/run.mjs'),
+      /CASES\.length!==424/, 'run.mjs pins the count in the cases lane');
+  }
+  const wf = read('.github/workflows/tests.yml');
+  assert.equal((wf.match(/node --no-warnings run\.mjs/g) || []).length, 2,
+    'cases step in both money-tree jobs (Linux + Windows)');
+  assert.match(wf, /mutate\.mjs --anchors-only/, 'mutation anchors step');
+  assert.match(wf, /npm test/, 'unit gate step');
+  // Voice deleted in 1.3.30: orphan files must be gone from the repo, not
+  // merely unreferenced (ZIP cannot delete — owner deletes by path).
+  for (const rel of ['tools/fetch-espeak-engine.ps1', 'src-tauri/voice_bridge.py'])
+    assert.ok(!fs.existsSync(path.join(ROOT, rel)),
+      rel + ' still in repo — delete it on GitHub by path');
+});

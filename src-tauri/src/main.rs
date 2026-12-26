@@ -1172,17 +1172,23 @@ fn lic_prepare_writes(
                     // is parsed as a JSON object and fails to compile.
                     let extra30_used = lic_extra30_earliest(lic_num(old_rec, "extra30UsedAt"));
                     let extra30_until = if extra30_used > 0 { extra30_used + LIC_TRIAL_DAYS * LIC_DAY_MS } else { 0 };
+                    // 1.3.31: tombstone keeps the sticky revocation marker and
+                    // clock history — dropping them let a restore-without-licence
+                    // erase a revocation / rewind maxSeen.
                     let tombstone = serde_json::json!({
                         "installId": lic_str(old_rec, "installId"),
                         "legacyInstallIds": old_rec.get("legacyInstallIds").cloned().unwrap_or(serde_json::json!([])),
                         "trialStart": lic_num(old_rec, "trialStart"),
                         "lastSeen": lic_num(old_rec, "lastSeen").max(lic_now_ms()),
+                        "maxSeen": lic_num(old_rec, "maxSeen").max(lic_num(old_rec, "lastSeen")),
+                        "installSeen": lic_num(old_rec, "installSeen"),
                         "code": "",
                         "activatedAt": 0,
                         "verifiedAt": 0,
                         "verifiedExpiresAt": null,
                         "verifiedType": "",
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
+                        "revokedCodeHash": lic_str(old_rec, "revokedCodeHash"),
                         "codeReissueCount": 0,
                         "codeMachineId": "",
                         "extra30UsedAt": extra30_used,
@@ -2192,9 +2198,12 @@ fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: Str
                         "legacyInstallIds": old_rec.get("legacyInstallIds").cloned().unwrap_or(serde_json::json!([])),
                         "trialStart": lic_num(old_rec, "trialStart"),
                         "lastSeen": lic_num(old_rec, "lastSeen").max(lic_now_ms()),
+                        "maxSeen": lic_num(old_rec, "maxSeen").max(lic_num(old_rec, "lastSeen")),
+                        "installSeen": lic_num(old_rec, "installSeen"),
                         "code": "", "activatedAt": 0, "verifiedAt": 0,
                         "verifiedExpiresAt": null, "verifiedType": "",
                         "hw": lic_sanitize_hw(old_rec.get("hw")),
+                        "revokedCodeHash": lic_str(old_rec, "revokedCodeHash"),
                         "codeReissueCount": 0, "codeMachineId": "",
                         "extra30UsedAt": extra30_used, "extra30Until": extra30_until,
                     });

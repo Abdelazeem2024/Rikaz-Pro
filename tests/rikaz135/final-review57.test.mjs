@@ -124,9 +124,12 @@ test('57-acct2 custody report: damaged separate, excess unload/transfer named an
     loadedToday: comp.loadedToday, oldRows: comp.oldRows, damagedRows: comp.damagedRows,
     excessRows: comp.excessRows, deductions: comp.deductions, rows: comp.rows,
     warnings: comp.warnings });
-  assert.match(txt, /تالف\/عينة في العربية/);
-  assert.match(txt, /زيادة مرفوضة/);
+  // owner 2026-12-26: only new/deduct/in-car sections; excess stays named
+  // inside the deduct line and in warnings, never a fourth section.
+  assert.ok(!txt.includes('تالف/عينة في العربية'),'no damaged section');
+  assert.ok(!txt.includes('زيادة مرفوضة'),'no excess section');
   assert.match(txt, /منها زيادة 4 لم تُضف للمخزون/);
+  assert.match(txt, /يتجاوز العهدة السليمة/,'excess warning retained');
   // ledger agrees
   const bal = C.acctCustodyBalanceOf({ custodyMoves: moves, invoices: [], returns,
     clients: book().clients }, 7, 100, '2026-01-03');

@@ -60,22 +60,22 @@ test('report order + separator + reconciliation (old + new - today net = total)'
     loadedToday: c.loadedToday, oldRows: c.oldRows, rows: c.rows, warnings: c.warnings });
   const iHead = text.indexOf('المندوب: أحمد');
   const iNew = text.indexOf('البضاعة الجديدة المحمّلة اليوم');
-  const iSep = text.indexOf(C.CUSTODY_SEP);
-  const iOld = text.indexOf('البضاعة القديمة اللي كانت في العربية');
+  const iDed = text.indexOf('خصم من العهدة اليوم (بدون فاتورة)');
   const iTot = text.indexOf('اللي في العربية دلوقتي');
-  assert.ok(iHead >= 0 && iHead < iNew && iNew < iSep && iSep < iOld && iOld < iTot,
-    'WhatsApp order: header < new < separator < old < total\n' + text);
-  assert.ok(C.CUSTODY_SEP.length >= 30 && /^─+$/.test(C.CUSTODY_SEP), 'WhatsApp separator is a long ─ line');
+  assert.ok(iHead >= 0 && iHead < iNew && iNew < iDed && iDed < iTot,
+    'owner 2026-12-26 order: header < new < deduct < in-car\n' + text);
+  assert.ok(!text.includes('البضاعة القديمة') && !text.includes('تسويات اليوم'),
+    'only the three owner sections');
   assert.ok(!/جنيه|عمولة|رصيد/.test(text), 'no prices/balances/commission in WhatsApp text');
 
   // screen/print builder: same order, full-width separator element between sections
   const fn = html.slice(html.indexOf('function custodyReportHtml'), html.indexOf('async function custodyRenderPage'));
   const sNew = fn.indexOf('البضاعة الجديدة المحمّلة اليوم');
-  const sSep = fn.indexOf('<hr');
-  const sOld = fn.indexOf('البضاعة القديمة اللي كانت في العربية');
+  const sDed = fn.indexOf('خصم من العهدة اليوم (بدون فاتورة)');
   const sTot = fn.indexOf('اللي في العربية دلوقتي');
-  assert.ok(sNew >= 0 && sNew < sSep && sSep < sOld && sOld < sTot, 'screen/print order');
-  assert.match(fn, /<hr[^>]*width:100%/, 'full-width separator line');
+  assert.ok(sNew >= 0 && sNew < sDed && sDed < sTot, 'screen/print owner order');
+  assert.ok(!fn.includes('البضاعة القديمة') && !fn.includes('تسويات اليوم'),
+    'screen/print only the three owner sections');
   assert.match(html, /<th>الصنف<\/th><th>الكمية<\/th>/, 'columns item/qty');
   assert.match(html, /openPrintWin\(document\.getElementById\('custRepOut'\)\.innerHTML,'report'/,
     'print reuses the same rendered report (same order) via existing print sizes');

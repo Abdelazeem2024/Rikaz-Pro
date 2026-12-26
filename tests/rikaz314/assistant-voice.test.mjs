@@ -27,14 +27,20 @@ test('assistant answers are program text directly, data cached per DATA_VER',()=
   assert.match(html,/DATA_VER[^\n]*td\(\)/,'cache keyed by data version + day');
 });
 
-test('boot health check mirrors rebuildAllBalances (collections/openings/cash)', () => {
+test('health + light checks share one fresh-balance aggregation (collections/openings/cash)', () => {
   const html = read('index.html');
   const rust = read('src-tauri/src/main.rs');
   // invoice 1000 + collection 400 must stay 600 owed after boot health
   assert.match(html, /idbCursorAggregate\('collections'/);
   assert.match(html, /idbCursorAggregate\('openings'/);
-  assert.match(html, /b\.cashRefunded = n2\(\(b\.cashRefunded\|\|0\) \+ n2\(ret\.cashRefunded\|\|0\)\)/);
+  assert.match(html, /b\.cashRefunded=n2\(b\.cashRefunded\+n2\(ret\.cashRefunded\|\|0\)\)/);
   assert.match(html, /cashRefunded:fb\.cashRefunded\|\|0,opening:fb\.opening\|\|0/);
+  // 1.3.31: one shared path — light check cannot drift from health again,
+  // both queued single-flight and stale-snapshot guarded by DATA_VER.
+  assert.equal((html.match(/idbCursorAggregate\('collections'/g)||[]).length,1);
+  assert.match(html,/function runLightCheck\(\)\{ return _balCheckQueued\(_runLightCheckInner\); \}/);
+  assert.match(html,/function runHealthCheck\(silent=false\)\{ return _balCheckQueued/);
+  assert.match(html,/DATA_VER!==verAtStart/);
   // hardware fingerprint: early start + single-flight, no double WMI
   assert.match(rust, /static READ_LOCK/);
   assert.match(rust, /std::thread::spawn\(\|\| \{ let _ = hw_read_blocking\(\); \}\);/);

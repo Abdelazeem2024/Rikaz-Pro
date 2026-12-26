@@ -309,8 +309,10 @@ export class KvBackend {
             let rec = {}; try { rec = JSON.parse(old.data); } catch (_) {}
             const tomb = { installId: rec.installId || '', legacyInstallIds: rec.legacyInstallIds || [],
               trialStart: rec.trialStart || 0, lastSeen: Math.max(rec.lastSeen || 0, Date.now()),
+              maxSeen: Math.max(rec.maxSeen || 0, rec.lastSeen || 0), installSeen: rec.installSeen || 0,
               code: '', activatedAt: 0, verifiedAt: 0, verifiedExpiresAt: null, verifiedType: '',
-              hw: rec.hw || [], codeReissueCount: 0, codeMachineId: '', extra30UsedAt: rec.extra30UsedAt || 0, extra30Until: rec.extra30UsedAt ? rec.extra30UsedAt + 30*86400000 : 0 };
+              hw: rec.hw || null, revokedCodeHash: rec.revokedCodeHash || '',
+              codeReissueCount: 0, codeMachineId: '', extra30UsedAt: rec.extra30UsedAt || 0, extra30Until: rec.extra30UsedAt ? rec.extra30UsedAt + 30*86400000 : 0 };
             this._applyOp({ op: 'put', store: 'license', id: 'main', data: JSON.stringify(tomb) });
           } else this._applyOp({ op: 'delete', store: 'license', id: 'main' });
         } else this._applyOp({ op: r.op, store: r.store, id: r.id, data: r.data });

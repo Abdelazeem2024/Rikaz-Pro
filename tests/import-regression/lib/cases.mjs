@@ -1300,11 +1300,11 @@ function staticRustCases() {
         const src = fs.readFileSync(path.join(ctx.appDir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
         // structural half: the overdue rule is assigned in exactly one place, inside acctAging,
         // and both the boot alert and genOverdue read that same function (lateOf delegates to it).
-        const assigns = (src.match(/overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days/g) || []).length;
+        const assigns = (src.match(/overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days/g) || []).length;
         const defStart = src.indexOf('function acctAging(');
         const defEnd = src.indexOf('\nfunction ', defStart + 10);
         const body = src.slice(defStart, defEnd > 0 ? defEnd : src.length);
-        const inBody = (body.match(/overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days/g) || []).length;
+        const inBody = (body.match(/overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days/g) || []).length;
         const agingCalls = (src.match(/acctAging\(book,td\(\),(90|days)\)/g) || []).length;
         const lateDelegates = /function lateOf\([\s\S]{0,600}?acctAging\(book,asOf,days\)/.test(src);
         ctx.check('the overdue rule lives in exactly one place, inside acctAging',
@@ -2420,7 +2420,7 @@ function staticRustCases() {
           await idbPutSettings(C.settings);
           document.getElementById('loginUser').value='admin';
           document.getElementById('loginPass').value='login-secret';
-          doLogin();
+          await doLogin(); // 1.3.30: login gates on deferred boot figures
           const appOpen=document.getElementById('app').style.display!=='none';
           const ask=async(p)=>{ pwLock(); pwGateOpen('ask'); document.getElementById('pwGate1').value=p; document.getElementById('pwGate2').value=''; await pwGateSubmit(); return { unlocked:_pwUnlocked, err:String((document.getElementById('pwGateErr')||{}).textContent||'') }; };
           const withLogin=await ask('login-secret');
@@ -2652,9 +2652,9 @@ function staticRustCases() {
           await genOverdue();
           const el=document.getElementById('rOverdueOut');
           // genOverdue now prints three tables (age buckets, overdue, idle) plus a frozen line;
-          // the overdue table is the one headed العميل/أقدم حركة مفتوحة, not every tbody row.
+          // the overdue table is the one headed العميل/منذ آخر فاتورة, not every tbody row.
           const tables=[...el.querySelectorAll('table')];
-          const overdueTbl=tables.find(t=>/أقدم حركة مفتوحة/.test(t.textContent||''));
+          const overdueTbl=tables.find(t=>/منذ آخر فاتورة/.test(t.textContent||''));
           const rows=overdueTbl?[...overdueTbl.querySelectorAll('tbody tr')].map(tr=>tr.textContent.replace(/\\s+/g,' ').trim()):[];
           const head=String(el.textContent||'');
           const m=head.match(/متأخرون \\(([0-9٠-٩]+)\\)/);

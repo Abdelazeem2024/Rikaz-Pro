@@ -355,6 +355,8 @@ img{max-width:100%}
 .rem-when{display:inline-flex;gap:7px;align-items:center;font-size:.95rem;font-weight:900;background:rgba(93,70,48,.92);color:#ffe9c4;border-radius:999px;padding:6px 18px;box-shadow:0 4px 10px rgba(93,70,48,.4)}
 .rem-rel{font-size:.8rem;font-weight:800;color:#8a4b1d;margin-top:6px;text-align:center}
 .rem-acts{display:flex;gap:8px;margin-top:10px}
+.rem-del{position:absolute;top:10px;left:48px;z-index:4;background:rgba(217,43,43,.14);border:1px solid rgba(217,43,43,.5);border-radius:999px;width:38px;height:38px;font-size:1.05rem;cursor:pointer;line-height:1}
+.rem-del:hover{background:rgba(217,43,43,.3)}
 .rem-form{transform:rotate(0)}
 .rem-form textarea{background:rgba(255,255,255,.45);border:1px dashed rgba(122,92,46,.45);border-radius:10px;padding:6px 12px;font-family:'Cairo',sans-serif;font-size:1.05rem;font-weight:700;line-height:32px;color:#3a2a1a;resize:vertical}
 .rem-form input[type=date],.rem-form input[type=time]{background:rgba(255,255,255,.7);border:1px solid rgba(122,92,46,.45);border-radius:999px;padding:7px 14px;font-family:'Cairo',sans-serif;font-weight:800;color:#3a2a1a}
@@ -427,6 +429,7 @@ img{max-width:100%}
     <div id="waPdfSaved" style="display:none;margin-bottom:8px;word-break:break-all"></div>
     <div class="br" style="margin-top:12px">
       <button class="btn bg" id="waOpenBtn" data-fn-click="waOpenNow">إرسال واتساب — الملف مرفق</button>
+      <button class="btn bb" id="waFallbackBtn" data-fn-click="waOpenFallbackNow">فتح واتساب فقط</button>
       <button class="btn bb" id="waSaveBtn" data-fn-click="waSavePdfOnly">حفظ PDF فقط</button>
       <button class="btn bb" id="waRevealBtn" data-fn-click="waRevealPdf" disabled>فتح مكان الملف</button>
       <button class="btn bo" data-fn-click="waCloseModal">إلغاء</button>
@@ -1241,7 +1244,7 @@ img{max-width:100%}
             <div class="fg"><label>المندوب</label><select class="fc" id="rOverdueDl"><option value="">-- الكل --</option></select></div>
           </div>
           <div class="br"><button class="btn bg" data-act-click="138">عرض</button><button class="btn bgo" data-act-click="139">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rOverdueOut"]'>💬 واتساب</button></div>
-          <div class="rep-wrap"><div id="rOverdueOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genOverdue","rOverdueOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="lastActivity" data-fn-change="repColsChanged" data-args-change='["genOverdue","rOverdueOut"]'> آخر نشاط</label></div></div>
+          <div class="rep-wrap"><div id="rOverdueOut"></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-balance">
           <div class="card-title">💰 تقرير الأرصدة التفصيلي</div>
@@ -5851,12 +5854,26 @@ function acctAging(book,asOf,thresholdDays){
     const dates=[...invs,...rets,...adjs,...cols,...opens].map(r=>isoDate(r.date)).filter(d=>d&&d<=as).sort();
     const lastActivity=dates.length?dates[dates.length-1]:null;
     const lastAge=lastActivity?acctAgeDays(lastActivity,as):null;
+    // Owner 2026-12-26: overdue counts from the LAST invoice — a new
+    // invoice resets the count to 0,1,2...; period 30 = last invoice
+    // more than 30 days ago, with no upper bound (30..infinity).
+    // Reversal invoices and reversed originals are not live invoices.
+    // A debtor who never had an invoice counts from his oldest open
+    // movement so opening debt never vanishes from the report.
+    const _revIds=new Set(invs.filter(i=>i&&i.kind==='reversal'&&i.reversalOf!=null)
+      .map(i=>acctKey(i.reversalOf)));
+    const _invDates=invs.filter(i=>i&&i.kind!=='reversal'&&!_revIds.has(acctKey(i.id)))
+      .map(i=>isoDate(i.date)).filter(d=>d&&d<=as).sort();
+    const lastInvoice=_invDates.length?_invDates[_invDates.length-1]:null;
+    const daysSinceLastInvoice=lastInvoice?acctAgeDays(lastInvoice,as):null;
+    const overdueAge=daysSinceLastInvoice!==null?daysSinceLastInvoice:oldestAge;
     const balance=fifo.balance, _fd=c?acctFreezeDate(c):null, frozen=!!(_fd&&_fd<=as);
     rows.push({clientId:c?c.id:acctId(k),key:k,name:c?c.name:('عميل يتيم ('+k+')'),
       orphan:!c,frozen,delegateId:c?acctId(c.delegateId):null,route:c?(c.route||''):'',
       balance,debit:Math.max(0,balance),credit:Math.max(0,-balance),
       buckets,openRows:fifo.rows,oldestAge,oldestDate,lastActivity,lastAge,
-      overdue:!frozen&&balance>0&&oldestAge!==null&&oldestAge>days,
+      lastInvoice,daysSinceLastInvoice,overdueAge,
+      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,
       noMovement:!frozen&&balance<=0&&lastAge!==null&&lastAge>days});
   }
   const sumBuckets=rs=>{ const t={d0_30:0,d31_60:0,d61_90:0,d90p:0};
@@ -7357,6 +7374,15 @@ function licRestorePlan(device,file,opts){
     verifiedType: codeOk?String(o.codeType||''):(keepDevice?String(dev.verifiedType||''):''),
     hw: codeOk?{fingerprint:String(o.matchedHw||''),source:'',sources:{},at:now}
       :(keepDevice&&dev.hw?dev.hw:null),
+    // 1.3.31: canonical licence row shape everywhere (restore plan, licInit,
+    // Rust transition, tombstones). Omitting revokedCodeHash made every
+    // restore verification report a false licence diff (CI F2/S1); a file
+    // marker is never trusted — only this device's sticky marker travels.
+    revokedCodeHash:String(dev.revokedCodeHash||''),
+    codeReissueCount:codeOk?(Number(o.codeReissueCount)||0)
+      :(keepDevice?(Number(dev.codeReissueCount)||0):0),
+    codeMachineId:codeOk?String(o.codeMachineId||'')
+      :(keepDevice?String(dev.codeMachineId||''):'') ,
     // 1.3.26: a file marker never grants an active period (editable text);
     // only the device marker, or an already-expired file tombstone, travels.
     extra30UsedAt:(()=>{const d=pos(dev.extra30UsedAt),f=pos(fil.extra30UsedAt);
@@ -7488,7 +7514,20 @@ async function licPersist(){
     const back=await idbGet('license','main');
     db=!!back && String(back.code||'')===String(LICREC.code||'')
       && String(back.installId||'')===String(LICREC.installId||'');
-    if(db&&back){ LICREC.extra30UsedAt=Number(back.extra30UsedAt)||0; LICREC.extra30Until=Number(back.extra30Until)||0; delete LICREC.extra30Code; }
+    if(db&&back){ LICREC.extra30UsedAt=Number(back.extra30UsedAt)||0; LICREC.extra30Until=Number(back.extra30Until)||0; delete LICREC.extra30Code;
+      // Rust is authoritative for these fields; mirror exactly what it stored,
+      // never a stale JS copy (revocation marker / reissue identity / verified cache).
+      LICREC.revokedCodeHash=String(back.revokedCodeHash||'');
+      LICREC.codeReissueCount=Number(back.codeReissueCount)||0;
+      LICREC.codeMachineId=String(back.codeMachineId||'');
+      if(back.verifiedAt!==undefined) LICREC.verifiedAt=Number(back.verifiedAt)||0;
+      if(back.verifiedExpiresAt!==undefined) LICREC.verifiedExpiresAt=back.verifiedExpiresAt;
+      if(back.verifiedType!==undefined) LICREC.verifiedType=String(back.verifiedType||'');
+      if(back.hw!==undefined) LICREC.hw=back.hw;
+      if(Number(back.trialStart)>0) LICREC.trialStart=Number(back.trialStart);
+      if(Number(back.lastSeen)>0) LICREC.lastSeen=Number(back.lastSeen);
+      if(Number(back.maxSeen)>0) LICREC.maxSeen=Math.max(Number(LICREC.maxSeen)||0,Number(back.maxSeen));
+      if(Number(back.installSeen)>0) LICREC.installSeen=Number(back.installSeen); }
     if(!db) error='read-back mismatch';
   }catch(e){ error=String((e&&e.message)||e); console.warn('[LIC] db',e); }
   // Anchor outside app data (%PROGRAMDATA%\RikazPro, Rust-side fallback to
@@ -7548,7 +7587,15 @@ async function licInit(opts){
           sources:licSanitizeSources(h.sources),at:Number(h.at)||0}:null; })(),
       extra30UsedAt:(()=>{const v=[num(rec&&rec.extra30UsedAt),num(ls&&ls.extra30UsedAt),num(anchor&&anchor.extra30UsedAt)].filter(x=>x&&x<=now+2*LIC_DAY);return v.length?Math.min(...v):0;})(),
       extra30Until:(()=>{const v=[num(rec&&rec.extra30UsedAt),num(ls&&ls.extra30UsedAt),num(anchor&&anchor.extra30UsedAt)].filter(x=>x&&x<=now+2*LIC_DAY);return v.length?Math.min(...v)+LIC_TRIAL_DAYS*LIC_DAY:0;})(),
-      revokedCodeHash:String((rec&&rec.revokedCodeHash)||(ls&&ls.revokedCodeHash)||'')
+      revokedCodeHash:String((rec&&rec.revokedCodeHash)||(ls&&ls.revokedCodeHash)||''),
+      codeReissueCount:(()=>{const v=Number((rec&&rec.codeReissueCount)??(ls&&ls.codeReissueCount));
+        if(Number.isFinite(v)&&v>0) return v;
+        const f=licCodeFields(base.code||(other&&other.code)||(anchor&&anchor.code)||'');
+        return f?(Number(f.reissueCount)||0):0;})(),
+      codeMachineId:(()=>{const v=String((rec&&rec.codeMachineId)||(ls&&ls.codeMachineId)||'');
+        if(v) return v;
+        const f=licCodeFields(base.code||(other&&other.code)||(anchor&&anchor.code)||'');
+        return f?String(f.machineId||''):'';})()
     };
     // Chaos2: monotonic max-seen — never erased/backward. lastSeen repairs
     // only on an absurd forward-jump correction (licClockPlan); maxSeen stays.
@@ -7563,7 +7610,7 @@ async function licInit(opts){
       // never fabricate a fresh trial over old shop data.
       const hadEvidence=!!(rec||ls||anchor||(opts&&opts.shopData));
       const t=Date.now();
-      LICREC={installId:licHex32(),trialStart:hadEvidence?t-31*LIC_DAY:t,lastSeen:t,maxSeen:t,installSeen:t,code:'',activatedAt:0,extra30UsedAt:0,extra30Until:0,revokedCodeHash:''};
+      LICREC={installId:licHex32(),legacyInstallIds:[],trialStart:hadEvidence?t-31*LIC_DAY:t,lastSeen:t,maxSeen:t,installSeen:t,code:'',activatedAt:0,verifiedAt:0,verifiedExpiresAt:null,verifiedType:'',hw:null,extra30UsedAt:0,extra30Until:0,revokedCodeHash:'',codeReissueCount:0,codeMachineId:''};
     }
   }
   try{ LICREV=await idbGet('revocations','main'); }catch(e){ LICREV=null; }
@@ -7962,59 +8009,105 @@ async function _readsLookComplete(counts){
   return {ok:true};
 }
 
-async function runLightCheck() {
+// 1.3.31: ONE fresh-balance aggregation for the boot health check and the
+// 30-minute light check, mirroring rebuildAllBalances exactly (invoices,
+// returns net of cash refunded, adjustments, collections, client openings;
+// standalone adjustments excluded; acctId-normalized keys). 1.3.30 fixed
+// the health copy and missed the light copy, which kept overwriting BAL
+// without collections/openings every 30 minutes (invoice 1000 + collection
+// 400 reverted from 600 owed toward 1000). One shared path: no copy to miss.
+let _balCheckChain=Promise.resolve();
+function _balCheckQueued(fn){
+  const run=_balCheckChain.then(fn,fn);
+  _balCheckChain=run.catch(()=>{});
+  return run;
+}
+async function _freshBalances(onInvoice){
+  const freshBAL=new Map();
+  const counts={invoices:0,returns:0,adjustments:0,collections:0,openings:0};
+  let maxNum=0;
+  const ensure=cid=>{ const k=acctId(cid);
+    if(!freshBAL.has(k)) freshBAL.set(k,{sales:0,paid:0,returns:0,adjustments:0,cashRefunded:0,opening:0});
+    return freshBAL.get(k); };
+  await idbCursorAggregate('invoices',(inv,_)=>{
+    counts.invoices++;
+    if(Number(inv.num)>maxNum) maxNum=Number(inv.num);
+    const b=ensure(inv.clientId);
+    b.sales=n2(b.sales+n2(inv.net)); b.paid=n2(b.paid+n2(inv.paid));
+    if(onInvoice) onInvoice(inv);
+    return _;
+  },null);
+  await idbCursorAggregate('returns',(ret,_)=>{
+    counts.returns++;
+    const b=ensure(ret.clientId);
+    b.returns=n2(b.returns+retNet(ret));
+    b.cashRefunded=n2(b.cashRefunded+n2(ret.cashRefunded||0));
+    return _;
+  },null);
+  await idbCursorAggregate('adjustments',(adj,_)=>{
+    counts.adjustments++;
+    if(adj.clientId===null||adj.clientId===undefined||adj.clientId==='') return _; // ACCT184-1
+    const b=ensure(adj.clientId);
+    b.adjustments=n2(b.adjustments+adjNet(adj));
+    return _;
+  },null);
+  await idbCursorAggregate('collections',(c,_)=>{
+    counts.collections++;
+    const b=ensure(c.clientId);
+    b.paid=n2(b.paid+n2(c.amount));
+    return _;
+  },null);
+  await idbCursorAggregate('openings',(o,_)=>{
+    counts.openings++;
+    if(o.openingType!=='client') return _;
+    const b=ensure(o.clientId);
+    b.opening=n2(b.opening+n2(o.amount));
+    return _;
+  },null);
+  return {freshBAL,counts,maxNum};
+}
+function _applyFreshBalances(freshBAL){
+  let fixed=0;
+  const fields=['sales','paid','returns','adjustments','cashRefunded','opening'];
+  freshBAL.forEach((fb,cid)=>{
+    const cb=BAL.get(cid)||{sales:0,paid:0,returns:0,adjustments:0,cashRefunded:0,opening:0};
+    if(fields.some(f=>Math.abs(n2(fb[f])-n2(cb[f]))>0.01)){
+      BAL.set(cid,{sales:fb.sales,paid:fb.paid,returns:fb.returns||0,
+        adjustments:fb.adjustments||0,cashRefunded:fb.cashRefunded||0,opening:fb.opening||0});
+      fixed++;
+    }
+  });
+  // A BAL row with no documents behind it is stale (deleted/imported away):
+  // zero it fully — adjustments/openings are in freshBAL when they exist.
+  BAL.forEach((cb,cid)=>{
+    if(!freshBAL.has(cid)&&fields.some(f=>n2(cb[f])!==0)){
+      BAL.set(cid,{sales:0,paid:0,returns:0,adjustments:0,cashRefunded:0,opening:0});
+      fixed++;
+    }
+  });
+  if(fixed&&typeof _bumpData==='function') _bumpData();
+  return fixed;
+}
+
+function runLightCheck(){ return _balCheckQueued(_runLightCheckInner); }
+async function _runLightCheckInner() {
   try {
-    const freshBAL = new Map();
-    const seenN = {invoices:0, returns:0, adjustments:0};
-    await idbCursorAggregate('invoices', (inv,_) => {
-      seenN.invoices++;
-      if (!freshBAL.has(inv.clientId)) freshBAL.set(inv.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-      const b = freshBAL.get(inv.clientId);
-      b.sales = n2(b.sales + n2(inv.net)); b.paid = n2(b.paid + n2(inv.paid)); return _;
-    }, null);
-    if (idb.objectStoreNames.contains('returns')) {
-      await idbCursorAggregate('returns', (ret,_) => {
-        seenN.returns++;
-        if (!freshBAL.has(ret.clientId)) freshBAL.set(ret.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(ret.clientId);
-        if (b.returns===undefined) b.returns=0;
-        if (b.cashRefunded===undefined) b.cashRefunded=0;
-        b.returns = n2(b.returns + retNet(ret));
-        b.cashRefunded = n2(b.cashRefunded + n2(ret.cashRefunded||0)); return _;
-      }, null);
-    }
-    // ✅ تصحيح جوهري: تضمين التسويات ضمن إعادة البناء — كانت مفقودة تماماً وبيمسحها الفحص كل 30 دقيقة
-    if (idb.objectStoreNames.contains('adjustments')) {
-      await idbCursorAggregate('adjustments', (adj,_) => {
-        seenN.adjustments++;
-        if (adj.clientId===null||adj.clientId===undefined||adj.clientId==='') return _; // ACCT184-1
-        if (!freshBAL.has(adj.clientId)) freshBAL.set(adj.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(adj.clientId);
-        if (b.adjustments===undefined) b.adjustments=0;
-        b.adjustments = n2(b.adjustments + adjNet(adj)); return _;
-      }, null);
-    }
-    const chk = await _readsLookComplete(seenN);
+    const verAtStart=DATA_VER;
+    const {freshBAL,counts,maxNum}=await _freshBalances(null);
+    const chk=await _readsLookComplete(counts);
     if (!chk.ok) { console.warn('[LightCheck] ' + chk.reason); return; }   // E40
-    // A7: تصحيح عدّاد الفواتير يقع بعد بوابة الاكتمال، فلا يتحرك العدّاد من قراءة ناقصة
-    const maxNum = await idbCursorAggregate('invoices',(inv,m) => Math.max(m,inv.num), 0);
-    // R-071 follow-up: a repair that writes only the settings row is undone at the next boot, when counterLoad puts
-    // the counter row back over it. The repair writes both, in one transaction, so the row and the boot cache
-    // cannot disagree.
+    // Data changed while scanning (save/import/edit): the snapshot is stale.
+    // Never overwrite newer balances/counter with it; the next check rescans.
+    if(DATA_VER!==verAtStart){ console.warn('[LightCheck] data changed during scan — skipped'); return; }
     if (maxNum >= C.settings.nextInvNum) {
       await saveDoc({settingsPatch:{nextInvNum:maxNum+1},counterOps:[counterOp('nextInvNum',maxNum+1)]}); }
-    let fixed = 0;
-    freshBAL.forEach((fb,cid) => {
-      const cb = BAL.get(cid)||{sales:0,paid:0,returns:0,adjustments:0};
-      if (Math.abs(fb.sales-cb.sales)>0.01||Math.abs(fb.paid-cb.paid)>0.01||Math.abs((fb.returns||0)-(cb.returns||0))>0.01||Math.abs((fb.adjustments||0)-(cb.adjustments||0))>0.01) {
-        BAL.set(cid,{sales:fb.sales,paid:fb.paid,returns:fb.returns||0,adjustments:fb.adjustments||0}); fixed++;
-      }
-    });
+    const fixed=_applyFreshBalances(freshBAL);
     if (fixed>0) console.log(`[LightCheck] تصحيح ${esc(fixed)} رصيد`);
   } catch(e) { console.warn('[LightCheck]', e.message); }
 }
 
-async function runHealthCheck(silent=false) {
+function runHealthCheck(silent=false){ return _balCheckQueued(()=>_runHealthCheckInner(silent)); }
+async function _runHealthCheckInner(silent=false) {
   // B2–B5: legacy accounting violations are quarantined and named, never silently deleted.
   try{
     const _book=await acctLoadBook();
@@ -8029,82 +8122,34 @@ async function runHealthCheck(silent=false) {
   const t0 = Date.now();
   const issues=[], fixes=[], info=[]; const orphIds=[];
   try {
-    const cids = new Set(C.clients.map(c=>c.id));
-    const freshBAL = new Map();
+    const verAtStart=DATA_VER;
+    const cids = new Set(C.clients.map(c=>acctId(c.id)));
     const mathErrNums = []; const seenNums = new Map();
-    let orphI=0, invCount=0, maxI=0, retCount=0, adjCount=0;
-    await idbCursorAggregate('invoices', (inv,_) => {
-      invCount++; maxI = Math.max(maxI, inv.num);
-      if (!freshBAL.has(inv.clientId)) freshBAL.set(inv.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-      const b = freshBAL.get(inv.clientId);
-      b.sales = n2(b.sales+n2(inv.net)); b.paid = n2(b.paid+n2(inv.paid));
-      const calcNet = n2((inv.items||[]).reduce((s,it)=>s+n2(it.total),0));
+    let orphI=0;
+    const {freshBAL,counts,maxNum:maxI}=await _freshBalances(inv=>{
+      const calcNet = n2((inv.items||[]).reduce((sum,it)=>sum+n2(it.total),0));
       if (Math.abs(calcNet-n2(inv.net))>0.02) mathErrNums.push('INV-'+inv.num);
-      if (!cids.has(inv.clientId)) { orphI++; orphIds.push({id:inv.id, num:inv.num, date:inv.date, net:inv.net}); }
+      if (!cids.has(acctId(inv.clientId))) { orphI++; orphIds.push({id:inv.id, num:inv.num, date:inv.date, net:inv.net}); }
       seenNums.set(inv.num,(seenNums.get(inv.num)||0)+1);
-      return _;
-    }, null);
-    if (idb.objectStoreNames.contains('returns')) {
-      await idbCursorAggregate('returns', (ret,_) => {
-        retCount++;
-        if (!freshBAL.has(ret.clientId)) freshBAL.set(ret.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(ret.clientId);
-        b.returns = n2((b.returns||0) + retNet(ret));   // MB5: نفس قاعدة الرصيد في فحص الإقلاع
-        b.cashRefunded = n2((b.cashRefunded||0) + n2(ret.cashRefunded||0));
-        return _;
-      }, null);
-    }
-    // ✅ تصحيح جوهري: تضمين التسويات ضمن إعادة بناء الأرصدة — كانت مفقودة تماماً ويمسحها الفحص كل مرة يشتغل
-    if (idb.objectStoreNames.contains('adjustments')) {
-      await idbCursorAggregate('adjustments', (adj,_) => {
-        adjCount++;
-        if (adj.clientId===null||adj.clientId===undefined||adj.clientId==='') return _; // ACCT184-1
-        if (!freshBAL.has(adj.clientId)) freshBAL.set(adj.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(adj.clientId);
-        b.adjustments = n2((b.adjustments||0) + adjNet(adj));
-        return _;
-      }, null);
-    }
-    // 1.3.30: collections + client openings are part of the balance
-    // (rebuildAllBalances); omitting them here overwrote BAL with a
-    // paid/opening of zero at every boot — invoice 1000 + collection
-    // 400 read back as 1000 owed instead of 600.
-    if (idb.objectStoreNames.contains('collections')) {
-      await idbCursorAggregate('collections', (c,_) => {
-        if (!freshBAL.has(c.clientId)) freshBAL.set(c.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(c.clientId);
-        b.paid = n2(b.paid + n2(c.amount));
-        return _;
-      }, null);
-    }
-    if (idb.objectStoreNames.contains('openings')) {
-      await idbCursorAggregate('openings', (o,_) => {
-        if (o.openingType!=='client') return _;
-        if (!freshBAL.has(o.clientId)) freshBAL.set(o.clientId,{sales:0,paid:0,returns:0,adjustments:0});
-        const b = freshBAL.get(o.clientId);
-        b.opening = n2((b.opening||0) + n2(o.amount));
-        return _;
-      }, null);
-    }
-    info.push(`فواتير: ${esc(invCount)} | مرتجعات: ${esc(retCount)} | تسويات: ${esc(adjCount)} | عملاء: ${C.clients.length}`);
+    });
+    info.push(`فواتير: ${esc(counts.invoices)} | مرتجعات: ${esc(counts.returns)} | تسويات: ${esc(counts.adjustments)} | عملاء: ${C.clients.length}`);
     // E40: فحص القراءة قبل أي تصحيح جماعي — ولا تصحيح صامت
-    const chk = await _readsLookComplete({invoices:invCount, returns:retCount, adjustments:adjCount});
+    const chk = await _readsLookComplete(counts);
     if (!chk.ok) {
       issues.push('❌ ' + chk.reason);
       info.push('لم تُعدَّل أي أرصدة بسبب القراءة الناقصة');
       throw { _stop: chk.reason };
     }
+    // Background boot health must never overwrite a save/import that landed
+    // while it scanned: stale snapshot applies nothing.
+    const stale=DATA_VER!==verAtStart;
     let balFixed=0;
-    freshBAL.forEach((fb,cid) => {
-      const cb = BAL.get(cid)||{sales:0,paid:0,returns:0,adjustments:0};
-      if (Math.abs(fb.sales-cb.sales)>0.01||Math.abs(fb.paid-cb.paid)>0.01||Math.abs((fb.returns||0)-(cb.returns||0))>0.01||Math.abs((fb.adjustments||0)-(cb.adjustments||0))>0.01||Math.abs((fb.cashRefunded||0)-(cb.cashRefunded||0))>0.01||Math.abs((fb.opening||0)-(cb.opening||0))>0.01) {
-        BAL.set(cid,{sales:fb.sales,paid:fb.paid,returns:fb.returns||0,adjustments:fb.adjustments||0,cashRefunded:fb.cashRefunded||0,opening:fb.opening||0}); balFixed++;
-      }
-    });
-    // ✅ تصحيح: عميل رصيده الوحيد تسوية (بدون فواتير/مرتجعات) لا يُصفَّر — كان الخطأ الأساسي
-    BAL.forEach((cb,cid)=>{if(!freshBAL.has(cid)&&(n2(cb.sales)!==0||n2(cb.paid)!==0||n2(cb.returns||0)!==0||n2(cb.adjustments||0)!==0||n2(cb.cashRefunded||0)!==0||n2(cb.opening||0)!==0)){BAL.set(cid,{sales:0,paid:0,returns:0,adjustments:cb.adjustments||0,cashRefunded:0,opening:cb.opening||0});balFixed++;}});
+    if(stale){
+      info.push('تغيّرت البيانات أثناء الفحص — لم تُطبَّق تصحيحات من لقطة قديمة');
+    }else{
+      balFixed=_applyFreshBalances(freshBAL);
+    }
     if (balFixed>0) fixes.push(`✅ تصحيح أرصدة ${esc(balFixed)} عميل (شامل المرتجعات والتسويات)`);
-    // a balance the health check actually changed must show in the strip, not only in the log
     if (balFixed>0) notifyPush({key:'health-balance',kind:'health',number:balFixed,sev:'warn',title:'فحص السلامة صحّح أرصدة '+balFixed+' عميل',
       detail:'أُعيد احتساب الرصيد. راجع سجل الفحص في الإعدادات.',
       target:{type:'settings',label:'فتح فحص السلامة'}});
@@ -8112,9 +8157,7 @@ async function runHealthCheck(silent=false) {
     if (orphI) issues.push(`❌ ${esc(orphI)} فاتورة بدون عميل صالح (العميل محذوف) — اضغط "عرض وحذف" أدناه`);
     const dups=[...seenNums.entries()].filter(([,c])=>c>1);
     if (dups.length) issues.push(`❌ أرقام فواتير مكررة: ${dups.slice(0,3).map(([n])=>esc('INV-'+n)).join(', ')}`);
-    if (maxI >= C.settings.nextInvNum) {
-      // R-071 follow-up: the counter row is the authority and the settings row is the boot cache, so a repair
-      // writes both in one transaction. Writing settings alone was undone by counterLoad at the next boot.
+    if (!stale && maxI >= C.settings.nextInvNum) {
       await saveDoc({settingsPatch:{nextInvNum:maxI+1},counterOps:[counterOp('nextInvNum',maxI+1)]});
       fixes.push('✅ تصحيح عداد ترقيم الفواتير');
     }
@@ -9391,7 +9434,7 @@ function waOpenConfirm(snap,outId){
 }
 function waSetBusy(busy){
   _waBusy=busy;
-  ['waOpenBtn','waSaveBtn'].forEach(id=>{
+  ['waOpenBtn','waFallbackBtn','waSaveBtn'].forEach(id=>{
     const b=document.getElementById(id); if(b) b.disabled=busy;
   });
 }
@@ -9424,6 +9467,26 @@ async function waSavePdfOnly(){
     showToast('❌ تعذّر حفظ ملف PDF: '+String((e&&e.message)||e));
   }finally{ waSetBusy(false); }
 }
+async function waSaveAndOpenWhatsApp(){
+  if(!_waCurrent.savedPath){
+    const saved=await waSavePdfFile();
+    if(!saved){ showToast('❌ لم يُحفظ ملف PDF — لم يفتح واتساب'); return false; }
+  }
+  // wa.me carries only the short caption; the report is the saved file.
+  const built=waBuildUrl(_waCurrent.phone.ok?_waCurrent.phone.digits:null,_waCurrent.caption);
+  if(!built.ok) throw new Error('تعذّر تجهيز رابط واتساب');
+  await invoke('open_whatsapp',{url:built.url});
+  showToast('تم فتح واتساب — أرفق ملف PDF من 📎 ثم اضغط إرسال');
+  return true;
+}
+async function waOpenFallbackNow(){
+  if(_waBusy||!_waCurrent) return;
+  waSetBusy(true);
+  try{ await waSaveAndOpenWhatsApp(); }
+  catch(e){ showToast('❌ تعذّر فتح واتساب: '+String((e&&e.message)||e)
+    +(_waCurrent.savedPath?' — ملف PDF محفوظ، أرفقه يدويًا':'')); }
+  finally{ waSetBusy(false); }
+}
 async function waOpenNow(){
   if(_waBusy||!_waCurrent) return;
   waSetBusy(true);
@@ -9433,7 +9496,9 @@ async function waOpenNow(){
     // the one route that hands WhatsApp a real file attachment: share the
     // finished PDF, pick WhatsApp, pick the person, send. wa.me can never
     // attach, so it stays only as the fallback when sharing is unavailable
-    // (no WhatsApp share target / older Windows).
+    // (no WhatsApp share target / older Windows). The «فتح واتساب فقط»
+    // button is the same fallback on demand, for a share sheet with no
+    // WhatsApp in it — cancelling the sheet never strands the owner.
     const pdf=await waPdfBytes();
     const file=new File([pdf],_waCurrent.filename,{type:'application/pdf'});
     if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
@@ -9442,19 +9507,11 @@ async function waOpenNow(){
         showToast('اختر واتساب ثم الشخص ثم إرسال — الملف مرفق جاهز');
         return;
       }catch(e){
-        if(e&&e.name==='AbortError'){ showToast('أُلغيت المشاركة'); return; }
+        if(e&&e.name==='AbortError'){ showToast('أُلغيت المشاركة — أو اضغط «فتح واتساب فقط»'); return; }
         // sharing failed for another reason: fall through to save + wa.me
       }
     }
-    if(!_waCurrent.savedPath){
-      const saved=await waSavePdfFile();
-      if(!saved){ showToast('❌ لم يُحفظ ملف PDF — لم يفتح واتساب'); return; }
-    }
-    // wa.me carries only the short caption; the report is the saved file.
-    const built=waBuildUrl(_waCurrent.phone.ok?_waCurrent.phone.digits:null,_waCurrent.caption);
-    if(!built.ok) throw new Error('تعذّر تجهيز رابط واتساب');
-    await invoke('open_whatsapp',{url:built.url});
-    showToast('تم فتح واتساب — أرفق ملف PDF من 📎 ثم اضغط إرسال');
+    await waSaveAndOpenWhatsApp();
   }catch(e){
     showToast('❌ تعذّر الإرسال: '+String((e&&e.message)||e)
       +(_waCurrent.savedPath?' — ملف PDF محفوظ، أرفقه يدويًا':''));
@@ -9472,6 +9529,10 @@ function waCloseModal(){ closeModal('waModal'); }
 // ═══════════════════════════════════════════════════════════
 let _adminAuthed=false;
 async function doLogin() {
+  if(_loginBusy) return; _loginBusy=true;
+  try{ return await _doLoginInner(); } finally{ _loginBusy=false; }
+}
+async function _doLoginInner() {
   const u=document.getElementById('loginUser').value.trim();
   const p=document.getElementById('loginPass').value;
   const err=document.getElementById('loginErr');
@@ -9487,7 +9548,7 @@ async function doLogin() {
     ? (pwParse(C.settings.adminPassHash) ? pwVerify(p) : p===C.settings.adminPass)
     : true;
   if(u===C.settings.adminUser && okPass){
-    if(_bootDeferred){ err.textContent='جارٍ التهيئة…'; try{ await _bootDeferred; }catch(e){} err.textContent=''; }
+    if(_bootDeferred&&!_bootDeferredDone){ err.textContent='جارٍ التهيئة…'; try{ await _bootDeferred; }catch(e){} err.textContent=''; }
     _adminAuthed=pwIsSet();
     if(Number(C.settings.loginFails)||Number(C.settings.loginLockUntil)){
       try{ await settingsPatch({loginFails:0,loginLockUntil:0}); }catch(e){}
@@ -9880,6 +9941,7 @@ let REM_LIST=[];
 let REM_COLOR=0;
 let REM_EDIT_ID=null;
 const REM_MAX=50;
+const REM_KEEP_MS=3*86400000; // owner 2026-12-26: auto-delete 3 days after due
 const REM_COLORS=['#ffe066','#ff9eb5','#7fe3ae','#8ec9ff','#ffb26b','#b79cff'];
 function remNorm(r){
   if(!r||typeof r!=='object') return null;
@@ -9902,9 +9964,18 @@ function remInputAt(dateStr,timeStr){
      ||d.getHours()!==+t[1]||d.getMinutes()!==+t[2]) return null;
   return d.getTime();
 }
+function remExpired(r,now){ return !!r&&Number.isFinite(r.at)&&(r.at+REM_KEEP_MS)<=now; }
 async function remLoad(){
   try{ REM_LIST=(await idbAll('reminders')).map(remNorm).filter(Boolean); }
   catch(e){ REM_LIST=[]; }
+  // Auto-delete every note 3 days after its due time (done or not),
+  // and close its notification with it.
+  const now=Date.now(), dead=REM_LIST.filter(r=>remExpired(r,now));
+  if(dead.length){
+    for(const r of dead){ try{ await idbDel('reminders',r.id); }catch(e){}
+      try{ notifyClose('reminder-'+r.id); }catch(e){} }
+    REM_LIST=REM_LIST.filter(r=>!remExpired(r,now));
+  }
   remBadge(); return REM_LIST;
 }
 function remBadge(){
@@ -9943,15 +10014,15 @@ function tasksRender(){
   const el=document.getElementById('remList'); if(!el) return;
   const now=Date.now();
   const cnt=document.getElementById('remCount'); if(cnt) cnt.textContent=REM_LIST.length+' / '+REM_MAX+' نوته';
-  const list=REM_LIST.slice().sort((a,b)=>(a.done-b.done)||(a.at-b.at));
+  const list=REM_LIST.slice().sort((a,b)=>((b.createdAt||b.at)-(a.createdAt||a.at))||(b.at-a.at)); // owner: newest on top
   el.innerHTML=list.length?list.map(r=>
     '<div class="rem-note c'+(r.color||0)+(r.done?' done':'')+(!r.done&&r.at<=now?' due':'')+'">'
+    +'<button class="rem-del" title="حذف" data-fn-click="tasksDelete" data-args-click=\'['+JSON.stringify(r.id)+']\'>🗑️</button>'
     +'<div class="rem-text">'+esc(r.text)+'</div>'
     +(r.done?'':'<div class="rem-rel">'+esc(remRelText(r.at,now))+'</div>')
     +'<div class="rem-acts">'
     +'<button class="btn '+(r.done?'bo':'bg')+' bsm" data-fn-click="tasksToggle" data-args-click=\'['+JSON.stringify(r.id)+']\'>'+(r.done?'↩️ إعادة فتح':'✓ تم')+'</button>'
     +'<button class="btn bo bsm" data-fn-click="tasksEdit" data-args-click=\'['+JSON.stringify(r.id)+']\'>✏️ تعديل</button>'
-    +'<button class="btn br2 bsm" data-fn-click="tasksDelete" data-args-click=\'['+JSON.stringify(r.id)+']\'>🗑️ حذف</button>'
     +'</div>'
     +'<div class="rem-foot"><span class="rem-when">📅 '+esc(remWhenText(r.at))+(r.done?' · ✓ تم':'')+'</span></div></div>').join('')
     :'<div style="text-align:center;color:var(--td);padding:14px">لا توجد تذكيرات</div>';
@@ -11755,12 +11826,18 @@ function custodyCompute(input){
       const eff=Math.min(q,Math.max(b.sound,0));
       if(m.pairId) transferEff.set(String(m.pairId),eff);
       b.sound=custN2(b.sound-eff);
-      if(b.row&&today()) b.row.todayOther=custN2(b.row.todayOther-eff); });
+      if(b.row&&today()){ b.row.todayOther=custN2(b.row.todayOther-eff);
+        deductions.push({id:m.id||null,kind:m.kind,label:CUSTODY_KINDS[m.kind].label,
+          prodId:b.row.prodId,name:b.row.name,unit:b.row.unit,qty:q,
+          effective:eff,excess:custN2(q-eff),date:custIso(m.date),note:String(m.note||'')}); } });
     else if(m.kind==='transfer') push(m.date,1,m.createdAt,belongs,()=>{
       const from=get(m.delegateId,m.prodId,m.prodName,m.unit);
       const eff=Math.min(q,Math.max(from.sound,0));
       from.sound=custN2(from.sound-eff);
-      if(from.row&&today()) from.row.todayOther=custN2(from.row.todayOther-eff);
+      if(from.row&&today()){ from.row.todayOther=custN2(from.row.todayOther-eff);
+        deductions.push({id:m.id||null,kind:'transferOut',label:CUSTODY_KINDS.transferOut.label,
+          prodId:from.row.prodId,name:from.row.name,unit:from.row.unit,qty:q,
+          effective:eff,excess:custN2(q-eff),date:custIso(m.date),note:String(m.note||'')}); }
       const to=get(m.toDelegateId,m.prodId,m.prodName,m.unit);
       if(eff<q) to.excessTransfer=custN2(to.excessTransfer+(q-eff));
       to.sound=custN2(to.sound+eff);
@@ -11788,14 +11865,17 @@ function custodyCompute(input){
     else if(m.kind==='damage'||m.kind==='loss') push(m.date,5,m.createdAt,belongs,()=>{
       const b=get(m.delegateId,m.prodId,m.prodName,m.unit); dispose(b,q);
       if(b.row&&today()){ b.row.todayOther=custN2(b.row.todayOther-q);
-        if(m.kind==='damage') deductions.push({id:m.id||null,kind:m.kind,label:CUSTODY_KINDS[m.kind].label,
+        deductions.push({id:m.id||null,kind:m.kind,label:CUSTODY_KINDS[m.kind].label,
           prodId:b.row.prodId,name:b.row.name,unit:b.row.unit,qty:q,
           effective:q,excess:0,date:custIso(m.date),note:String(m.note||'')}); } });
     else if(m.kind==='correction') push(m.date,5,m.createdAt,belongs,()=>{
       const b=get(m.delegateId,m.prodId,m.prodName,m.unit);
       const signed=custN2(m.qty);
       if(signed>=0) b.sound=custN2(b.sound+signed); else dispose(b,-signed);
-      if(b.row&&today()) b.row.todayOther=custN2(b.row.todayOther+signed); });
+      if(b.row&&today()){ b.row.todayOther=custN2(b.row.todayOther+signed);
+        if(signed<0) deductions.push({id:m.id||null,kind:m.kind,label:CUSTODY_KINDS[m.kind].label,
+          prodId:b.row.prodId,name:b.row.name,unit:b.row.unit,qty:-signed,
+          effective:-signed,excess:0,date:custIso(m.date),note:String(m.note||'')}); } });
     else if(belongs&&!custIso(m.date)) unreadable++;
   }
   for(const doc of (input.invoices||[])){
@@ -11893,22 +11973,14 @@ function custodyReportText(o){
   o=o||{}; const q=r=>r.qty+(r.unit?' '+r.unit:'');
   const lines=['تقرير العهد','المندوب: '+(o.delegateName||'—'),
     'التاريخ: '+(o.date||'')+(o.time?' — '+o.time:'')];
+  // Owner 2026-12-26: only these three sections, in this order.
   lines.push('البضاعة الجديدة المحمّلة اليوم:');
   if(o.loadedToday&&o.loadedToday.length) o.loadedToday.forEach(r=>lines.push(r.name+' — '+q(r)));
   else lines.push('لا بضاعة جديدة اليوم');
-  lines.push(CUSTODY_SEP);
-  lines.push('البضاعة القديمة اللي كانت في العربية:');
-  if(o.oldRows&&o.oldRows.length) o.oldRows.forEach(r=>lines.push(r.name+' — '+q(r)));
-  else lines.push('لا بضاعة قديمة');
-  if(o.deductions&&o.deductions.length){ lines.push('خصم من العهدة اليوم (بدون فاتورة):');
-    o.deductions.forEach(d=>lines.push(d.label+' — '+d.name+' — '+q(d)+(d.excess?' (منها زيادة '+d.excess+' لم تُضف للمخزون)':'')+(d.note?' — '+d.note:''))); }
-  if(o.rows&&o.rows.some(r=>r.todayOther)) lines.push('تسويات اليوم (رد/تالف/تحويل/تصحيح): '+o.rows.filter(r=>r.todayOther).map(r=>r.name+' '+(r.todayOther>0?'+':'')+r.todayOther).join('، '));
-  const _dmg=(o.damagedRows&&o.damagedRows.length)?o.damagedRows:(o.rows||[]).filter(r=>r.damaged).map(r=>({name:r.name,unit:r.unit,qty:r.damaged}));
-  if(_dmg.length){ lines.push('تالف/عينة في العربية (لا يُباع ولا يرجع للمخزن سليمًا):');
-    _dmg.forEach(r=>lines.push(r.name+' — '+q(r))); }
-  const _exc=(o.excessRows&&o.excessRows.length)?o.excessRows:[];
-  if(_exc.length){ lines.push('زيادة مرفوضة (ليست في العربية ولا في المخزون):');
-    _exc.forEach(r=>lines.push(r.label+' — '+r.name+' — '+q(r))); }
+  lines.push('خصم من العهدة اليوم (بدون فاتورة):');
+  if(o.deductions&&o.deductions.length)
+    o.deductions.forEach(d=>lines.push(d.label+' — '+d.name+' — '+q(d)+(d.excess?' (منها زيادة '+d.excess+' لم تُضف للمخزون)':'')+(d.note?' — '+d.note:'')));
+  else lines.push('لا خصم اليوم');
   lines.push('اللي في العربية دلوقتي:');
   if(o.rows&&o.rows.length) o.rows.forEach(r=>lines.push(r.name+' — '+q(r)));
   else lines.push('العربية فاضية');
@@ -11946,33 +12018,15 @@ function custodyTableHtml(rows,emptyTxt){
 }
 function custodyReportHtml(dl,cutoff,comp,now){
   const time=now?now.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}):'';
+  // Owner 2026-12-26: only these three sections, in this order
+  // (screen, print and WhatsApp PDF all read this same DOM).
   return '<div style="text-align:center;margin-bottom:10px"><div style="font-size:1.25em;font-weight:900">📋 تقرير العهد</div>'
     +'<div>المندوب: <b>'+esc(dl?dl.name:'—')+'</b></div>'
     +'<div>'+dTxt(cutoff)+(time?' — '+esc(time):'')+'</div></div>'
     +'<div style="font-weight:900;margin:8px 0 4px">🆕 البضاعة الجديدة المحمّلة اليوم</div>'
     +custodyTableHtml(comp.loadedToday,'لا بضاعة جديدة اليوم')
-    +'<hr style="border:none;border-top:3px solid var(--gb,#1a7a50);margin:16px 0;width:100%">'
-    +'<div style="font-weight:900;margin:8px 0 4px">🚚 البضاعة القديمة اللي كانت في العربية</div>'
-    +custodyTableHtml(comp.oldRows,'لا بضاعة قديمة')
-    +((comp.deductions||[]).length
-      ?'<div style="font-weight:900;margin:12px 0 4px">➖ خصم من العهدة اليوم (بدون فاتورة)</div>'
-       +custodyTableHtml(comp.deductions.map(d=>({name:d.label+' — '+d.name+(d.excess?' (منها زيادة '+d.excess+' لم تُضف للمخزون)':'')+(d.note?' — '+d.note:''),unit:d.unit,qty:'-'+d.qty})),'')
-      :'')
-    // NEW184-A16: today settlements (unload/damage/loss/transfer/correction)
-    // print exactly as WhatsApp carries them, or old + new − net sale ≠ total
-    +((comp.rows||[]).some(r=>r.todayOther)
-      ?'<div style="font-weight:900;margin:12px 0 4px">تسويات اليوم (رد/تالف/تحويل/تصحيح)</div>'
-       +custodyTableHtml(comp.rows.filter(r=>r.todayOther)
-          .map(r=>({name:r.name,unit:r.unit,qty:(r.todayOther>0?'+':'')+r.todayOther})),'')
-      :'')
-    +(((comp.damagedRows||[]).length)
-      ?'<div style="font-weight:900;margin:12px 0 4px">تالف/عينة في العربية (لا يُباع ولا يرجع للمخزن سليمًا)</div>'
-       +custodyTableHtml(comp.damagedRows,'')
-      :'')
-    +(((comp.excessRows||[]).length)
-      ?'<div style="font-weight:900;margin:12px 0 4px">زيادة مرفوضة (ليست في العربية ولا في المخزون)</div>'
-       +custodyTableHtml(comp.excessRows.map(x=>({name:x.label+' — '+x.name,unit:x.unit,qty:x.qty})),'')
-      :'')
+    +'<div style="font-weight:900;margin:12px 0 4px">➖ خصم من العهدة اليوم (بدون فاتورة)</div>'
+    +custodyTableHtml((comp.deductions||[]).map(d=>({name:d.label+' — '+d.name+(d.excess?' (منها زيادة '+d.excess+' لم تُضف للمخزون)':'')+(d.note?' — '+d.note:''),unit:d.unit,qty:'-'+d.qty})),'لا خصم اليوم')
     +'<div style="font-weight:900;margin:12px 0 4px">اللي في العربية دلوقتي</div>'
     +custodyTableHtml(comp.rows,'العربية فاضية')
     +(comp.warnings.length?'<div class="alert ae" style="display:block;margin-top:10px">⚠️ '+comp.warnings.map(esc).join('<br>⚠️ ')+'</div>':'');
@@ -13469,7 +13523,7 @@ function asstAnswerCtx(q,data,ctxIn){
     if(!Number(ov.invoices)&&!Number(ov.clients))
       return done(pre+'مفيش فواتير متأخرة 🎉 (أكثر من '+(ov.days||90)+' يوم).',{topic:'overdue'});
     return done(pre+'فواتير متأخرة: '+(ov.invoices||0)+' فاتورة مفتوحة أكثر من '+(ov.days||90)+' يوم عند '+(ov.clients||0)+' عميل، بمبلغ مفتوح '+money(ov.amount)
-      +(rows.length?(' — '+rows.map(r=>r.name+' ('+money(r.debit)+'، أقدم مفتوح منذ '+r.oldestAge+' يوم)').join('؛ ')):'')+'.',{topic:'overdue'});
+      +(rows.length?(' — '+rows.map(r=>r.name+' ('+money(r.debit)+'، آخر فاتورة منذ '+r.oldestAge+' يوم)').join('؛ ')):'')+'.',{topic:'overdue'});
   }
   if(any('راكد','راكده','راكدين','مش بيتحرك','مبيتباعش','ما بيتباعش','بضاعه نايمه','اصناف واقفه')){
     const stag=(data.stagnant||products.filter(p=>{ const st=Number(p.stockDerived!==undefined?p.stockDerived:p.stock);
@@ -13746,13 +13800,11 @@ async function asstDataCompute(){
     monthCompare={curSales:_curLed.total.sales,curCount:_curLed.total.count,
       prevSales:_prevLed.total.sales,prevCount:_prevLed.total.count};
     const _aging=acctAging(book,td(),90);
-    let _ovInv=0,_ovAmt=0;
-    _aging.overdueRows.forEach(r=>{ (r.openRows||[]).forEach(o=>{
-      if(o.kind==='invoice'&&o.open>0&&acctAgeDays(o.date,td())>90){ _ovInv++; _ovAmt+=o.open; } }); });
-    overdue={days:90,invoices:_ovInv,clients:_aging.overdueRows.length,
-      amount:Math.round(_ovAmt*100)/100,
+    overdue={days:90,invoices:_aging.overdueRows.length,clients:_aging.overdueRows.length,
+      amount:Math.round(_aging.overdueRows.reduce((x,r)=>x+r.debit,0)*100)/100,
       rows:_aging.overdueRows.slice().sort((a,b)=>b.debit-a.debit)
-        .map(r=>({name:r.name,debit:r.debit,oldestAge:r.oldestAge}))};
+        .map(r=>({name:r.name,debit:r.debit,oldestAge:r.overdueAge,
+          daysSinceLastInvoice:r.daysSinceLastInvoice,route:r.route||''}))};
     const _clientRows=acctClientLedger(book,{to:td(),bl:'history'}).rows;
     clientSales=_clientRows.map(r=>({name:r.name,sales:r.sales,count:r.count,returns:r.returnsGross}));
     // 1.3.29 routes = the route report itself: default period (current
@@ -14206,6 +14258,9 @@ let _bootDeferredLocked=false; // 1.3.23: boot migrations deferred while licence
 function _bootMark(k){ try{ _startupTimings[k]=Math.round((typeof performance!=='undefined'?performance.now():Date.now())-_bootT0); }catch(e){} }
 function startupDiagnostics(){ return {timingsMs:Object.assign({},_startupTimings), version:(typeof APP_VERSION!=='undefined'?APP_VERSION:'')}; }
 let _bootDeferred=null;
+let _bootDeferredDone=false;
+let _loginBusy=false;
+let _bootHealth=null;
 async function boot() {
   _bootMark('bootStart');
   try{ _wrapReportGens(); }catch(e){}
@@ -14300,11 +14355,12 @@ async function boot() {
       try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
       _bootMark('ready');
     })();
+    _bootDeferred.then(()=>{ _bootDeferredDone=true; },()=>{ _bootDeferredDone=true; });
     setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),8000);
     _abTimer=setInterval(()=>_externalEntry(()=>autoBackupKickoff()), 60*60*1000);
     // health check is a full-book scan: background after the deferred
     // figures, never in front of the login screen.
-    _bootDeferred.then(async()=>{
+    _bootHealth=_bootDeferred.then(async()=>{
       loadHCLog();
       try{ await runHealthCheck(true); }catch(e){ console.warn('[BOOT] health check deferred:',e); }
       _reportBadRows();
@@ -17347,7 +17403,7 @@ async function genLastInvRep(){
       +'<td>'+(inv?dTxt(inv.date):'—')+'</td>'
       +(_lc.has('since')?'<td>'+(since===null?'—':since)+'</td>':'')
       +'<td>'+fmt(r.closing)+' ('+remLabel(r.closing)+')</td>'
-      +(_lc.has('overdue')?'<td>'+(r.frozen?'مجمّد':(age&&age.overdue?'متأخر — أقدم مفتوح منذ '+age.oldestAge+' يوم':'غير متأخر'))+'</td>':'')+'</tr>').join('')
+      +(_lc.has('overdue')?'<td>'+(r.frozen?'مجمّد':(age&&age.overdue?'متأخر — آخر فاتورة منذ '+age.overdueAge+' يوم':'غير متأخر'))+'</td>':'')+'</tr>').join('')
     +'</tbody><tfoot><tr><td colspan="'+(4+(_lc.has('since')?1:0))+'"><b>'+balLabel+'</b></td><td><b>'+fmt(balTotal)+' ('+remLabel(balTotal)+')</b></td>'+(_lc.has('overdue')?'<td></td>':'')+'</tr></tfoot></table>'+_frozenNamed(led,'رصيده المشمول في الإجمالي',true)+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',periodLabel:'المندوب: '+_dlName,
     lines:[{label:'عدد العملاء',value:rows.length,unit:'عميل'},
@@ -17443,13 +17499,13 @@ function printBsRep(){ if(!_printGuard('rBsOut')) return; printClean('rBsOut','�
 function printPerfRep(){ if(!_printGuard('rPerfOut')) return; printClean('rPerfOut','تقرير تقييم الأداء'); }
 
 // ═══ R-083: one definition of "late", used by the boot alert, the overdue report and the aging buckets ═══
-// A client is LATE when he owes (positive balance) AND his oldest still-open movement is older than the
-// threshold. A client who owes nothing but has not moved for the threshold is IDLE, a separate named list.
+// A client is LATE when he owes (positive balance) AND his LAST invoice is older than the
+// threshold (owner 2026-12-26: a new invoice resets the count to 0,1,2...; no upper bound). A client who owes nothing but has not moved for the threshold is IDLE, a separate named list.
 // A frozen client (blacklist) is out of both, and every screen that leaves him out says so by name.
 // The alert and the report call this same function, so they cannot drift: one word, one meaning.
 function lateOf(cl,iC,rC,aC,days,now){
   // one overdue definition (acctAging): FIFO balance as of today incl collections/openings,
-  // oldest open movement age strictly greater than the threshold.
+  // days since the last invoice strictly greater than the threshold.
   const book={clients:[cl],invoices:(iC&&iC[cl.id])||[],returns:(rC&&rC[cl.id])||[],
     adjustments:(aC&&aC[cl.id])||[],collections:(aC&&aC.__collections&&aC.__collections[cl.id])||[],
     openings:(aC&&aC.__openings&&aC.__openings[cl.id])||[]};
@@ -17457,7 +17513,9 @@ function lateOf(cl,iC,rC,aC,days,now){
   const row=acctAging(book,asOf,days).rows[0];
   if(!row) return {state:'none',balance:0};
   return {state:row.overdue?'overdue':(row.noMovement?'idle':'none'),
-    balance:row.balance,oldestAge:row.oldestAge,lastAge:row.lastAge,buckets:row.buckets};
+    balance:row.balance,oldestAge:row.oldestAge,overdueAge:row.overdueAge,
+    lastInvoice:row.lastInvoice,daysSinceLastInvoice:row.daysSinceLastInvoice,
+    lastAge:row.lastAge,buckets:row.buckets};
 }
 async function genOverdue(){
   const days=parseInt(_repVal('rOverdueDays'))||90;
@@ -17477,14 +17535,17 @@ async function genOverdue(){
       .map(([l,v])=>'<tr><td>'+l+'</td><td>'+fmt(v)+'</td></tr>').join('')
     +'</tbody><tfoot><tr><td>مجموع الشرائح = المدين</td><td><b>'+fmt(shownDebit)+'</b></td></tr></tfoot></table>'
     +'<div>دائن منفصل: '+fmt(shownCredit)+' | مجمّد منفصل: مدين '+fmt(shownFrozenDebit)+' / دائن '+fmt(shownFrozenCredit)+'</div>';
-  const _oc=_repCols('rOverdueOut');
-  document.getElementById('rOverdueOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">المتأخرات وعمر الديون — أكثر من '+days+' يوم</div>'
+  // Owner 2026-12-26: detailed names with route + last activity always
+  // shown, and the total under the debit column. Sorted longest first.
+  const overdueSorted=overdue.slice().sort((a,b)=>(b.overdueAge||0)-(a.overdueAge||0));
+  const overdueTotal=n2(overdueSorted.reduce((x,r)=>x+r.debit,0));
+  document.getElementById('rOverdueOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">المتأخرات — آخر فاتورة منذ أكثر من '+days+' يوم</div>'
     +bucketTbl
     +'<div style="font-weight:800;margin:10px 0 4px">متأخرون ('+overdue.length+')</div>'
-    +'<table><thead><tr><th>العميل</th>'+(_oc.has('route')?'<th>خط السير</th>':'')+'<th>الرصيد المدين</th><th>أقدم حركة مفتوحة</th><th>عمرها (أيام)</th>'+(_oc.has('lastActivity')?'<th>آخر نشاط</th>':'')+'</tr></thead><tbody>'
-    +overdue.map(r=>'<tr><td>'+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td>'+(_oc.has('route')?'<td>'+esc(r.route||'—')+'</td>':'')
-      +'<td>'+fmt(r.debit)+'</td><td>'+dTxt(r.oldestDate)+'</td><td>'+r.oldestAge+'</td>'+(_oc.has('lastActivity')?'<td>'+dTxt(r.lastActivity)+'</td>':'')+'</tr>').join('')
-    +'</tbody></table>'
+    +'<table><thead><tr><th>العميل</th><th>خط السير</th><th>الرصيد المدين</th><th>آخر فاتورة</th><th>منذ آخر فاتورة (أيام)</th><th>آخر نشاط</th></tr></thead><tbody>'
+    +overdueSorted.map(r=>'<tr><td>'+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td><td>'+esc(r.route||'—')+'</td>'
+      +'<td>'+fmt(r.debit)+'</td><td>'+(r.lastInvoice?dTxt(r.lastInvoice):'—')+'</td><td>'+r.overdueAge+'</td><td>'+dTxt(r.lastActivity)+'</td></tr>').join('')
+    +'</tbody><tfoot><tr><td colspan="2"><b>إجمالي المتأخرات ('+overdue.length+' عميل)</b></td><td><b>'+fmt(overdueTotal)+'</b></td><td colspan="3"></td></tr></tfoot></table>'
     +'<div style="font-weight:800;margin:10px 0 4px">بلا حركة ('+idle.length+')</div>'
     +'<table><thead><tr><th>العميل</th><th>الرصيد</th><th>آخر نشاط</th><th>منذ (أيام)</th></tr></thead><tbody>'
     +idle.map(r=>'<tr><td><b>'+esc(r.name)+'</b></td><td>'+fmt(r.balance)+' ('+remLabel(r.balance)+')</td>'
@@ -17494,7 +17555,10 @@ async function genOverdue(){
       +(froz.length?' — '+froz.map(r=>esc(r.name)+' ('+fmt(r.balance)+')').join('، '):'')+'</div>':'')
     +_orphanNamed(aging.orphanRows.map(r=>({name:r.name,closing:r.balance,docCount:1})),'عميل يتيم');
   waSnapSet('rOverdueOut',{kind:'report',title:'المتأخرات وعمر الديون',periodLabel:'',
-    lines:[{label:'متأخرون',value:overdue.length,unit:'عميل'},{label:'بلا حركة',value:idle.length,unit:'عميل'},
+    lines:[{label:'متأخرون',value:overdue.length,unit:'عميل'},
+      {label:'إجمالي المتأخرات',value:overdueTotal},
+      ...overdueSorted.map(r=>({label:r.name+(r.route?' — '+r.route:''),value:r.debit})),
+      {label:'بلا حركة',value:idle.length,unit:'عميل'},
       {label:'مدين',value:shownDebit},{label:'دائن',value:shownCredit},
       {label:'مجمّد — مدين',value:shownFrozenDebit},{label:'مجمّد — دائن',value:shownFrozenCredit}]});
 }
@@ -19012,7 +19076,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.30';
+const APP_VERSION = '1.3.31';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -19666,8 +19730,11 @@ async function importText(fileText, sourceLabel){
           .filter(x=>Number.isFinite(x)&&x>0);
         if(_ins.length) _dev.installSeen=Math.min(..._ins); }
       if(!_dev.installId) _dev.installId=(LICREC&&LICREC.installId)||licHex32();
+      const _codeFields=licCodeFields(_codeOk?_f.code:(_dev.code||''));
       const _plan=licRestorePlan(_dev,_f,{now:Date.now(),hwList:_curHw,codeOkHw:_codeOk,
-        matchedHw:_matchedHw,codeType:_codeType,codeExpiresAt:_codeExp});
+        matchedHw:_matchedHw,codeType:_codeType,codeExpiresAt:_codeExp,
+        codeReissueCount:_codeFields?Number(_codeFields.reissueCount)||0:0,
+        codeMachineId:_codeFields?String(_codeFields.machineId||''):''});
       _licRow=Object.assign({id:'main'},_plan.row);
       if(_plan.codeApplied&&LICHW&&LICHW.ok) _licRow.hw={fingerprint:_matchedHw,
         source:String(LICHW.source||''),sources:licSanitizeSources(LICHW.sources),at:Date.now()};
@@ -20775,7 +20842,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){
