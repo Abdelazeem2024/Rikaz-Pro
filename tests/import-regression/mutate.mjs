@@ -1194,7 +1194,7 @@ const MUTATIONS = [
     id: 'M147', name: 'any password opens the gate after a change (the old one still works)', target: 'T40', guard: 'the old password is refused at the gate',
     // re-anchored 2026-12-17 after the batch fixes moved this line; re-proven, not just re-pointed
     transform: replaceOnce(
-      "  if(!pwProfitVerify(p)){",
+      "  if(!(await pwProfitVerifyAsync(p))){",
       "  if(!String(p)){"),
   },
   {
@@ -1802,7 +1802,7 @@ const MUTATIONS = [
     id: 'M242', name: 'an unreadable figure prints as a zero again instead of «—»',
     target: 'T107', guard: 'garbage prints «—» and the row is named',
     transform: replaceOnce(
-      "const fmt = n => { const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); };",
+      "const fmt = n => { const p=numStrict(n); if(p===null) return '—'; const v=n2(p); return (v===0?0:v).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); }; // never -0.00",
       "const fmt = n => n2(n).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});"),
   },
   {
@@ -2599,8 +2599,8 @@ const MUTATIONS = [
     id: 'MN15', name: 'every password hash uses the same empty salt', target: 'PW2',
     guard: 'every hash carries its own random salt',
     transform: replaceOnce(
-      "  const salt=new Uint8Array(16); crypto.getRandomValues(salt);",
-      "  const salt=new Uint8Array(16);"),
+      "function pwHash(pw){\n  const salt=new Uint8Array(16); crypto.getRandomValues(salt);",
+      "function pwHash(pw){\n  const salt=new Uint8Array(16);"),
   },
   {
     id: 'MN17', name: 'an empty source URL still starts an update check', target: 'UP1',
@@ -3879,7 +3879,7 @@ const REPOINTED_123 = {
   "M282": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:!frozen&&balance>0&&lastAge!==null&&lastAge>days, /* mutation: newest activity dates lateness */") },
   "M283": { transform: replaceOnce("    const excl=(aging.frozenDebit||aging.frozenCredit)", "    const excl=false") },
   "M284": { transform: replaceOnce("  if(_cl&&_cl.blacklisted) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');", "  if(false) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');") },
-  "M287": { name: "the dashboard cards use current/frozen-excluded policy instead of the daily history policy", transform: replaceOnce("  const led=acctClientLedger(book,{from:t,to:t,bl:'history'});\n  const frozenToday=led.frozenRows.filter(r=>r.docCount);", "  const led=acctClientLedger(book,{from:t,to:t,bl:'current'});\n  const frozenToday=led.frozenRows.filter(r=>r.docCount);") },
+  "M287": { name: "the dashboard cards use current/frozen-excluded policy instead of the daily history policy", transform: replaceOnce("    led=acctClientLedger(book,{from:t,to:t,bl:'history'});\n    frozenToday=led.frozenRows.filter(r=>r.docCount);", "    led=acctClientLedger(book,{from:t,to:t,bl:'current'});\n    frozenToday=led.frozenRows.filter(r=>r.docCount);") },
   "M288": { transform: replaceOnce("  const _blNote=frozenToday.length", "  const _blNote=false") },
   "M293": { transform: replaceOnce("    const paid=num(rec.paid); if(paid!==null&&(!Number.isFinite(paid)||paid<0)) bad('المدفوع','المدفوع لا يكون سالبًا'); decBad('المدفوع','المدفوع',paid); capBad('المدفوع','المدفوع',paid);", "    const paid=num(rec.paid); decBad('المدفوع','المدفوع',paid); capBad('المدفوع','المدفوع',paid);") },
   "M295": { transform: replaceOnce("    const rate=num(rec.commRate); if(rate!==null&&(rate<0||rate>100)) bad('نسبة العمولة','نسبة العمولة بين 0 و100 — لا تُقصّ بصمت'); decBad('نسبة العمولة','نسبة العمولة',rate);", "    const rate=num(rec.commRate); decBad('نسبة العمولة','نسبة العمولة',rate);") },
@@ -3965,7 +3965,7 @@ const REPOINTED_123 = {
       replaceOnce("    const vAtValid=vAt>0 && vAt<=now;", "    const vAtValid=vAt>0;"),
       replaceOnce("  const prevMax=Math.max(pos(r.maxSeen),pos(r.lastSeen));", "  const prevMax=0; /* mutation: future seen ignored */")) },
   "M242": { transform: compose(
-      replaceOnce("const fmt = n => { const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); };", "const fmt = n => n2(n).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});"),
+      replaceOnce("const fmt = n => { const p=numStrict(n); if(p===null) return '—'; const v=n2(p); return (v===0?0:v).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); }; // never -0.00", "const fmt = n => n2(n).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2});"),
       replaceOnce("function acctCsvMoney(v){", "function acctCsvMoney(v){ if(v!==null&&v!==undefined&&v!==''&&typeof v!=='number'&&Number.isNaN(Number(v))) return '0.00';")) },
   "M308": { transform: compose(
       replaceOnce("    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }\n    _retEditId=null;", "    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }\n    _retEditId=retObj.id;"),
@@ -4082,7 +4082,7 @@ const REPOINTED_136 = {
   "M3": { transform: replaceOnce("(curRaw[st]||[]).forEach(r=>{ if(!keep.has(String(r.id))&&!_knownCounter(r)) ops.push({op:'delete',store:st,key:r.id}); });", "/* mutation: deletes dropped */") },
   "M4": { name: "the staged atomic write is replaced by row-by-row writes (the naive backend mode no longer reaches the import path)", guard: "every data store is byte-identical to before the import", transform: replaceOnce("  const token=await invoke('kv_atomic_begin',{});", "  for(const o of ops){ if(o.op==='put') await invoke('kv_put',{store:o.store,id:String(o.key!==undefined?o.key:o.data.id),data:JSON.stringify(o.data)}); else await invoke('kv_delete',{store:o.store,id:String(o.key)}); } _bumpData(ops.map(o=>o.store)); _bookCachePatch(ops); return; /* mutation: row-by-row, no transaction */\n  const token=await invoke('kv_atomic_begin',{});") },
   "M5": { name: "balance rebuild ignores customer adjustments (SQL aggregate path and the fallback alike)", transform: compose(
-      replaceOnce("adjustments:n2(r.adjustments),cashRefunded:n2(r.cashRefunded)", "adjustments:0,cashRefunded:n2(r.cashRefunded)"),
+      replaceOnce("BAL.set(k,{sales:n2(r.sales),paid:n2(r.paid),returns:n2(r.returns),\n          adjustments:n2(r.adjustments),cashRefunded:n2(r.cashRefunded)", "BAL.set(k,{sales:n2(r.sales),paid:n2(r.paid),returns:n2(r.returns),\n          adjustments:0,cashRefunded:n2(r.cashRefunded)"),
       replaceOnce("    b.adjustments=n2(b.adjustments+adjNet(a)); });", "    /* mutation: adjustments ignored */ });")) },
   // M6/M377 (1.3.6 survivor fix): a duplicated invoice row is refused by EVERY
   // layer at once — b1ValidateBackup (id, document number, financier code),

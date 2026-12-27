@@ -33,7 +33,7 @@ test('activation after a locked boot reloads so migrations run unlocked', () => 
   assert.match(act, /_bootDeferredLocked/);
   assert.match(act, /location\.reload\(\)/);
   // login still accepts the legacy clear password while migration is deferred
-  assert.match(html, /pwParse\(C\.settings\.adminPassHash\) \? pwVerify\(p\) : p===C\.settings\.adminPass/);
+  assert.match(html, /pwParse\(C\.settings\.adminPassHash\) \? await pwVerifyAsync\(p\) : p===C\.settings\.adminPass/);
 });
 
 test('a refused migration write never bricks boot, even unlocked', () => {

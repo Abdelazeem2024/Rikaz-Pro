@@ -19,6 +19,14 @@ struct DbState(Mutex<Connection>);
 struct StartupState(Mutex<StartupInfo>);
 #[derive(Clone, Debug, serde::Serialize)]
 struct StartupInfo { ready: bool, frontend_ready: bool, error: String, timings: Vec<(String, u128)> }
+fn startup_timing(handle: &tauri::AppHandle, key: &str, ms: u128) {
+    if let Some(st) = handle.try_state::<StartupState>() {
+        if let Ok(mut g) = st.0.lock() {
+            g.timings.retain(|(k, _)| k != key);
+            g.timings.push((key.to_string(), ms));
+        }
+    }
+}
 #[tauri::command]
 fn startup_status(state: State<StartupState>) -> StartupInfo {
     state.0.lock().map(|g| g.clone()).unwrap_or(StartupInfo{ready:false,frontend_ready:false,error:String::new(),timings:vec![]})
@@ -2033,6 +2041,761 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
 fn kv_balance_totals(state: State<DbState>) -> Result<Vec<BalanceRow>, String> {
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_balance_totals_conn(&conn)
+}
+
+// ── 1.3.38 startup/scale: dashboard + stock aggregates inside SQLite ──────
+// The dashboard and the derived-stock refresh used to load the WHOLE book
+// (every invoice/return JSON) into the WebView on every open, so opening
+// time and memory grew with invoice count. These aggregates mirror the
+// frontend ledgers exactly (same retNet clamp, adjNet sign, per-record 2dp
+// rounding, invalid-date and no-client exclusions) and REFUSE — falling
+// back to the original frontend computation — whenever a value the SQL
+// cannot read exactly is present (string amounts, Arabic-digit ids, …).
+// Speed never decides a figure.
+fn sql_norm_date(field: &str) -> String {
+    // isoDate() mirror: YYYY-MM-DD (real calendar date) or DD-MM-YYYY.
+    let raw = format!("TRIM(COALESCE(CAST(json_extract(data,'$.{}') AS TEXT),''))", field);
+    format!(
+        "(CASE WHEN {r} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date({r}) = {r} THEN {r} \
+              WHEN {r} GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' \
+                   AND date(substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2)) \
+                       = substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2) \
+              THEN substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2) END)",
+        r = raw
+    )
+}
+fn sql_money(field: &str) -> String {
+    format!("ROUND(COALESCE(CAST(json_extract(data,'$.{}') AS REAL),0),2)", field)
+}
+fn sql_ret_net() -> String {
+    format!(
+        "(CASE WHEN {t} >= 0 THEN {t} - MIN(MAX({c},0),{t}) ELSE {t} - MAX(MIN({c},0),{t}) END)",
+        t = sql_money("total"),
+        c = sql_money("cashRefunded")
+    )
+}
+fn sql_adj_net() -> String {
+    format!(
+        "(CASE WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} ELSE {v} END) \
+          WHEN {k} = 'increase' THEN -{v} ELSE {v} END)",
+        k = jt("kind"),
+        rk = jt("reversalOrigKind"),
+        v = sql_money("amount")
+    )
+}
+// Refuse the aggregate when any named field is present but not a JSON
+// number (the frontend n2 reads string/Arabic-digit amounts exactly; SQL
+// CAST would not), or an id is text SQL cannot key identically to acctKey.
+fn refuse_non_numeric(conn: &Connection, checks: &[(&str, &[&str])]) -> Result<(), String> {
+    for (store, fields) in checks {
+        for f in *fields {
+            let sql = format!(
+                "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND json_valid(data) \
+                 AND json_type(data,'$.{}') IS NOT NULL \
+                 AND json_type(data,'$.{}') NOT IN ('integer','real')",
+                f, f
+            );
+            let bad: i64 = conn
+                .query_row(&sql, params![store], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if bad > 0 {
+                return Err(format!("قيم غير رقمية في {}.{} — الحساب الأصلي في الواجهة", store, f));
+            }
+        }
+    }
+    Ok(())
+}
+fn refuse_odd_ids(conn: &Connection, checks: &[(&str, &str)]) -> Result<(), String> {
+    for (store, f) in checks {
+        // acctKey normalises "001"→1 and Arabic digits; SQL text keys do
+        // not. Canonical digit text and plain ASCII ids key identically.
+        let sql = format!(
+            "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND json_valid(data) \
+             AND json_type(data,'$.{f}')='text' \
+             AND CAST(json_extract(data,'$.{f}') AS TEXT) <> '' \
+             AND (CAST(json_extract(data,'$.{f}') AS TEXT) GLOB '*[^A-Za-z0-9._-]*' \
+                  OR (CAST(json_extract(data,'$.{f}') AS TEXT) NOT GLOB '*[^0-9]*' \
+                      AND CAST(CAST(json_extract(data,'$.{f}') AS INTEGER) AS TEXT) \
+                          <> CAST(json_extract(data,'$.{f}') AS TEXT)))",
+            f = f
+        );
+        let bad: i64 = conn
+            .query_row(&sql, params![store], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if bad > 0 {
+            return Err(format!("معرّفات قديمة في {}.{} — الحساب الأصلي في الواجهة", store, f));
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DashboardReq {
+    today: String,
+    days: Vec<String>,
+    month_start: String,
+    #[serde(default)]
+    frozen_client_ids: Vec<String>,
+}
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DashboardOut {
+    sales: f64,
+    paid_on_invoices: f64,
+    collections: f64,
+    paid: f64,
+    count: i64,
+    returns_gross: f64,
+    ret_deducted: f64,
+    cash_refund: f64,
+    frozen_today: Vec<serde_json::Value>,
+    series: Vec<serde_json::Value>,
+    top_products: Vec<serde_json::Value>,
+}
+fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardOut, String> {
+    // Only the visible window can affect these figures; refusal checks are
+    // scoped to it (via the doc_date index) so cost stays flat as the book
+    // grows. A non-ISO date in the window refuses to the frontend ledger,
+    // which reads DD-MM-YYYY exactly.
+    let from = req.days.first().cloned().unwrap_or_else(|| req.today.clone());
+    let from = if req.month_start < from { req.month_start.clone() } else { from };
+    let bad_dates: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM kv_store WHERE store IN ('invoices','returns','collections','adjustments','openings')            AND doc_valid=1 AND doc_date IS NOT NULL            AND doc_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'",
+        [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if bad_dates > 0 {
+        return Err("تواريخ قديمة الصيغة — الحساب الأصلي في الواجهة".to_string());
+    }
+    for (store, fields) in [
+        ("invoices", &["net", "paid"][..]),
+        ("returns", &["total", "cashRefunded"][..]),
+        ("collections", &["amount"][..]),
+        ("adjustments", &["amount"][..]),
+        ("openings", &["amount"][..]),
+    ] {
+        let mut conds: Vec<String> = fields
+            .iter()
+            .map(|f| format!(
+                "((json_type(data,'$.{f}') IS NOT NULL AND json_type(data,'$.{f}') NOT IN ('integer','real')) \
+                  OR (json_type(data,'$.{f}') IN ('integer','real') \
+                      AND ABS(CAST(json_extract(data,'$.{f}') AS REAL) \
+                              - ROUND(CAST(json_extract(data,'$.{f}') AS REAL),2)) > 0.000000001))",
+                f = f
+            ))
+            .collect();
+        conds.push(
+            "(json_type(data,'$.clientId')='text'               AND CAST(json_extract(data,'$.clientId') AS TEXT) <> ''               AND CAST(json_extract(data,'$.clientId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')"
+                .to_string(),
+        );
+        let sql = format!(
+            "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND doc_valid=1 \
+               AND doc_date>=?2 AND doc_date<=?3 AND ({})",
+            conds.join(" OR ")
+        );
+        let bad: i64 = conn
+            .query_row(&sql, params![store, from, req.today], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if bad > 0 {
+            return Err(format!(
+                "قيم قديمة غير رقمية في {} — الحساب الأصلي في الواجهة",
+                store
+            ));
+        }
+    }
+    let d = "doc_date".to_string();
+    let cid = jt("clientId");
+    let has_client = format!("({} IS NOT NULL AND {} <> '')", cid, cid);
+    let one = |sql: &str, args: &[&str]| -> Result<Vec<f64>, String> {
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+        let mut q = stmt
+            .query(rusqlite::params_from_iter(args.iter()))
+            .map_err(|e| e.to_string())?;
+        match q.next().map_err(|e| e.to_string())? {
+            Some(row) => {
+                let mut out = Vec::new();
+                let mut i = 0;
+                loop {
+                    match row.get::<_, Option<f64>>(i) {
+                        Ok(v) => out.push(v.unwrap_or(0.0)),
+                        Err(_) => break,
+                    }
+                    i += 1;
+                }
+                Ok(out)
+            }
+            None => Ok(vec![]),
+        }
+    };
+    // Today totals: acctClientLedger({from:today,to:today,bl:'history'}).total
+    let inv = one(
+        &format!(
+            "SELECT COALESCE(SUM({net}),0), COALESCE(SUM({paid}),0), \
+                    COALESCE(SUM(CASE WHEN {kind}='reversal' THEN -1 ELSE 1 END),0) \
+             FROM kv_store WHERE store='invoices' AND json_valid(data) AND {d}=?1 AND {hc}",
+            net = sql_money("net"), paid = sql_money("paid"), kind = jt("kind"), d = d, hc = has_client
+        ),
+        &[&req.today],
+    )?;
+    let ret = one(
+        &format!(
+            "SELECT COALESCE(SUM({total}),0), COALESCE(SUM(ROUND({rn},2)),0), COALESCE(SUM({cash}),0) \
+             FROM kv_store WHERE store='returns' AND json_valid(data) AND {d}=?1 AND {hc}",
+            total = sql_money("total"), rn = sql_ret_net(), cash = sql_money("cashRefunded"), d = d, hc = has_client
+        ),
+        &[&req.today],
+    )?;
+    let col = one(
+        &format!(
+            "SELECT COALESCE(SUM({amount}),0) FROM kv_store \
+             WHERE store='collections' AND json_valid(data) AND {d}=?1 AND {hc}",
+            amount = sql_money("amount"), d = d, hc = has_client
+        ),
+        &[&req.today],
+    )?;
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
+    // Frozen movement today per client (all document types, ledger rules).
+    let mut frozen_today: Vec<serde_json::Value> = Vec::new();
+    if !req.frozen_client_ids.is_empty() {
+        let marks = vec!["?"; req.frozen_client_ids.len()].join(",");
+        let sql = format!(
+            "SELECT client_id, SUM(mv), SUM(dc) FROM ( \
+               SELECT {cid} AS client_id, SUM({net}-{paid}) AS mv, COUNT(*) AS dc FROM kv_store \
+                 WHERE store='invoices' AND json_valid(data) AND {d}=?1 AND {cid} IN ({marks}) GROUP BY {cid} \
+               UNION ALL \
+               SELECT {cid}, SUM(-ROUND({rn},2)), COUNT(*) FROM kv_store \
+                 WHERE store='returns' AND json_valid(data) AND {d}=?1 AND {cid} IN ({marks}) GROUP BY {cid} \
+               UNION ALL \
+               SELECT {cid}, SUM(-{amount}), COUNT(*) FROM kv_store \
+                 WHERE store='collections' AND json_valid(data) AND {d}=?1 AND {cid} IN ({marks}) GROUP BY {cid} \
+               UNION ALL \
+               SELECT {cid}, SUM(-ROUND({an},2)), COUNT(*) FROM kv_store \
+                 WHERE store='adjustments' AND json_valid(data) AND {d}=?1 AND {cid} IN ({marks}) GROUP BY {cid} \
+               UNION ALL \
+               SELECT {cid}, SUM({amount}), COUNT(*) FROM kv_store \
+                 WHERE store='openings' AND json_valid(data) AND {otype}='client' AND {d}=?1 AND {cid} IN ({marks}) GROUP BY {cid} \
+             ) GROUP BY client_id",
+            cid = cid, net = sql_money("net"), paid = sql_money("paid"), rn = sql_ret_net(),
+            amount = sql_money("amount"), an = sql_adj_net(), otype = jt("openingType"),
+            d = d, marks = marks
+        );
+        // ?1 is today in every branch; the IN marks follow positionally.
+        // SQLite numbers ?1 once, so bind today first then each frozen id
+        // once per branch occurrence — rebuild with explicit numbering.
+        let mut numbered = String::new();
+        let mut rest = sql.as_str();
+        let mut n = 1usize;
+        // first ?1 stays ?1; each bare ? becomes ?2.. in order
+        while let Some(pos) = rest.find('?') {
+            numbered.push_str(&rest[..pos]);
+            if rest[pos..].starts_with("?1") {
+                numbered.push_str("?1");
+                rest = &rest[pos + 2..];
+            } else {
+                n += 1;
+                numbered.push_str(&format!("?{}", n));
+                rest = &rest[pos + 1..];
+            }
+        }
+        numbered.push_str(rest);
+        let mut args: Vec<rusqlite::types::Value> = vec![req.today.clone().into()];
+        for _ in 0..5 {
+            for id in &req.frozen_client_ids {
+                args.push(id.clone().into());
+            }
+        }
+        let mut stmt = conn.prepare(&numbered).map_err(|e| e.to_string())?;
+        let mut q = stmt
+            .query(rusqlite::params_from_iter(args.iter()))
+            .map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            let client_id: Option<String> = row.get(0).map_err(|e| e.to_string())?;
+            let mv: Option<f64> = row.get(1).map_err(|e| e.to_string())?;
+            let dc: Option<i64> = row.get(2).map_err(|e| e.to_string())?;
+            if dc.unwrap_or(0) > 0 {
+                frozen_today.push(serde_json::json!({
+                    "clientId": client_id.unwrap_or_default(),
+                    "movement": r2(mv.unwrap_or(0.0)),
+                    "docCount": dc.unwrap_or(0),
+                }));
+            }
+        }
+    }
+    // 7-day series: acctDashSeries (all invoices/returns, client or not).
+    let mut series: Vec<serde_json::Value> = Vec::new();
+    for day in &req.days {
+        let s = one(
+            &format!(
+                "SELECT COALESCE(SUM({net}),0) FROM kv_store \
+                 WHERE store='invoices' AND json_valid(data) AND {d}=?1",
+                net = sql_money("net"), d = d
+            ),
+            &[day],
+        )?;
+        let r = one(
+            &format!(
+                "SELECT COALESCE(SUM({total}),0) FROM kv_store \
+                 WHERE store='returns' AND json_valid(data) AND {d}=?1",
+                total = sql_money("total"), d = d
+            ),
+            &[day],
+        )?;
+        let sales = r2(s.first().copied().unwrap_or(0.0));
+        let rets = r2(r.first().copied().unwrap_or(0.0));
+        series.push(serde_json::json!({
+            "day": day, "sales": sales, "returnsGross": rets,
+            "netSales": r2(sales - rets),
+        }));
+    }
+    // Top products this month: acctProductLedger rows with lines.
+    refuse_non_numeric(conn, &[("invoices", &["net"]), ("returns", &["total"])])?;
+    let bad_lines: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+         WHERE kv_store.store IN ('invoices','returns') AND json_valid(kv_store.data) \
+           AND kv_store.doc_date >= ?1 AND kv_store.doc_date <= ?2 \
+           AND json_type(kv_store.data,'$.items')='array' \
+           AND (((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+             OR (json_type(it.value,'$.price') IS NOT NULL AND json_type(it.value,'$.price') NOT IN ('integer','real')) \
+             OR (json_type(it.value,'$.total') IS NOT NULL AND json_type(it.value,'$.total') NOT IN ('integer','real')) \
+             OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' \
+                 AND CAST(json_extract(it.value,'$.prodId') AS TEXT) <> '' \
+                 AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*'))",
+        params![req.month_start, req.today], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if bad_lines > 0 {
+        return Err("بنود غير رقمية — الحساب الأصلي في الواجهة".to_string());
+    }
+    let line_val = "ROUND(COALESCE(CAST(json_extract(it.value,'$.total') AS REAL), \
+                    ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2) * \
+                    ROUND(COALESCE(CAST(json_extract(it.value,'$.price') AS REAL),0),2)),2)";
+    let line_qty = "ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2)";
+    let prod_key = "COALESCE(NULLIF(CAST(json_extract(it.value,'$.prodId') AS TEXT),''), \
+                    'nocode:' || COALESCE(CAST(json_extract(it.value,'$.prodName') AS TEXT),'بلا اسم'))";
+    let sql = format!(
+        "SELECT key, MAX(prod_id), MAX(prod_name), MAX(item_type), \
+                SUM(sold_qty), SUM(sold_val), SUM(ret_qty), SUM(ret_val), SUM(lines), SUM(ret_lines) FROM ( \
+           SELECT {pk} AS key, CAST(json_extract(it.value,'$.prodId') AS TEXT) AS prod_id, \
+                  CAST(json_extract(it.value,'$.prodName') AS TEXT) AS prod_name, \
+                  CAST(json_extract(it.value,'$.itemType') AS TEXT) AS item_type, \
+                  SUM({lq}) AS sold_qty, SUM({lv}) AS sold_val, 0 AS ret_qty, 0 AS ret_val, \
+                  COUNT(*) AS lines, 0 AS ret_lines \
+             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+            WHERE kv_store.store='invoices' AND json_valid(kv_store.data) \
+              AND json_type(kv_store.data,'$.items')='array' \
+              AND {d} >= ?1 AND {d} <= ?2 GROUP BY {pk} \
+           UNION ALL \
+           SELECT {pk}, CAST(json_extract(it.value,'$.prodId') AS TEXT), \
+                  CAST(json_extract(it.value,'$.prodName') AS TEXT), \
+                  CAST(json_extract(it.value,'$.itemType') AS TEXT), \
+                  0, 0, SUM({lq}), SUM({lv}), 0, COUNT(*) \
+             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+            WHERE kv_store.store='returns' AND json_valid(kv_store.data) \
+              AND json_type(kv_store.data,'$.items')='array' \
+              AND {d} >= ?1 AND {d} <= ?2 GROUP BY {pk} \
+         ) GROUP BY key",
+        pk = prod_key, lq = line_qty, lv = line_val, d = d
+    );
+    let mut top_products: Vec<serde_json::Value> = Vec::new();
+    {
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut q = stmt
+            .query(params![req.month_start, req.today])
+            .map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            let key: Option<String> = row.get(0).map_err(|e| e.to_string())?;
+            let prod_id: Option<String> = row.get(1).map_err(|e| e.to_string())?;
+            let prod_name: Option<String> = row.get(2).map_err(|e| e.to_string())?;
+            let item_type: Option<String> = row.get(3).map_err(|e| e.to_string())?;
+            let g = |i: usize| -> f64 {
+                row.get::<_, Option<f64>>(i).ok().flatten().unwrap_or(0.0)
+            };
+            let sold_qty = r2(g(4));
+            let sold_val = r2(g(5));
+            let ret_qty = r2(g(6));
+            let ret_val = r2(g(7));
+            top_products.push(serde_json::json!({
+                "key": key.unwrap_or_default(),
+                "prodId": prod_id,
+                "prodName": prod_name,
+                "itemType": item_type,
+                "soldQty": sold_qty, "soldValue": sold_val,
+                "retQty": ret_qty, "retValue": ret_val,
+                "netQty": r2(sold_qty - ret_qty),
+                "netValue": r2(sold_val - ret_val),
+                "lines": g(8) as i64, "retLines": g(9) as i64,
+            }));
+        }
+    }
+    let sales = r2(inv.first().copied().unwrap_or(0.0));
+    let paid_inv = r2(inv.get(1).copied().unwrap_or(0.0));
+    let collections = r2(col.first().copied().unwrap_or(0.0));
+    Ok(DashboardOut {
+        sales,
+        paid_on_invoices: paid_inv,
+        collections,
+        paid: r2(paid_inv + collections),
+        count: inv.get(2).copied().unwrap_or(0.0) as i64,
+        returns_gross: r2(ret.first().copied().unwrap_or(0.0)),
+        ret_deducted: r2(ret.get(1).copied().unwrap_or(0.0)),
+        cash_refund: r2(ret.get(2).copied().unwrap_or(0.0)),
+        frozen_today,
+        series,
+        top_products,
+    })
+}
+#[tauri::command]
+fn kv_dashboard(state: State<DbState>, req: DashboardReq) -> Result<DashboardOut, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_dashboard_conn(&conn, &req)
+}
+
+
+// Derived warehouse stock, computed in Rust over minimal event fields —
+// a line-for-line mirror of acctInventory (chronological custody model:
+// load deducts warehouse, sale beyond sound custody deducts warehouse,
+// sound return to car, damaged/sample never restocks, unload capped at
+// sound custody, intermediate-negative named). Refuses (frontend falls
+// back to acctInventory over the full book) on any value SQL/Rust cannot
+// read exactly as the frontend would.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StockOut {
+    by_product: Vec<serde_json::Value>,
+    total_qty: f64,
+    problems: Vec<String>,
+}
+fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, String> {
+    // client -> delegate map (acctDocDelegate fallback)
+    let mut client_dl: std::collections::HashMap<String, Option<String>> =
+        std::collections::HashMap::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT CAST(json_extract(data,'$.id') AS TEXT), \
+                        CAST(json_extract(data,'$.delegateId') AS TEXT) \
+                 FROM kv_store WHERE store='clients' AND json_valid(data)",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut q = stmt.query([]).map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            let id: Option<String> = row.get(0).map_err(|e| e.to_string())?;
+            let dl: Option<String> = row.get(1).map_err(|e| e.to_string())?;
+            if let Some(id) = id {
+                client_dl.insert(id, dl.filter(|s| !s.is_empty()));
+            }
+        }
+    }
+    let d = sql_norm_date("date");
+    // (date, seq, createdAt, srcOrder, rowid, itemIdx, kind, prodId, qty,
+    //  delegateId, toDelegateId, fromDelegateId, pairId, condition, rawDate)
+    type Ev = (String, i64, f64, i64, i64, i64, String, String, f64,
+               Option<String>, Option<String>, Option<String>, Option<String>, String, String);
+    let mut events: Vec<Ev> = Vec::new();
+    let mut collect = |sql: String, events: &mut Vec<Ev>| -> Result<(), String> {
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut q = stmt.query(params![as_of]).map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            let g = |i: usize| -> Option<String> { row.get::<_, Option<String>>(i).ok().flatten() };
+            let gf = |i: usize| -> f64 { row.get::<_, Option<f64>>(i).ok().flatten().unwrap_or(0.0) };
+            let gi = |i: usize| -> i64 { row.get::<_, Option<i64>>(i).ok().flatten().unwrap_or(0) };
+            if gi(15) > 0 {
+                return Err("قيم مخزون غير رقمية — الحساب الأصلي في الواجهة".to_string());
+            }
+            events.push((
+                g(0).unwrap_or_default(), gi(1), gf(2), gi(3), gi(4), gi(5),
+                g(6).unwrap_or_default(), g(7).unwrap_or_default(), gf(8),
+                g(9).filter(|s| !s.is_empty()), g(10).filter(|s| !s.is_empty()),
+                g(11).filter(|s| !s.is_empty()), g(12).filter(|s| !s.is_empty()),
+                g(13).unwrap_or_default(), g(14).unwrap_or_default(),
+            ));
+        }
+        Ok(())
+    };
+    let ca = "COALESCE(CAST(json_extract(data,'$.createdAt') AS REAL),0)";
+    // openings (inventory) seq 0
+    collect(format!(
+        "SELECT {d}, 0, {ca}, 0, rowid, 0, 'opening', \
+                CAST(json_extract(data,'$.prodId') AS TEXT), \
+                ROUND(COALESCE(CAST(json_extract(data,'$.qty') AS REAL),0),2), \
+                NULL, NULL, NULL, NULL, '', CAST(json_extract(data,'$.date') AS TEXT), \
+                ((json_type(data,'$.qty') IS NOT NULL AND json_type(data,'$.qty') NOT IN ('integer','real')) OR (json_type(data,'$.prodId')='text' AND CAST(json_extract(data,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+         FROM kv_store WHERE store='openings' AND json_valid(data) \
+           AND CAST(json_extract(data,'$.openingType') AS TEXT)='inventory' \
+           AND {d} IS NOT NULL AND {d} <= ?1",
+        d = d, ca = ca
+    ), &mut events)?;
+    // purchases seq 1, purchaseReturns seq 2 (line events)
+    for (store, seq, src, kind) in [("purchases", 1, 1, "purchase"), ("purchaseReturns", 2, 2, "purchaseReturn")] {
+        collect(format!(
+            "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
+                    CAST(json_extract(it.value,'$.prodId') AS TEXT), \
+                    ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
+                    NULL, NULL, NULL, NULL, '', CAST(json_extract(kv_store.data,'$.date') AS TEXT), \
+                    ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
+               AND json_type(kv_store.data,'$.items')='array' \
+               AND {d} IS NOT NULL AND {d} <= ?1",
+            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
+        ), &mut events)?;
+    }
+    // custody moves: load/transfer* seq 2, unload/damage/loss/correction seq 5
+    collect(format!(
+        "SELECT {d}, CASE WHEN CAST(json_extract(data,'$.kind') AS TEXT) \
+                           IN ('unload','damage','loss','correction') THEN 5 ELSE 2 END, \
+                {ca}, 3, rowid, 0, \
+                CAST(json_extract(data,'$.kind') AS TEXT), \
+                CAST(json_extract(data,'$.prodId') AS TEXT), \
+                ROUND(COALESCE(CAST(json_extract(data,'$.qty') AS REAL),0),2), \
+                CAST(json_extract(data,'$.delegateId') AS TEXT), \
+                CAST(json_extract(data,'$.toDelegateId') AS TEXT), \
+                CAST(json_extract(data,'$.fromDelegateId') AS TEXT), \
+                CAST(json_extract(data,'$.pairId') AS TEXT), '', \
+                CAST(json_extract(data,'$.date') AS TEXT), \
+                ((json_type(data,'$.qty') IS NOT NULL AND json_type(data,'$.qty') NOT IN ('integer','real')) OR (json_type(data,'$.prodId')='text' AND CAST(json_extract(data,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+         FROM kv_store WHERE store='custodyMoves' AND json_valid(data) \
+           AND {d} IS NOT NULL AND {d} <= ?1",
+        d = d, ca = ca
+    ), &mut events)?;
+    // invoices seq 3, returns seq 4 (line events, delegate resolved here)
+    for (store, seq, src, kind) in [("invoices", 3, 4, "invoice"), ("returns", 4, 5, "return")] {
+        let sql = format!(
+            "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
+                    CAST(json_extract(it.value,'$.prodId') AS TEXT), \
+                    ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
+                    CAST(json_extract(kv_store.data,'$.delegateId') AS TEXT), \
+                    CAST(json_extract(kv_store.data,'$.clientId') AS TEXT), \
+                    CAST(json_extract(kv_store.data,'$.delegateFrozenNone') AS TEXT), \
+                    NULL, \
+                    COALESCE(NULLIF(CAST(json_extract(it.value,'$.condition') AS TEXT),''), \
+                             CAST(json_extract(kv_store.data,'$.condition') AS TEXT), ''), \
+                    CAST(json_extract(kv_store.data,'$.date') AS TEXT), \
+                    ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
+               AND json_type(kv_store.data,'$.items')='array' \
+               AND {d} IS NOT NULL AND {d} <= ?1",
+            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
+        );
+        let mut raw: Vec<Ev> = Vec::new();
+        collect(sql, &mut raw)?;
+        for mut e in raw {
+            // e.9 = header delegate, e.10 = clientId, e.11 = frozenNone flag
+            let dl = if e.9.is_some() {
+                e.9.clone()
+            } else if e.11.as_deref() == Some("1") || e.11.as_deref() == Some("true") {
+                None
+            } else {
+                e.10.as_ref().and_then(|cid| client_dl.get(cid).cloned().flatten())
+            };
+            e.9 = dl;
+            e.10 = None;
+            e.11 = None;
+            events.push(e);
+        }
+    }
+    events.sort_by(|a, b| {
+        a.0.cmp(&b.0)
+            .then(a.1.cmp(&b.1))
+            .then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+            .then(a.3.cmp(&b.3))
+            .then(a.4.cmp(&b.4))
+            .then(a.5.cmp(&b.5))
+    });
+    let r2 = |v: f64| (v * 100.0).round() / 100.0;
+    let mut wh_map: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    let mut wh_order: Vec<String> = Vec::new();
+    let mut went_negative: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut cust: std::collections::HashMap<(String, String), (f64, f64)> =
+        std::collections::HashMap::new();
+    let mut problems: Vec<String> = Vec::new();
+    // pairOut set: every transferOut pairId in the book (not only <= asOf,
+    // mirroring acctInventory which builds it from the whole book)
+    let mut pair_out: std::collections::HashSet<String> = std::collections::HashSet::new();
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT CAST(json_extract(data,'$.pairId') AS TEXT) FROM kv_store \
+                 WHERE store='custodyMoves' AND json_valid(data) \
+                   AND CAST(json_extract(data,'$.kind') AS TEXT)='transferOut'",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut q = stmt.query([]).map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            if let Ok(Some(p)) = row.get::<_, Option<String>>(0) {
+                if !p.is_empty() {
+                    pair_out.insert(p);
+                }
+            }
+        }
+    }
+    let mut transfer_eff: std::collections::HashMap<String, f64> =
+        std::collections::HashMap::new();
+    for e in &events {
+        let kind = e.6.as_str();
+        let pid = e.7.clone();
+        let qty = e.8;
+        let dl = e.9.clone().unwrap_or_default();
+        macro_rules! wh {
+            ($delta:expr) => {{
+                if !wh_map.contains_key(&pid) {
+                    wh_map.insert(pid.clone(), 0.0);
+                    wh_order.push(pid.clone());
+                }
+                let v = r2(wh_map[&pid] + $delta);
+                wh_map.insert(pid.clone(), v);
+                if v < 0.0 {
+                    went_negative.insert(pid.clone());
+                }
+            }};
+        }
+        macro_rules! cust_get {
+            ($d:expr) => {
+                cust.entry(($d.to_string(), pid.clone())).or_insert((0.0, 0.0))
+            };
+        }
+        match kind {
+            "opening" | "purchase" => wh!(qty),
+            "purchaseReturn" => wh!(-qty),
+            "load" => {
+                let q = qty.abs();
+                wh!(-q);
+                let r = cust_get!(dl);
+                r.0 = r2(r.0 + q);
+            }
+            "transferOut" => {
+                let q = qty.abs();
+                let r = cust_get!(dl);
+                let eff = q.min(r.0.max(0.0));
+                if let Some(p) = &e.12 {
+                    transfer_eff.insert(p.clone(), eff);
+                }
+                r.0 = r2(r.0 - eff);
+            }
+            "transferIn" => {
+                let q = qty.abs();
+                let paired = e.12.as_ref().map(|p| pair_out.contains(p)).unwrap_or(false);
+                let avail = if paired {
+                    transfer_eff.get(e.12.as_ref().unwrap()).copied().unwrap_or(0.0).max(0.0)
+                } else if let Some(from) = &e.11 {
+                    cust.get(&(from.clone(), pid.clone())).map(|r| r.0).unwrap_or(0.0).max(0.0)
+                } else {
+                    q
+                };
+                let r = cust_get!(dl);
+                r.0 = r2(r.0 + q.min(avail));
+            }
+            "transfer" => {
+                let q = qty.abs();
+                let eff = {
+                    let from = cust_get!(dl);
+                    let eff = q.min(from.0.max(0.0));
+                    from.0 = r2(from.0 - eff);
+                    eff
+                };
+                let to = e.10.clone().unwrap_or_default();
+                let r = cust_get!(to);
+                r.0 = r2(r.0 + eff);
+            }
+            "unload" => {
+                let q = qty.abs();
+                let eff = {
+                    let r = cust_get!(dl);
+                    let eff = q.min(r.0.max(0.0));
+                    r.0 = r2(r.0 - eff);
+                    eff
+                };
+                wh!(eff);
+                if eff < q - 0.0004 {
+                    problems.push(format!(
+                        "إرجاع للمخزن يتجاوز عهدة المندوب السليمة للصنف {} بكمية {} بتاريخ {} — الزيادة لم تُضف للمخزون، راجع العهدة/التلف",
+                        pid,
+                        fmt_js_num(r2(q - eff)),
+                        e.14
+                    ));
+                }
+            }
+            "damage" | "loss" => {
+                let q = qty.abs();
+                let r = cust_get!(dl);
+                let from_d = q.min(r.1.max(0.0));
+                r.1 = r2(r.1 - from_d);
+                r.0 = r2(r.0 - (q - from_d));
+            }
+            "correction" => {
+                let r = cust_get!(dl);
+                if qty >= 0.0 {
+                    r.0 = r2(r.0 + qty);
+                } else {
+                    let q = -qty;
+                    let from_d = q.min(r.1.max(0.0));
+                    r.1 = r2(r.1 - from_d);
+                    r.0 = r2(r.0 - (q - from_d));
+                }
+            }
+            "invoice" => {
+                if e.9.is_none() {
+                    wh!(-qty);
+                } else {
+                    let over = {
+                        let r = cust_get!(dl);
+                        let over_before = (-r.0).max(0.0);
+                        r.0 = r2(r.0 - qty);
+                        let over_after = (-r.0).max(0.0);
+                        r2(over_after - over_before)
+                    };
+                    wh!(-over);
+                }
+            }
+            "return" => {
+                let damaged = ["damaged", "sample", "إتلاف", "عينة"].contains(&e.13.as_str());
+                if damaged {
+                    if e.9.is_some() {
+                        let r = cust_get!(dl);
+                        r.1 = r2(r.1 + qty);
+                    }
+                } else if e.9.is_none() {
+                    wh!(qty);
+                } else {
+                    let r = cust_get!(dl);
+                    r.0 = r2(r.0 + qty);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut total_qty = 0.0;
+    let mut by_product: Vec<serde_json::Value> = Vec::new();
+    for pid in &wh_order {
+        let q = r2(wh_map[pid]);
+        total_qty = r2(total_qty + q);
+        if q < 0.0 {
+            problems.push(format!(
+                "مخزون سالب للصنف {}: {} — بيع بلا مشتريات/افتتاحي مسجل",
+                pid,
+                fmt_js_num(q)
+            ));
+        } else if went_negative.contains(pid) {
+            problems.push(format!(
+                "مخزون الصنف {} صار سالبًا في تاريخ وسيط ثم غُطّي — بيع/مرتجع مشتريات قبل تسجيل المشتريات",
+                pid
+            ));
+        }
+        by_product.push(serde_json::json!({ "prodId": pid, "qty": q }));
+    }
+    Ok(StockOut { by_product, total_qty, problems })
+}
+// JS String(number) for the problem messages: integers without decimals.
+fn fmt_js_num(v: f64) -> String {
+    if v == v.trunc() && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        let s = format!("{:.2}", v);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+#[tauri::command]
+fn kv_stock_events(state: State<DbState>, as_of: String) -> Result<StockOut, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_stock_events_conn(&conn, &as_of)
 }
 
 #[derive(Deserialize)]
@@ -4249,7 +5012,14 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             // R-065: الفحص قبل أي كتابة. كان init_db يُنشئ المخطط ويطبع user_version قبل الفحص، فقاعدة
             // تالفة كانت تُكتب فوقها قبل أن يعرف أحد. الآن: فحص، فإن رفض لا كتابة ولا فتح.
             // النسخ والسجل والنافذة التحذيرية باقية كما كانت (startup_integrity_guard) بعد الترتيب الجديد.
+            // 1.3.38 diagnostics: name each startup phase's cost so a slow
+            // open on the owner's device is measured, not guessed.
+            let _t_integrity = std::time::Instant::now();
             let startup = startup_sequence(&mut conn, &db_path, integrity_check);
+            startup_timing(handle, "integrityInitMs", _t_integrity.elapsed().as_millis());
+            if let Ok(m) = std::fs::metadata(&db_path) {
+                startup_timing(handle, "dbBytes", m.len() as u128);
+            }
             let _ = startup_integrity_guard(&conn, &db_path, &app_dir, &startup);   // E92, single quick_check
             if let Err(e) = startup {
                 fail_startup(&app_dir, &refusal_message(&e, &db_path));
@@ -4412,7 +5182,7 @@ fn main() {
             {
                 let wd = app.handle().clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    std::thread::sleep(std::time::Duration::from_secs(3)); // watchdog only: never hold owner 20s on loading (external 2.4)
                     let shown = wd.get_webview_window("main")
                         .map(|w| w.is_visible().unwrap_or(false)).unwrap_or(false);
                     if !shown {
@@ -4436,7 +5206,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            kv_get, kv_put, kv_delete, kv_get_all, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals,
+            kv_get, kv_put, kv_delete, kv_get_all, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
             backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
@@ -5089,6 +5859,70 @@ mod tests {
             c.execute("INSERT INTO kv_store (store,id,data) VALUES ('returns', ?1, '{}')", rusqlite::params![id]).unwrap();
         }
         c
+    }
+
+    // 1.3.38 startup/scale: dashboard + stock aggregates mirror the
+    // frontend ledgers; worked example verified by hand.
+    #[test]
+    fn dashboard_and_stock_aggregates_match_the_ledgers() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        )
+        .unwrap();
+        let rows: Vec<(&str, &str, &str)> = vec![
+            ("clients", "1", r#"{"id":1,"name":"A","delegateId":7,"blacklisted":true,"blacklistedAt":"2026-01-01"}"#),
+            ("clients", "2", r#"{"id":2,"name":"B","delegateId":8}"#),
+            ("openings", "o1", r#"{"id":"o1","openingType":"inventory","prodId":10,"qty":100,"date":"2026-01-01","createdAt":1}"#),
+            ("openings", "o2", r#"{"id":"o2","openingType":"client","clientId":1,"amount":50,"date":"2026-12-27","createdAt":2}"#),
+            ("purchases", "p1", r#"{"id":"p1","date":"2026-01-02","createdAt":3,"items":[{"prodId":10,"qty":50}]}"#),
+            ("custodyMoves", "m1", r#"{"id":"m1","kind":"load","delegateId":7,"prodId":10,"qty":30,"date":"2026-01-03","createdAt":4}"#),
+            ("invoices", "i1", r#"{"id":"i1","num":1,"clientId":1,"delegateId":7,"date":"2026-12-27","createdAt":5,"net":400,"paid":100,"items":[{"prodId":10,"prodName":"P10","qty":10,"price":40,"total":400}]}"#),
+            ("invoices", "i2", r#"{"id":"i2","num":2,"clientId":2,"date":"2026-12-26","createdAt":6,"net":200,"paid":200,"items":[{"prodId":10,"prodName":"P10","qty":5,"price":40,"total":200}]}"#),
+            ("returns", "r1", r#"{"id":"r1","num":1,"clientId":1,"delegateId":7,"date":"2026-12-27","createdAt":7,"total":80,"cashRefunded":30,"items":[{"prodId":10,"prodName":"P10","qty":2,"price":40,"total":80,"condition":"ok"}]}"#),
+            ("collections", "c1", r#"{"id":"c1","clientId":1,"amount":60,"date":"2026-12-27","createdAt":8}"#),
+            ("adjustments", "a1", r#"{"id":"a1","clientId":1,"kind":"discount","amount":20,"date":"2026-12-27","createdAt":9}"#),
+        ];
+        for (st, id, data) in rows {
+            conn.execute(
+                "INSERT INTO kv_store VALUES(?1,?2,?3)",
+                rusqlite::params![st, id, data],
+            )
+            .unwrap();
+        }
+        let req = DashboardReq {
+            today: "2026-12-27".to_string(),
+            days: vec!["2026-12-26".to_string(), "2026-12-27".to_string()],
+            month_start: "2026-12-01".to_string(),
+            frozen_client_ids: vec!["1".to_string()],
+        };
+        let out = kv_dashboard_conn(&conn, &req).unwrap();
+        assert_eq!(out.sales, 400.0);
+        assert_eq!(out.paid, 160.0);
+        assert_eq!(out.count, 1);
+        assert_eq!(out.returns_gross, 80.0);
+        assert_eq!(out.ret_deducted, 50.0);
+        assert_eq!(out.cash_refund, 30.0);
+        // frozen movement: 400 - 50 - 160 - 20 + 50 = 220, 5 documents
+        assert_eq!(out.frozen_today.len(), 1);
+        assert_eq!(out.frozen_today[0]["movement"], serde_json::json!(220.0));
+        assert_eq!(out.frozen_today[0]["docCount"], serde_json::json!(5));
+        assert_eq!(out.series[1]["netSales"], serde_json::json!(320.0));
+        assert_eq!(out.top_products[0]["netQty"], serde_json::json!(13.0));
+        assert_eq!(out.top_products[0]["netValue"], serde_json::json!(520.0));
+        // stock: 100+50 opening/purchase, load 30 (wh 120), sale 10 from
+        // custody, sale 5 beyond custody (wh 115), sound return to car.
+        let stock = kv_stock_events_conn(&conn, "2026-12-27").unwrap();
+        assert_eq!(stock.total_qty, 115.0);
+        assert!(stock.problems.is_empty());
+        // A string amount refuses the aggregate (frontend fallback), never
+        // a silently truncated figure.
+        conn.execute(
+            "INSERT INTO kv_store VALUES('invoices','i3',?1)",
+            rusqlite::params![r#"{"id":"i3","num":3,"clientId":2,"date":"2026-12-27","net":"1,234.56","paid":0,"items":[]}"#],
+        )
+        .unwrap();
+        assert!(kv_dashboard_conn(&conn, &req).is_err());
     }
 
     #[test]

@@ -31,7 +31,7 @@ test('missing cost excluded + warning data, zero cost is real',()=>{
  assert.equal(led.total.missingLines,0); assert.equal(led.total.grossProfit,700);
 });
 test('sound return reverses cost, damaged does not',()=>{
- const b=book(); b.returns=[{id:2,date:'2026-12-03',clientId:1,invoiceId:1,net:300,
+ const b=book(); b.returns=[{id:2,date:'2026-12-03',clientId:1,invoiceId:1,total:300,
   items:[{prodId:100,qty:2,price:150,total:300,cost:100,condition:'sound'}]}];
  assert.equal(C.acctProfitLedger(b,null,null).total.grossProfit,400);
  b.returns[0].items[0].condition='damaged';
@@ -57,4 +57,49 @@ test('page locked, tabs, customer button, assistant no number',()=>{
  assert.match(html,/تكلفة الأصناف/); assert.ok(!html.includes('id="prCost"'));
  assert.match(html,/غير مصرح لي أن أتكلم فيها/);
  assert.ok(!html.includes('rpanel-profitrep'));
+});
+test('screenshot: all cost missing is unknown profit, never net -500',()=>{
+ const b=book(); b.invoices[0].net=400; b.invoices[0].items=[{prodId:101,prodName:'سماد',qty:4,price:100,total:400,cost:null}];
+ b.expenses=[{id:1,date:'2026-12-05',amount:500,itemName:'نقل'}];
+ const led=C.acctProfitLedger(b,'2026-12-01','2026-12-31');
+ assert.equal(led.total.netSales,400); assert.equal(led.total.knownNetSales,0);
+ assert.equal(led.total.uncountedNetSales,400); assert.equal(led.total.cost,0);
+ assert.equal(led.total.grossProfit,0); assert.equal(led.total.expenses,500);
+ assert.equal(led.total.profitComplete,false);
+ assert.match(html,/الربح الحقيقي غير معروف حتى إدخال التكلفة/);
+ assert.match(html,/صافي ربح الشركة/); assert.match(html,/knownOrUnknown\(t,t\.netProfit\)/);
+ assert.match(html,/إجمالي ربح المبيعات المحسوبة فقط/);
+ assert.ok(!html.includes("card('صافي الربح',t.netProfit"));
+});
+test('partial missing: counted and uncounted separate, complete only after cost',()=>{
+ const b=book(); b.invoices[0].items.push({prodId:101,prodName:'سماد',qty:2,price:100,total:200,cost:null});
+ b.invoices[0].net=1700;
+ let led=C.acctProfitLedger(b,null,null);
+ assert.equal(led.total.knownNetSales,1500); assert.equal(led.total.uncountedNetSales,200);
+ assert.equal(led.total.profitComplete,false); assert.equal(led.delegates[0].profitComplete,false);
+ assert.equal(led.clients[0].profitComplete,false);
+ b.invoices[0].items[1].cost=0; led=C.acctProfitLedger(b,null,null);
+ assert.equal(led.total.uncountedNetSales,0); assert.equal(led.total.profitComplete,true);
+});
+test('missing return: coverage not 100, unknown, unranked',()=>{
+ const b=book(); b.returns=[{id:2,date:'2026-12-03',clientId:1,invoiceId:1,total:200,
+  items:[{prodId:101,qty:2,price:100,total:200,cost:null,condition:'sound'}]}];
+ const led=C.acctProfitLedger(b,null,null);
+ assert.equal(led.total.missingReturns,200); assert.equal(led.total.returnsCoverage,0);
+ assert.equal(led.total.salesCoverage,100); assert.equal(led.total.profitComplete,false);
+ assert.ok(led.incompleteItems.some(r=>r.prodId===101));
+ assert.ok(!led.leastProfitable.some(r=>r.prodId===101));
+});
+
+test('verifier: header discount known, damaged missing known, coverage absolute, estimated unranked',()=>{
+ const b=book(); b.invoices[0].net=1400; let led=C.acctProfitLedger(b,null,null);
+ assert.equal(led.total.profitComplete,true); assert.equal(led.total.grossProfit,400);
+ assert.equal(led.mostProfitable.length,0); assert.equal(led.incompleteItems.length,1);
+ const b2=book(); b2.returns=[{id:2,date:'2026-12-03',clientId:1,invoiceId:1,total:300,items:[{prodId:100,qty:2,price:150,total:300,cost:null,condition:'damaged'}]}];
+ led=C.acctProfitLedger(b2,null,null); assert.equal(led.total.profitComplete,true); assert.equal(led.total.grossProfit,200);
+ const b3=book(); b3.invoices.push({id:9,date:'2026-12-04',clientId:1,delegateId:10,net:-400,items:[{prodId:100,qty:-4,price:100,total:-400,cost:null}]});
+ led=C.acctProfitLedger(b3,null,null); assert.equal(led.total.salesCoverage,78.95);
+ const b4=book(); delete b4.invoices[0].items[0].cost; b4.products[0].costPrice=100;
+ led=C.acctProfitLedger(b4,null,null,{estimateLegacyCost:true});
+ assert.equal(led.total.estimatedLines,1); assert.equal(led.mostProfitable.length,0); assert.equal(led.incompleteItems.length,1);
 });

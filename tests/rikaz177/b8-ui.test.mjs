@@ -68,7 +68,7 @@ test('no long static explanations; no false claims', () => {
 test('startup window-first order (static)', () => {
   const wins = conf.app.windows;
   assert.equal(wins.find(w => w.label === 'loading').visible, true); // 1.3.35: tiny loading paints first, no black main
-  assert.equal(wins.find(w => w.label === 'main').visible, false); // shown by frontend_ready + 20s watchdog
+  assert.equal(wins.find(w => w.label === 'main').visible, false); // shown by frontend_ready + 3s watchdog
   assert.ok(fs.existsSync(path.join(root, 'loading.html')));
   // heavy work off main thread; setup returns immediately
   assert.match(rust, /std::thread::spawn\(move \|\| \{\s*heavy_startup/);

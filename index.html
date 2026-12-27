@@ -139,6 +139,7 @@ body.lic-locked #page-settings .card:not(#licCardSettings):not(#updateCardSettin
 .fc:focus{outline:none;border-color:var(--g)}
 .fc[readonly]{color:#a9c6b7;cursor:default}
 .stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
 .sc{background:linear-gradient(135deg,var(--bgc),var(--bgc2));border:1px solid var(--brd);border-radius:12px;padding:18px;position:relative;overflow:hidden;transition:transform .2s,border-color .2s}
 .sc:hover{transform:translateY(-2px);border-color:var(--g)}
 .sc::before{content:'';position:absolute;top:0;right:0;width:70px;height:70px;border-radius:50%;filter:blur(25px);opacity:.25}
@@ -5896,14 +5897,14 @@ function acctProfitLedger(book,from,to,opts){
   const delegates=new Map((b.delegates||[]).map(d=>[acctKey(d.id),d]));
   const invById=new Map((b.invoices||[]).map(i=>[acctKey(i.id),i]));
   const blank=()=>({sales:0,returns:0,netSales:0,knownSales:0,knownReturns:0,knownNetSales:0,
-    cost:0,grossProfit:0,missingSales:0,missingReturns:0,missingLines:0,estimatedLines:0,
-    adjustments:0,commission:0,expenses:0,netProfit:0,margin:null,coverage:null});
+    cost:0,grossProfit:0,missingSales:0,missingReturns:0,missingLines:0,estimatedLines:0,knownCostSales:0,knownCostReturns:0,salesCoverage:null,returnsCoverage:null,salesAbs:0,returnsAbs:0,knownCostSalesAbs:0,knownCostReturnsAbs:0,headerDiff:0,missingReturnPositive:0,
+    adjustments:0,commission:0,expenses:0,netProfit:0,margin:null,coverage:null,cashRefunded:0});
   const total=blank(), byDelegate=new Map(), byClient=new Map(), byItem=new Map();
   const ensure=(map,key,extra)=>{ if(!map.has(key)) map.set(key,Object.assign(blank(),extra||{})); return map.get(key); };
   (b.delegates||[]).forEach(d=>ensure(byDelegate,acctKey(d.id),{delegateId:acctId(d.id),name:d.name||'مندوب'}));
   (b.clients||[]).forEach(c=>ensure(byClient,acctKey(c.id),{clientId:acctId(c.id),name:c.name||'عميل',route:c.route||''}));
   (b.products||[]).forEach(p=>ensure(byItem,'id:'+acctKey(p.id),{prodId:acctId(p.id),name:p.name||'صنف',itemType:p.itemType||'',qty:0,retQty:0,netQty:0,currentCost:acctProfitCost(p.costPrice)}));
-  const delegateOf=doc=>acctDocDelegate(doc,(clients.get(acctKey(doc&&doc.clientId))||{}).delegateId??null);
+  const delegateOf=doc=>{ const d=doc&&doc.delegateId; return (d===null||d===undefined||d===''||doc.delegateFrozenNone)?null:d; }; // profits: frozen delegate only, never client's current (external 1.3.36 #3)
   const delegateRow=did=>{ const d=delegates.get(acctKey(did));
     return ensure(byDelegate,acctKey(did),{delegateId:acctId(did),name:d?d.name:(acctKey(did)?'مندوب يتيم ('+String(did)+')':'بلا مندوب')}); };
   const clientRow=cid=>{ const c=clients.get(acctKey(cid));
@@ -5914,14 +5915,18 @@ function acctProfitLedger(book,from,to,opts){
       itemType:p?p.itemType||'':String((it&&it.itemType)||''),qty:0,retQty:0,netQty:0,
       currentCost:p?acctProfitCost(p.costPrice):null}); };
   const lineCost=(doc,it,isReturn)=>{
-    if(it&&Object.prototype.hasOwnProperty.call(it,'cost')) return {cost:acctProfitCost(it.cost),estimated:!!it.costEstimated};
+    if(it&&Object.prototype.hasOwnProperty.call(it,'cost')&&acctProfitCost(it.cost)!==null) return {cost:acctProfitCost(it.cost),estimated:!!it.costEstimated}; // cost:null = not entered, estimable like legacy (external #2)
     if(isReturn){
       const linkedId=(it&&it.invoiceId)||doc.invoiceId;
       const inv=linkedId?invById.get(acctKey(linkedId)):null;
       const orig=inv?(inv.items||[]).find(x=>acctSameId(x.prodId,it.prodId)
         &&(!it.invoiceLineId||String(x.lineId||'')===String(it.invoiceLineId))):null;
-      if(orig&&Object.prototype.hasOwnProperty.call(orig,'cost'))
-        return {cost:acctProfitCost(orig.cost),estimated:false};
+      if(orig&&Object.prototype.hasOwnProperty.call(orig,'cost')){
+        const oc=acctProfitCost(orig.cost);
+        if(oc!==null||!estimateLegacy) return {cost:oc,estimated:false};
+        const pp=products.get(acctKey(it&&it.prodId)); const cc=pp?acctProfitCost(pp.costPrice):null;
+        return {cost:cc,estimated:cc!==null};
+      }
       let best=null;
       for(const sale of (b.invoices||[])){
         if(!acctSameId(sale.clientId,doc.clientId)||!(isoDate(sale.date)&&isoDate(sale.date)<=isoDate(doc.date))) continue;
@@ -5941,15 +5946,19 @@ function acctProfitLedger(book,from,to,opts){
     const {cost,estimated}=lineCost(doc,it,sign<0);
     const _noRestock=sign<0&&['damaged','sample','إتلاف','عينة'].includes(String((it&&it.condition)||doc.condition||''));
     const rows=[total,delegateRow(delegateOf(doc)),clientRow(doc.clientId),itemRow(it)];
+    const costIrrelevant=_noRestock||qty===0;
     for(const r of rows){
-      if(sign>0) r.sales=n2(r.sales+value); else r.returns=n2(r.returns+value);
-      if(cost===null){
-        if(sign>0) r.missingSales=n2(r.missingSales+value); else { r.missingReturns=n2(r.missingReturns+value); r.knownReturns=n2(r.knownReturns+value); } // return value known, cost unknown: deduct revenue, no cost reversal
+      if(sign>0){ r.sales=n2(r.sales+value); r.salesAbs=n2(r.salesAbs+Math.abs(value)); }
+      else { r.returns=n2(r.returns+value); r.returnsAbs=n2(r.returnsAbs+Math.abs(value)); }
+      if(cost===null&&!costIrrelevant){
+        if(sign>0) r.missingSales=n2(r.missingSales+value);
+        else { r.missingReturns=n2(r.missingReturns+value); if(value>0) r.missingReturnPositive=n2(r.missingReturnPositive+value); } // unknown-cost return excluded both sides, never deducted from known profit (external #1)
         r.missingLines++;
       }else{
-        if(sign>0) r.knownSales=n2(r.knownSales+value); else r.knownReturns=n2(r.knownReturns+value);
-        if(!_noRestock) r.cost=n2(r.cost+sign*n2(qty*cost)); // damaged/sample: cost stays a loss
-        if(estimated) r.estimatedLines++;
+        if(sign>0){ r.knownSales=n2(r.knownSales+value); r.knownCostSales=n2(r.knownCostSales+value); r.knownCostSalesAbs=n2(r.knownCostSalesAbs+Math.abs(value)); }
+        else { r.knownReturns=n2(r.knownReturns+value); r.knownCostReturns=n2(r.knownCostReturns+value); r.knownCostReturnsAbs=n2(r.knownCostReturnsAbs+Math.abs(value)); }
+        if(cost!==null&&!_noRestock) r.cost=n2(r.cost+sign*n2(qty*cost));
+        if(estimated&&cost!==null) r.estimatedLines++;
       }
     }
     const ir=rows[3]; if(sign>0) ir.qty=n2(ir.qty+qty); else ir.retQty=n2(ir.retQty+qty);
@@ -5963,9 +5972,12 @@ function acctProfitLedger(book,from,to,opts){
     const diff=n2(n2(inv.net)-lineSum); headerDiff=n2(headerDiff+diff);
     if(!lines.length) noLineSales=n2(noLineSales+n2(inv.net));
     lines.forEach(it=>applyLine(inv,it,1)); // reversal lines already carry negative qty/total
-    if(diff){ // header-only difference has no cost: named as missing, never profit
+    if(diff){ // negative header diff is a known discount; positive has unknown cost
       for(const r of [total,delegateRow(delegateOf(inv)),clientRow(inv.clientId)]){
-        r.sales=n2(r.sales+diff); if(diff<0) r.knownSales=n2(r.knownSales+diff); else r.missingSales=n2(r.missingSales+diff); r.missingLines++; } }
+        r.sales=n2(r.sales+diff); r.salesAbs=n2(r.salesAbs+Math.abs(diff)); r.headerDiff=n2(r.headerDiff+diff);
+        if(diff<0){ r.knownSales=n2(r.knownSales+diff); r.knownCostSales=n2(r.knownCostSales+diff); r.knownCostSalesAbs=n2(r.knownCostSalesAbs+Math.abs(diff)); }
+        else { r.missingSales=n2(r.missingSales+diff); r.missingLines++; } }
+      lines.forEach(it=>{ const ir=itemRow(it); ir.headerDiff=n2((ir.headerDiff||0)+diff); }); }
   }
   for(const ret of (b.returns||[])){
     if(!acctInPeriod(ret.date,from,to)) continue;
@@ -5973,6 +5985,7 @@ function acctProfitLedger(book,from,to,opts){
     const lineSum=n2(lines.reduce((s,it)=>s+n2(it&&it.total!=null?it.total:n2(it&&it.qty)*n2(it&&it.price)),0));
     const diff=n2(n2(ret.total)-lineSum);
     if(!lines.length) noLineReturns=n2(noLineReturns+n2(ret.total));
+    { const _tot=n2(ret.total),_raw=n2(ret.cashRefunded||0); const _cash=_tot>=0?Math.min(Math.max(_raw,0),_tot):Math.max(Math.min(_raw,0),_tot); if(_cash){ total.cashRefunded=n2(total.cashRefunded+_cash); clientRow(ret.clientId).cashRefunded=n2(clientRow(ret.clientId).cashRefunded+_cash); } }
     // Delegate attribution follows the linked invoice seller, as elsewhere.
     lines.forEach(it=>{
       const linked=it&&it.invoiceId?invById.get(acctKey(it.invoiceId)):null;
@@ -5981,8 +5994,14 @@ function acctProfitLedger(book,from,to,opts){
       const doc=Object.assign({},ret,{delegateId:delegateOf(src),delegateFrozenNone:src.delegateFrozenNone});
       applyLine(doc,it,-1); // reversal return lines already carry negative qty/total
     });
-    if(diff){ for(const r of [total,delegateRow(delegateOf(ret)),clientRow(ret.clientId)]){
-      r.returns=n2(r.returns+diff); r.missingReturns=n2(r.missingReturns+diff); if(diff>0) r.knownReturns=n2(r.knownReturns+diff); r.missingLines++; } }
+    if(diff){ const linkedHead=ret.invoiceId?invById.get(acctKey(ret.invoiceId)):null;
+      const firstLinked=lines.map(it=>it&&it.invoiceId?invById.get(acctKey(it.invoiceId)):null).find(Boolean);
+      const srcHead=linkedHead||firstLinked||ret;
+      for(const r of [total,delegateRow(delegateOf(srcHead)),clientRow(ret.clientId)]){
+        r.returns=n2(r.returns+diff); r.returnsAbs=n2(r.returnsAbs+Math.abs(diff)); r.headerDiff=n2(r.headerDiff-diff);
+        if(diff<0){ r.knownReturns=n2(r.knownReturns+diff); r.knownCostReturns=n2(r.knownCostReturns+diff); r.knownCostReturnsAbs=n2(r.knownCostReturnsAbs+Math.abs(diff)); }
+        else { r.missingReturns=n2(r.missingReturns+diff); r.missingReturnPositive=n2(r.missingReturnPositive+diff); r.missingLines++; } }
+      lines.forEach(it=>{ const ir=itemRow(it); ir.headerDiff=n2((ir.headerDiff||0)-diff); }); }
   }
   // Client adjustments: discount/write-off/correction deduct, other income
   // adds; opening balances are not profit. Reversal signs come from adjNet.
@@ -6009,6 +6028,11 @@ function acctProfitLedger(book,from,to,opts){
     r.grossProfit=n2(r.knownNetSales-r.cost);
     r.margin=r.knownNetSales>0?n2(r.grossProfit*100/r.knownNetSales):null;
     r.coverage=r.netSales>0?Math.max(0,Math.min(100,n2(r.knownNetSales*100/r.netSales))):null;
+    r.uncountedNetSales=n2(r.netSales-r.knownNetSales);
+    r.salesCoverage=r.salesAbs>0?n2(r.knownCostSalesAbs*100/r.salesAbs):null;
+    r.returnsCoverage=r.returnsAbs>0?n2(r.knownCostReturnsAbs*100/r.returnsAbs):null;
+    r.profitComplete=r.missingLines===0;
+    r.rankable=r.profitComplete&&!r.estimatedLines&&!r.headerDiff;
     if(r.qty!==undefined) r.netQty=n2(r.qty-r.retQty);
     return r;
   };
@@ -6024,8 +6048,10 @@ function acctProfitLedger(book,from,to,opts){
     .sort((a,b2)=>b2.grossProfit-a.grossProfit);
   const missingItems=itemsList.filter(r=>r.missingLines>0);
   return {total,delegates:delegatesList,clients:clientsList,items:itemsList,
-    mostProfitable:itemsList.filter(r=>r.knownNetSales||r.grossProfit).slice(0,10),
-    leastProfitable:itemsList.filter(r=>r.knownNetSales||r.grossProfit).slice().sort((a,b2)=>a.grossProfit-b.grossProfit).slice(0,10),
+    mostProfitable:itemsList.filter(r=>r.rankable&&(r.salesAbs||r.returnsAbs)).slice(0,10),
+    leastProfitable:itemsList.filter(r=>r.rankable&&(r.salesAbs||r.returnsAbs)).slice().sort((a,b2)=>a.grossProfit-b.grossProfit).slice(0,10),
+    incompleteItems:itemsList.filter(r=>!r.rankable&&(r.missingLines||r.estimatedLines||r.headerDiff))
+      .sort((a,b2)=>(Math.abs(b2.missingSales)+Math.abs(b2.missingReturns))-(Math.abs(a.missingSales)+Math.abs(a.missingReturns))||String(a.name).localeCompare(String(b2.name),'ar')),
     missingItems,headerDiff,noLineSales,noLineReturns,estimateLegacy};
 }
 function acctAging(book,asOf,thresholdDays){
@@ -7820,7 +7846,7 @@ async function licInit(opts){
     }
   }
   try{ LICREV=await idbGet('revocations','main'); }catch(e){ LICREV=null; }
-  licLoadMod(); await licHwRead(); licRefreshUI();
+  licLoadMod(); licRefreshUI(); licHwRead().then(()=>{licRefreshUI(); try{licEnforce();}catch(e){}}).catch(()=>{}); // hw read behind login; activation still awaits fresh read
 }
 
 function licVerify(code,mid){
@@ -8040,6 +8066,7 @@ async function licPrepareMsg(cid){
 async function licActivate(cid){
   const ta=document.getElementById(cid+'_code'); const raw=(ta&&ta.value||'').trim();
   if(!raw) return licMsg(cid,'❌ الصق كود التفعيل أولاً',false);
+  try{ await licHwRead(); }catch(e){} // activation always on a fresh hardware read
   { const norm=raw.toUpperCase().replace(/\s+/g,'');
     const hash=RikazLicShim.Buf.from(RikazLicShim.sha256(norm)).toString('hex');
     if(hash===LIC_EXTRA30_SHA256){
@@ -8229,6 +8256,25 @@ function _balCheckQueued(fn){
   return run;
 }
 async function _freshBalances(onInvoice){
+  // 1.3.38: the 30-minute light check aggregates inside SQLite
+  // (kv_balance_totals + counts + kv_doc_max) instead of shipping every
+  // invoice/return to the WebView; refusal falls back to the scan below.
+  if(!onInvoice){
+    try{
+      const rows=await invoke('kv_balance_totals',{});
+      if(Array.isArray(rows)){
+        const freshBAL=new Map();
+        for(const r of rows) freshBAL.set(acctId(r.clientId),
+          {sales:n2(r.sales),paid:n2(r.paid),returns:n2(r.returns),
+           adjustments:n2(r.adjustments),cashRefunded:n2(r.cashRefunded),opening:n2(r.opening)});
+        const counts={invoices:0,returns:0,adjustments:0,collections:0,openings:0};
+        for(const k of Object.keys(counts)) counts[k]=await idbCount(k).catch(()=>0);
+        let maxNum=0;
+        try{ maxNum=Number(await invoke('kv_doc_max',{store:'invoices',field:'num'}))||0; }catch(e){}
+        return {freshBAL,counts,maxNum};
+      }
+    }catch(e){ /* fall through to the original scan */ }
+  }
   const freshBAL=new Map();
   const counts={invoices:0,returns:0,adjustments:0,collections:0,openings:0};
   let maxNum=0;
@@ -8316,7 +8362,28 @@ function runHealthCheck(silent=false){ return _balCheckQueued(()=>_runHealthChec
 async function _runHealthCheckInner(silent=false) {
   // B2–B5: legacy accounting violations are quarantined and named, never silently deleted.
   try{
-    const _book=await acctLoadBook();
+    // 1.3.38: quarantine scan reads the book in 1000-row pages and yields
+    // between pages, so a huge book never freezes the UI in one IPC/parse.
+    // Same records, same acctQuarantine rules; failure falls back.
+    let _book=null;
+    try{
+      _book={};
+      for(const _store of _BOOK_CACHE_STORES){
+        const _rows=[]; let _after=null;
+        for(;;){
+          const _page=await invoke('kv_raw_rows_page',{store:_store,afterId:_after,limit:1000});
+          const _pr=(_page&&_page.rows)||[];
+          for(const _r of _pr){ try{ const _v=JSON.parse(_r.data);
+            if(_v&&typeof _v==='object'&&!Array.isArray(_v)) _rows.push(_v); }catch(e){} }
+          if(!_page||_page.done||!_pr.length) break;
+          _after=_page.next_after; if(!_after) break;
+          await new Promise(r=>setTimeout(r,0));
+        }
+        _book[_store]=_rows;
+      }
+      _book.clients=C.clients; _book.products=C.products; _book.delegates=C.delegates; _book.settings=C.settings;
+    }catch(e){ _book=null; }
+    if(!_book) _book=await acctLoadBook();
     const _q=acctQuarantine(_book,{});
     if(_q.length) notifyPush({key:'acct-quarantine',kind:'health',sev:'warn',
       title:'حجر محاسبي: '+_q.length+' مخالفة',
@@ -8389,8 +8456,25 @@ async function _runHealthCheckInner(silent=false) {
 function renderHCLog() {
   const el = document.getElementById('healthLogContent');
   if (!el) return;
-  if (!_hcLog.length) { el.innerHTML='<div style="color:var(--td);text-align:center;padding:12px;font-size:.82rem">لا يوجد سجل</div>'; return; }
-  el.innerHTML = _hcLog.slice(0,6).map(l=>`
+  // 1.3.38: startup phase timings, so a slow open is measured on device.
+  try{
+    const _sd=startupDiagnostics().timingsMs||{};
+    const _lbl={heavyStartup:'تهيئة Rust',integrityInitMs:'فحص+تهيئة القاعدة',
+      dbBytes:'حجم القاعدة (بايت)',bootStart:'بدء الواجهة',rustReady:'جاهزية Rust',
+      loginShown:'ظهور الدخول',ready:'جاهزية البيانات',readyLocked:'جاهزية (مقفل)'};
+    const _parts=Object.keys(_lbl).filter(k=>_sd[k]!=null)
+      .map(k=>_lbl[k]+': '+Number(_sd[k]).toLocaleString('ar-EG')+(k==='dbBytes'?'':'ms'));
+    if(_parts.length){
+      const _d=document.createElement('div');
+      _d.style.cssText='font-size:.72rem;color:var(--tm);margin-bottom:6px;line-height:1.8';
+      _d.textContent='⏱️ أوقات الفتح — '+_parts.join(' | ');
+      el.innerHTML=''; el.appendChild(_d);
+      const _rest=document.createElement('div'); _rest.id='healthLogRest'; el.appendChild(_rest);
+    }
+  }catch(e){}
+  const _hcEl=document.getElementById('healthLogRest')||el;
+  if (!_hcLog.length) { _hcEl.innerHTML='<div style="color:var(--td);text-align:center;padding:12px;font-size:.82rem">لا يوجد سجل</div>'; return; }
+  _hcEl.innerHTML = _hcLog.slice(0,6).map(l=>`
     <div style="background:var(--bg);border:1px solid var(--brd);border-radius:8px;padding:10px 12px;margin-bottom:6px">
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;margin-bottom:5px">
         <span style="font-size:.82rem;font-weight:700;color:${l.ok?'var(--gb)':l.fixed?'var(--org)':'var(--red)'}">
@@ -8482,9 +8566,9 @@ function n2(v){
   return x<0?-out:out;   // نصف بعيدًا عن الصفر في الاتجاهين: -1.005 ← -1.01
 }
 // A printed money cell must distinguish zero from unreadable: null prints «—» and the surface names it.
-const fmt = n => { const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+const fmt = n => { const p=numStrict(n); if(p===null) return '—'; const v=n2(p); return (v===0?0:v).toLocaleString('ar-EG',{minimumFractionDigits:2,maximumFractionDigits:2}); }; // never -0.00
 // 1.3.32 F3: quantities use the same Arabic-Indic digits as money in printed tables.
-const fmtQty = n => { if(n===null||n===undefined||n==='') return '—'; const p=numStrict(n); return p===null ? '—' : n2(p).toLocaleString('ar-EG',{minimumFractionDigits:0,maximumFractionDigits:2}); };
+const fmtQty = n => { if(n===null||n===undefined||n==='') return '—'; const p=numStrict(n); if(p===null) return '—'; const v=n2(p); return (v===0?0:v).toLocaleString('ar-EG',{minimumFractionDigits:0,maximumFractionDigits:2}); };
 const _dayBefore=d=>{const t=new Date(String(d).slice(0,10)+'T00:00:00Z');if(isNaN(t))return String(d);t.setUTCDate(t.getUTCDate()-1);return t.toISOString().slice(0,10);};
 const _validPrevStamp=v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e15&&n2(v)===v;
 // Calendar labels use ISO order, including legacy day-first dates, without timezone conversion.
@@ -9755,7 +9839,7 @@ async function _doLoginInner() {
     return;
   }
   const okPass = pwIsSet()
-    ? (pwParse(C.settings.adminPassHash) ? pwVerify(p) : p===C.settings.adminPass)
+    ? (pwParse(C.settings.adminPassHash) ? await pwVerifyAsync(p) : p===C.settings.adminPass)
     : true;
   if(u===C.settings.adminUser && okPass){
     if(_bootDeferred&&!_bootDeferredDone){ err.textContent='جارٍ التهيئة…'; try{ await _bootDeferred; }catch(e){} err.textContent=''; }
@@ -9766,7 +9850,7 @@ async function _doLoginInner() {
     }
     // R-073: transparent rehash to current iteration count on successful login
     const rec=pwParse(C.settings.adminPassHash);
-    if(rec&&rec.iter<PW_ITER){ try{ await settingsPatch({adminPassHash:pwHash(p)}); }catch(e){} }
+    if(rec&&rec.iter<PW_ITER){ try{ await settingsPatch({adminPassHash:await pwHashAsync(p)}); }catch(e){} }
     document.getElementById('loginScreen').style.display='none';
     document.getElementById('app').style.display='flex';
     document.getElementById('topUser').textContent=u;
@@ -10857,6 +10941,30 @@ function pwVerify(pw){
   if(!rec) return false;
   return pwEqual(pwDerive(pw,rec.salt,rec.iter),rec.hash);
 }
+// 1.3.38 startup: PBKDF2 derivation via WebCrypto (native, off the UI
+// thread) instead of ~1s of pure-JS on a weak shop PC at every login.
+// Identical algorithm/iterations/salt/hash bytes — existing records
+// verify unchanged; any WebCrypto absence/failure falls back to pwDerive.
+async function pwDeriveAsync(pw,salt,iters){
+  try{
+    if(typeof crypto!=='undefined'&&crypto.subtle&&crypto.subtle.importKey){
+      const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(pw)),'PBKDF2',false,['deriveBits']);
+      const bits=await crypto.subtle.deriveBits(
+        {name:'PBKDF2',salt:Uint8Array.from(salt),iterations:iters,hash:'SHA-256'},key,256);
+      return new Uint8Array(bits);
+    }
+  }catch(e){ /* fall back below */ }
+  return pwDerive(pw,salt,iters);
+}
+async function pwVerifyAsync(pw){
+  const rec=pwParse(C.settings.adminPassHash);
+  if(!rec) return false;
+  return pwEqual(await pwDeriveAsync(pw,rec.salt,rec.iter),rec.hash);
+}
+async function pwHashAsync(pw){
+  const salt=new Uint8Array(16); crypto.getRandomValues(salt);
+  return 'pbkdf2-sha256$'+PW_ITER+'$'+pwB64(salt)+'$'+pwB64(await pwDeriveAsync(pw,salt,PW_ITER));
+}
 // السؤال صار «هل توجد كلمة مرور؟» لا «هل ما زالت الافتراضية؟» — لا افتراضية بعد اليوم.
 function pwIsSet(){
   if(pwParse(C.settings.adminPassHash)) return true;
@@ -10869,6 +10977,11 @@ function pwProfitVerify(p){
   const rec=pwParse(C.settings.profitPassHash);
   if(!rec) return false;
   return pwEqual(pwDerive(p,rec.salt,rec.iter),rec.hash);
+}
+async function pwProfitVerifyAsync(p){
+  const rec=pwParse(C.settings.profitPassHash);
+  if(!rec) return false;
+  return pwEqual(await pwDeriveAsync(p,rec.salt,rec.iter),rec.hash);
 }
 // الترحيل: أول تشغيل بعد التحديث بيهشّر الكلمة الحالية (أو الافتراضية) مرة واحدة
 async function pwMigrate(){
@@ -10925,7 +11038,7 @@ async function pwClearFails(){
   }
 }
 function pwUnlock(){ _pwUnlocked=true; }
-function pwLock(){ _pwUnlocked=false; }
+function pwLock(){ _pwUnlocked=false; try{profitsClear();}catch(e){} }
 // D2: الضغطة اللي فتحت بوابة كلمة المرور لازم تتنفّذ بعد الفتح. قبل كده البوابة كانت بتتقفل والتقرير يفضل
 // فاضي لحد ما المحل يضغط «عرض» تاني — الشاشة مكانتش بتقول إن التقرير لسه ما اتولدش أصلًا.
 let _pwPending=null;
@@ -10965,14 +11078,14 @@ async function pwGateSubmit(){
     if(!_pwProfitVerifiedForSet){
       if(!pwIsSet()){ err.textContent='❌ اضبط كلمة مرور الدخول أولًا من الإعدادات، ثم اضبط كلمة مرور المالك'; return; }
       const adm=document.getElementById('pwGateAdmin').value;
-      const admOk=pwParse(C.settings.adminPassHash)?pwVerify(adm):adm===C.settings.adminPass;
+      const admOk=pwParse(C.settings.adminPassHash)?await pwVerifyAsync(adm):adm===C.settings.adminPass;
       if(!admOk){ err.textContent='❌ كلمة مرور الدخول (المالك) غير صحيحة — لم تُضبط كلمة مرور المالك'; return; }
     }
     if(!p){ err.textContent='❌ اكتب كلمة مرور أولًا'; return; }
     if(!pwDigitsOk(p)){ err.textContent='❌ كلمة المرور '+PW_MIN_LEN+' أرقام على الأقل — أرقام فقط'; return; }
     if(p!==p2){ err.textContent='❌ التأكيد لا يطابق كلمة المرور'; return; }
     _pwProfitVerifiedForSet=false;
-    await settingsPatch({profitPassHash:pwHash(p),pwFails:0,pwLockUntil:0});
+    await settingsPatch({profitPassHash:await pwHashAsync(p),pwFails:0,pwLockUntil:0});
     pwUnlock(); closeModal('pwGateModal');
     showToast('✅ تم ضبط كلمة مرور المالك');
     pwAfterUnlock();
@@ -10983,7 +11096,7 @@ async function pwGateSubmit(){
     err.textContent='❌ توقّف إدخال كلمة المرور مؤقتًا بعد '+PW_LOCK_FROM+' محاولات فاشلة — المتبقي: '+pwLockLeftText(_att.lockUntil-Date.now());
     return;
   }
-  if(!pwProfitVerify(p)){
+  if(!(await pwProfitVerifyAsync(p))){
     const fails=await pwNoteFail();
     if(fails>=PW_LOCK_FROM){
       err.textContent='❌ توقّف إدخال كلمة المرور مؤقتًا بعد '+PW_LOCK_FROM+' محاولات فاشلة — المتبقي: '+pwLockLeftText(PW_LOCK_MS);
@@ -11061,8 +11174,22 @@ async function acctLoadBook(){
 let _stockDerived=null;
 async function acctRefreshStockDerived(){
   try{
-    const book=await acctLoadBook();
-    const inv=acctInventory(book,acctToday());
+    // 1.3.38: derived stock computed in Rust over minimal event fields
+    // (kv_stock_events mirrors acctInventory exactly); refusal/failure
+    // falls back to the original full-book computation.
+    let inv=null;
+    try{
+      const _st=await invoke('kv_stock_events',{asOf:acctToday()});
+      if(_st&&Array.isArray(_st.byProduct)){
+        const _m=new Map();
+        for(const r of _st.byProduct) _m.set(acctKey(r.prodId),{prodId:acctId(r.prodId),qty:n2(r.qty)});
+        inv={byProduct:_m,totalQty:n2(_st.totalQty),problems:_st.problems||[]};
+      }
+    }catch(e){ inv=null; }
+    if(!inv){
+      const book=await acctLoadBook();
+      inv=acctInventory(book,acctToday());
+    }
     const converted=!!(C.settings&&C.settings.stockConvertedAt);
     _stockDerived={};
     C.products.forEach(p=>{ const s=inv.byProduct.get(acctKey(p.id));
@@ -14484,7 +14611,7 @@ async function boot() {
   const bar=document.getElementById('spBar');
   const st=document.getElementById('spSt');
   const prog=(pct,msg)=>{ if(bar)bar.style.width=pct+'%'; if(st)st.textContent=msg; };
-  try{ for(let i=0;i<600;i++){ const s2=await invoke('startup_status'); if(s2&&s2.ready){ _startupTimings.rustHeavyMs=(s2.timings||[]).filter(x=>x[0]==='heavyStartup').map(x=>x[1])[0]; break; } await new Promise(r=>setTimeout(r,100)); } }catch(e){ /* harness/browser: no Rust gate */ }
+  try{ for(let i=0;i<600;i++){ const s2=await invoke('startup_status'); if(s2&&s2.ready){ for(const _kv of (s2.timings||[])) _startupTimings[_kv[0]]=_kv[1]; _startupTimings.rustHeavyMs=_startupTimings.heavyStartup; break; } await new Promise(r=>setTimeout(r,100)); } }catch(e){ /* harness/browser: no Rust gate */ }
   _bootMark('rustReady');
   notifyLoad();
   try {
@@ -14572,8 +14699,13 @@ async function boot() {
       try{ await counterLoad(); }catch(e){}
       try{ await finLoadAll(); }catch(e){ console.warn('[BOOT] finLoadAll deferred:',e); }
       try{ await rebuildAllBalances(); }catch(e){ console.warn('[BOOT] balances deferred:',e); }
-      try{ await acctRefreshStockDerived(); }catch(e){ console.warn('[BOOT] stock derived deferred:',e); }
+      // 1.3.38: derived stock is NOT behind login any more — it refreshes
+      // at idle after entry (and on every stock page/action as before), so
+      // invoice count cannot delay opening the program.
       _bootMark('ready');
+      const _stockIdle=()=>{ acctRefreshStockDerived().catch(()=>{}); };
+      if(typeof window.requestIdleCallback==='function') window.requestIdleCallback(_stockIdle,{timeout:5000});
+      else setTimeout(_stockIdle,0);
     })();
     _bootDeferred.then(()=>{ _bootDeferredDone=true; },()=>{ _bootDeferredDone=true; });
     setTimeout(()=>_externalEntry(()=>autoBackupKickoff()),45000); // 1.3.35: daily backup must not contend with first screens
@@ -14788,26 +14920,34 @@ async function profitsRender(){
   _profLast=led; const t=led.total;
   const money=v=>fmt(v)+' جنيه';
   const pct=v=>v===null||v===undefined?'—':fmt(v)+'%';
-  const warn=t.missingLines?'<div class="alert ae" style="display:block">⚠️ لم يتم إدخال تكلفة: '
-    +led.missingItems.length+' صنف · '+t.missingLines+' بند · مبيعات غير محسوبة '+money(n2(t.missingSales-t.missingReturns))
+  const incomplete=!t.profitComplete;
+  const warn=incomplete?'<div class="alert ae" style="display:block;font-weight:700">⚠️ الربح الحقيقي غير معروف حتى إدخال التكلفة: '
+    +led.missingItems.length+' صنف · '+t.missingLines+' بند'
+    +(t.missingSales?' · مبيعات بلا تكلفة '+money(t.missingSales):'')
+    +(t.missingReturns?' · مرتجعات بلا تكلفة '+money(t.missingReturns):'')
     +(led.missingItems.length?' — '+led.missingItems.map(r=>esc(r.name)).join('، '):'')
-    +' · الربح محسوب من '+pct(t.coverage)+' من صافي المبيعات</div>':'';
+    +' · تغطية تكلفة المبيعات '+pct(t.salesCoverage)+(t.returnsAbs?' · المرتجعات '+pct(t.returnsCoverage):'')+(led.headerDiff?' · فرق رأس '+money(led.headerDiff):'')+(led.noLineSales?' · مبيعات بلا بنود '+money(led.noLineSales):'')+(led.noLineReturns?' · مرتجعات بلا بنود '+money(led.noLineReturns):'')+'</div>':'';
   const est=t.estimatedLines?'<div style="color:var(--org);font-weight:700">⚠️ '+t.estimatedLines+' بند بتكلفة تقديرية (قديم/مرتجع غير مربوط)</div>':'';
-  const card=(label,value,sub)=>'<div class="sc"><div class="sl">'+label+'</div><div class="sv" style="font-size:1rem">'+money(value)+'</div><div style="font-size:.75rem;color:var(--tm)">'+sub+'</div></div>';
+  const _closed=(typeof C!=='undefined'&&C.settings&&C.settings.closedThrough)?String(C.settings.closedThrough):'';
+  const closedBanner=(_closed&&(!from||from<=_closed))?'<div class="alert" style="display:block;font-weight:700">🔒 الفترة تشمل أيامًا مقفلة حتى '+esc(_closed)+' — أرقامها ثابتة لا تتغير بتعديل اليوم</div>':'';
+  const noSales=(!t.sales&&!t.returns)?'<div class="alert" style="display:block;font-weight:700">لا مبيعات في هذه الفترة</div>':'';
+  const card=(label,value,sub)=>'<div class="sc"><div class="sl">'+label+'</div><div class="sv" style="font-size:1rem">'+value+'</div><div style="font-size:.75rem;color:var(--tm)">'+sub+'</div></div>';
+  const knownOrUnknown=(r,value)=>r.profitComplete?money(value):'— غير معروف';
   const table=(title,heads,rows)=>'<div class="card-title" style="margin-top:16px">'+title+'</div><div class="tw"><table><thead><tr>'
     +heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+heads.length+'" style="text-align:center">لا توجد بيانات</td></tr>')+'</tbody></table></div>';
-  const dlRows=led.delegates.filter(r=>r.sales||r.returns||r.commission||r.adjustments).map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️':'')+'</td><td>'+money(r.netSales)+'</td><td>'+money(r.cost)+'</td><td>'+money(r.grossProfit)+'</td><td>'+pct(r.margin)+'</td><td>'+money(r.commission)+'</td><td><b>'+money(r.netProfit)+'</b></td></tr>').join('');
-  const itemRows=rows=>rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ لم يتم إدخال تكلفة':'')+'</td><td>'+fmtQty(r.netQty)+'</td><td>'+money(r.netSales)+'</td><td>'+money(r.cost)+'</td><td><b>'+money(r.grossProfit)+'</b></td><td>'+pct(r.margin)+'</td></tr>').join('');
-  out.innerHTML=warn+est
-    +'<div id="profSecCompany"><div class="sg">'+card('صافي المبيعات',t.netSales,'المبيعات − المرتجعات')
-    +card('تكلفة البضاعة المباعة',t.cost,'بتكلفة وقت البيع')
-    +card('إجمالي الربح',t.grossProfit,pct(t.margin)+' من المبيعات المحسوبة')
-    +card('صافي الربح',t.netProfit,'بعد المصروفات والعمولات والتسويات')+'</div>'
+  const dlRows=led.delegates.filter(r=>r.sales||r.returns||r.commission||r.adjustments).slice().sort((a,b)=>(b.profitComplete-a.profitComplete)||(a.profitComplete?(b.netProfit-a.netProfit):String(a.name).localeCompare(String(b.name),'ar'))).map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ تكلفة ناقصة':(r.estimatedLines?' ⚠️ تقديري':''))+'</td><td>'+money(r.netSales)+(r.missingLines?'<div style="font-size:.72rem;color:var(--tm)">مبيعات بلا تكلفة '+money(r.missingSales)+(r.missingReturns?' · مرتجعات بلا تكلفة '+money(r.missingReturns):'')+'</div>':'')+'</td><td>'+(r.profitComplete?money(r.cost):money(r.cost)+'<div style="font-size:.72rem;color:var(--tm)">للمحسوب فقط</div>')+'</td><td>'+(r.profitComplete?money(r.grossProfit):money(r.grossProfit)+'<div style="font-size:.72rem;color:var(--tm)">جزئي فقط</div>')+'</td><td>'+(r.profitComplete?pct(r.margin):'—')+'</td><td>'+money(r.adjustments)+'</td><td>'+money(r.commission)+'</td><td><b>'+knownOrUnknown(r,r.netProfit)+'</b></td></tr>').join('');
+  const itemRows=rows=>rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ لم يتم إدخال تكلفة':(r.estimatedLines?' ⚠️ تقديري':(r.headerDiff?' ⚠️ فرق رأس':'')))+'</td><td>'+fmtQty(r.netQty)+'</td><td>'+money(r.netSales)+'</td><td>'+(r.profitComplete?money(r.cost):'— غير معروف')+'</td><td><b>'+(r.rankable?money(r.grossProfit):knownOrUnknown(r,r.grossProfit))+'</b></td><td>'+(r.rankable?pct(r.margin):'—')+'</td></tr>').join('');
+  out.innerHTML=closedBanner+noSales+warn+est
+    +'<div id="profSecCompany"><div class="sg">'+card('صافي المبيعات بعد المرتجعات الإجمالية',money(t.netSales),(incomplete?'مبيعات بلا تكلفة '+money(t.missingSales)+(t.missingReturns?' · مرتجعات بلا تكلفة '+money(t.missingReturns):''):'المبيعات − المرتجعات الإجمالية')+(t.cashRefunded?' · منها مسترد نقدًا '+money(t.cashRefunded)+' (التقارير تخصم المخصوم من الرصيد)':''))
+    +card(incomplete?'تكلفة المبيعات المحسوبة فقط':'تكلفة البضاعة المباعة',money(t.cost),incomplete?'تكلفة غير المحسوب غير معروفة':'بتكلفة وقت البيع')
+    +card(incomplete?'إجمالي ربح المبيعات المحسوبة فقط':'إجمالي الربح',money(t.grossProfit),incomplete?'جزئي — ليس ربح الشركة':(t.estimatedLines?'يشمل تكلفة تقديرية':'من صافي المبيعات'))
+    +card('صافي ربح الشركة',knownOrUnknown(t,t.netProfit),incomplete?'غير معروف حتى إدخال كل التكلفة':(t.estimatedLines?'تقديري — بعد المصروفات والعمولات والتسويات':'بعد المصروفات والعمولات والتسويات'))+'</div>'
     +'<div style="margin-top:10px">المصروفات: <b>'+money(t.expenses)+'</b> · العمولات: <b>'+money(t.commission)
-    +'</b> · الخصومات والتسويات: <b>'+money(n2(-t.adjustments))+'</b>'+(t.commFrozenExcluded?' · عمولة مجمّد مستبعدة: <b>'+money(t.commFrozenExcluded)+'</b>':'')+'</div>'
-    +'</div><div id="profSecDelegates">'+table('ربح كل مندوب',['المندوب','صافي المبيعات','التكلفة','إجمالي الربح','النسبة','العمولة','الصافي بعد العمولة'],dlRows)
+    +'</b> · أثر التسويات: <b>'+money(t.adjustments)+'</b>'+(t.commFrozenExcluded?' · عمولة مجمّد مستبعدة: <b>'+money(t.commFrozenExcluded)+'</b>':'')+'</div>'
+    +'</div><div id="profSecDelegates">'+table('ربح كل مندوب',['المندوب','صافي المبيعات','التكلفة','إجمالي الربح','النسبة','أثر التسويات','العمولة','الصافي بعد العمولة'],dlRows)
     +'</div><div id="profSecItems">'+table('الأصناف الأكثر ربحًا',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.mostProfitable))
-    +table('الأصناف الأقل ربحًا',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.leastProfitable))+'</div>';
+    +table('الأصناف الأقل ربحًا',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.leastProfitable))
+    +(led.incompleteItems.length?table('أصناف غير مكتملة/تقديرية — بلا ترتيب ربح',['الصنف','الكمية الصافية','صافي المبيعات','التكلفة','الربح','النسبة'],itemRows(led.incompleteItems)):'')+'</div>';
   const cid=(document.getElementById('profClId')||{}).value;
   if(cid) profitsShowClient(cid);
 }
@@ -14905,11 +15045,11 @@ async function profitsShowClient(id){
   const r=(_profLast?_profLast.clients:[]).find(x=>acctSameId(x.clientId,id));
   if(!r){ out.innerHTML='لا توجد بيانات'; return; }
   out.innerHTML='<div class="sg">'
-    +'<div class="sc"><div class="sl">صافي المبيعات</div><div class="sv" style="font-size:1rem">'+fmt(r.netSales)+' جنيه</div></div>'
-    +'<div class="sc"><div class="sl">التكلفة</div><div class="sv" style="font-size:1rem">'+fmt(r.cost)+' جنيه</div></div>'
-    +'<div class="sc"><div class="sl">صافي الربح</div><div class="sv" style="font-size:1rem">'+fmt(r.netProfit)+' جنيه</div></div></div>'
-    +(r.missingLines?'<div class="alert ae" style="display:block;margin-top:10px">⚠️ لم يتم إدخال تكلفة في '+r.missingLines+' بند — الربح ناقص</div>':'')
-    +'<div style="font-size:.8rem;color:var(--tm);margin-top:8px">قبل المصروفات العامة والعمولات</div>';
+    +'<div class="sc"><div class="sl">صافي المبيعات</div><div class="sv" style="font-size:1rem">'+fmt(r.netSales)+' جنيه</div>'+(r.missingLines?'<div style="font-size:.75rem;color:var(--tm)">مبيعات بلا تكلفة '+fmt(r.missingSales)+(r.missingReturns?' · مرتجعات بلا تكلفة '+fmt(r.missingReturns):'')+'</div>':'')+'</div>'
+    +'<div class="sc"><div class="sl">'+(r.missingLines?'تكلفة المحسوب فقط':'التكلفة')+'</div><div class="sv" style="font-size:1rem">'+fmt(r.cost)+' جنيه</div></div>'
+    +'<div class="sc"><div class="sl">ربح العميل قبل العمولات والمصروفات</div><div class="sv" style="font-size:1rem">'+(r.profitComplete?fmt(r.netProfit)+' جنيه':'— غير معروف')+'</div>'+(r.missingLines?'<div style="font-size:.75rem;color:var(--tm)">'+'الجزئي المحسوب '+fmt(r.netProfit)+' جنيه</div>':'')+'</div></div>'
+    +(r.missingLines?'<div class="alert ae" style="display:block;margin-top:10px">⚠️ لم يتم إدخال تكلفة في '+r.missingLines+' بند — الربح الحقيقي غير معروف</div>':'')
+    +'<div style="font-size:.8rem;color:var(--tm);margin-top:8px">أثر التسويات: '+fmt(r.adjustments)+' جنيه'+(r.estimatedLines?' · ⚠️ يشمل تكلفة تقديرية':'')+'</div>';
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -15356,10 +15496,36 @@ function updateRouteSelect(routeSelId,dlSelId) {
 // ═══════════════════════════════════════════════════════════
 async function refreshDash() {
   const t=td();
-  const book=await acctLoadBook();
-  // R-082: same matrix + history policy as the daily report, frozen marked by name/amount.
-  const led=acctClientLedger(book,{from:t,to:t,bl:'history'});
-  const frozenToday=led.frozenRows.filter(r=>r.docCount);
+  // 1.3.38 startup/scale: dashboard figures aggregate inside SQLite
+  // (kv_dashboard mirrors acctClientLedger/acctDashSeries/
+  // acctProductLedger exactly); the whole book is no longer loaded into
+  // the WebView on every open, so invoice count cannot slow the home
+  // screen. Any refusal/failure falls back to the original computation.
+  const _dashDays=[]; for(let i=6;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); _dashDays.push(localDayStr(d)); }
+  const _frozenIds=C.clients.filter(c=>{ const fd=acctFreezeDate(c); return fd&&fd<=t; }).map(c=>String(acctKey(c.id)));
+  let _dash=null;
+  try{ _dash=await invoke('kv_dashboard',{req:{today:t,days:_dashDays,monthStart:t.slice(0,7)+'-01',frozenClientIds:_frozenIds}}); }catch(e){ _dash=null; }
+  let book=null, led, frozenToday, _seriesVals=null, _topProds=null;
+  if(_dash&&typeof _dash==='object'&&Array.isArray(_dash.series)){
+    led={total:{sales:n2(_dash.sales),paid:n2(_dash.paid),paidOnInvoices:n2(_dash.paidOnInvoices),
+      collections:n2(_dash.collections),count:Number(_dash.count)||0,
+      returnsGross:n2(_dash.returnsGross),retDeducted:n2(_dash.retDeducted),cashRefund:n2(_dash.cashRefund)}};
+    const _clName=new Map(C.clients.map(c=>[acctKey(c.id),c.name]));
+    frozenToday=(_dash.frozenToday||[]).map(r=>({name:_clName.get(acctKey(r.clientId))||('عميل يتيم ('+r.clientId+')'),
+      movement:n2(r.movement),docCount:Number(r.docCount)||0}));
+    _seriesVals=_dash.series.map(r=>n2(r.netSales));
+    const _prodByKey=new Map(C.products.map(pr=>[acctKey(pr.id),pr]));
+    _topProds=(_dash.topProducts||[]).map(r=>{
+      const reg=r.prodId!=null&&r.prodId!==''?_prodByKey.get(acctKey(r.prodId)):null;
+      return {name:reg?reg.name:String(r.prodName||'بلا اسم'),orphan:!reg,
+        netQty:n2(r.netQty),netValue:n2(r.netValue),lines:Number(r.lines)||0,retLines:Number(r.retLines)||0};
+    }).filter(r=>r.lines||r.retLines).sort((a,b)=>b.netQty-a.netQty).slice(0,6);
+  }else{
+    book=await acctLoadBook();
+    // R-082: same matrix + history policy as the daily report, frozen marked by name/amount.
+    led=acctClientLedger(book,{from:t,to:t,bl:'history'});
+    frozenToday=led.frozenRows.filter(r=>r.docCount);
+  }
   const _blNote=frozenToday.length
     ? '<span style="display:block;font-size:.66rem;color:var(--org);font-weight:700;margin-top:2px">🚫 شامل مجمّد موسوم: '
       +frozenToday.map(r=>esc(r.name)+' '+fmt(r.movement)).join('، ')+' — كما في التقرير اليومي</span>' : '';
@@ -15377,9 +15543,8 @@ async function refreshDash() {
 
   // Chart — صافي مبيعات آخر 7 أيام (مبيعات − مرتجعات إجمالية)، أيام محلية
   const chart=document.getElementById('salesChart'); chart.innerHTML='';
-  const days=[];
-  for(let i=6;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); days.push(localDayStr(d)); }
-  const vals=acctDashSeries(book,days).map(r=>r.netSales); // H3: one pass, was 8 ledgers
+  const days=_dashDays;
+  const vals=_seriesVals||acctDashSeries(book,days).map(r=>r.netSales); // H3: one pass, was 8 ledgers
   const mx=Math.max(...vals.map(v=>Math.abs(v)),1);
   days.forEach((d,i)=>{
     const h=Math.max(4,(Math.abs(vals[i])/mx)*65);
@@ -15389,8 +15554,8 @@ async function refreshDash() {
 
   // Top products this month: net qty from product ledger (returns deducted, frozen in history)
   const mStart=td().slice(0,7)+'-01';
-  const prodLed=acctProductLedger(book,mStart,td(),null);
-  const topProds=prodLed.rows.filter(r=>r.lines||r.retLines).sort((a,b)=>b.netQty-a.netQty).slice(0,6);
+  const topProds=_topProds||acctProductLedger(book,mStart,td(),null).rows
+    .filter(r=>r.lines||r.retLines).sort((a,b)=>b.netQty-a.netQty).slice(0,6);
   const tpEl=document.getElementById('topProductsDash');
   if(tpEl){
     const maxT=Math.max(...topProds.map(x=>Math.abs(x.netValue)),1);
@@ -19570,7 +19735,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.36';
+const APP_VERSION = '1.3.39';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -20450,7 +20615,7 @@ async function importText(fileText, sourceLabel){
       if(st==='license'){ const strip=r=>{ const c=Object.assign({},r); delete c.lastSeen; delete c.verifiedAt; delete c.maxSeen;
         if(c.hw) c.hw=Object.assign({},c.hw,{at:0}); return c; };
         got=got.map(strip); want=want.map(strip); } // NEW184-A1: licence row is sanitized for this device; volatile stamps differ by design
-      if(st==='counters') want=want.map(r=>DOC_COUNTERS.includes(String(r.id))?{id:r.id,value:Number(newSettings[String(r.id)])}:r);
+      if(st==='counters') want=want.filter(r=>!DOC_COUNTERS.includes(String(r.id))).concat(DOC_COUNTERS.map(id=>({id,value:Number(newSettings[id])}))); // file may carry no/partial counter rows; expected = what import actually wrote (external #13)
       const diffs=b1Diff(want,got,st);
       if(diffs.length) problems.push(lbl(st)+' (اختلاف حقل بحقل: '+diffs.slice(0,5).join('، ')+')'); }
     { const _ss=await idbGetSettings(); const _wantS=Object.assign({},newSettings);
@@ -20960,7 +21125,7 @@ async function _confirmClearInner(){
   _expRepLast=null;
   _pendingInv=null; _editInvId=null; _lastSavedInv=null; _invEditBase=null; _invEditStamp=null;
   _retEditId=null; _lastSavedRet=null; _delTarget=null; _waCurrent=null;
-  _pwUnlocked=false; _pwProfitVerifiedForSet=false; _asstInit=false; _asstCtx={};
+  _pwUnlocked=false; try{profitsClear();}catch(e){} _pwProfitVerifiedForSet=false; _asstInit=false; _asstCtx={};
   _badRows=[]; const _bb=document.getElementById('badRowsBanner'); if(_bb) _bb.remove();
   const _asstLog=document.getElementById('asstLog'); if(_asstLog) _asstLog.innerHTML='';
   const _asstIn=document.getElementById('asstInput'); if(_asstIn) _asstIn.value='';
