@@ -1,0 +1,198 @@
+Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
+version: 1.3.40
+Supersedes 1.3.39 — cumulative vs uploaded 1.3.39; do not upload 1.3.37/1.3.38 alone.
+1.3.40: CI 1.3.39 fixes: no unwrap() in production Rust (stock
+transferIn paired lookup, T15/M84); licInit hardware read starts in
+parallel and is awaited only when the licence decision needs it
+(hw-bound/locked/unverified code), live trial never waits (R030B
+M424/M431); Rust dashboard test creates doc_* generated columns
+(ensure_perf_indexes) before kv_dashboard_conn; counters restore-
+verify expected rows re-sorted by id (cases F2/S1 false diff).
+Guards for all in ci-preflight.
+1.3.39: external full report (1.3.36) suitable items: unknown-cost return
+never deducted from known profit; cost:null estimable like legacy;
+profits delegate = frozen on document only (else no-delegate row);
+net-sales label + cash-refunded line; closed-period banner + no-sales
+state; profits cards grid (.sg); no -0.00; profits lock clears ledger
+memory; window watchdog 20s->3s; hardware read behind login,
+activation awaits fresh read. WhatsApp invoice still held, not included.
+1.3.38: startup/scale root fix. Dashboard figures aggregate inside
+SQLite (kv_dashboard mirrors client ledger/dash series/product ledger,
+refuses non-numeric/legacy values to the original frontend ledger);
+derived stock computed in Rust over minimal events (kv_stock_events
+mirrors acctInventory) and no longer behind login (idle after entry);
+PBKDF2 via WebCrypto, identical hashes/iterations, JS fallback;
+30-minute light check aggregates in SQLite; quarantine scan chunked
+1000-row pages with yields; startup phase timings + DB size shown in
+Settings health card. Integrity check still before any write.
+1.3.8: cargo 47/49 -> balance-totals SQL token fusion fixed (Rust \
+continuation stripped the space: NULL+OR=NULLOR; every continuation
+now ends ' \' and ci-preflight guards it) + doc-page numeric fields
+CAST AS REAL (whole REAL values returned INTEGER from index: 1050
+not 1050.0), mirrored in backend.mjs.
+1.3.7: root dotfiles restored to repo (.gitignore/.gitattributes were
+dropped by web upload; npm gate read .gitignore -> 516/517 on Linux).
+ci-preflight now names missing dotfiles in seconds.
+1.3.6: CI radical fix — cases/mutation anchors updated to owner 1.3.5
+surfaces, Rust Debug derives, anchors preflight in CI, README truth.
+UI: right sidebar fixed with own scroll; every page opens at top.
+Password: at least 4 DIGITS only everywhere a password is set (verify
+paths unchanged, existing passwords still open)
+(settings, owner gate, encrypted-file modal) — owner note 9.
+WhatsApp everywhere (16 surfaces: 14 reports + statement + custody) sends
+the report as a real PDF file named by the report name, never as text —
+owner note 10. wa.me cannot attach files: PDF is built in-page (canvas
+pages -> JPEG -> PDF), saved via native dialog, WhatsApp opens with a
+short caption, owner attaches the file (reveal-in-Explorer button).
+Last-invoice-by-route total = sum of the displayed balance column =
+total customer debt, frozen included and named included (never
+"excluded" in this report); WhatsApp snapshot closing is that same
+total — owner note 11.
+Assistant understands Egyptian client-debt phrasings («مديونية العميل»,
+«الفلوس اللي على العميل» and kin), sequential context, numbers only
+from the program — owner note 12.
+«لماذا هذا الرقم؟» pill removed entirely (superseded by owner note 23);
+statement period label is plain text, no raw <span> leak — note 13.
+Reports fit screen and page — owner note 15: headers/cells wrap
+(even one long word) on screen and in print for ALL report surfaces
+(14 reports + statement + custody + commissions + treasury + client
+history + lists/financier, one print path prOpen/prCss); narrow
+windows and many-column tables (7+/9+ cols) get tighter cells;
+printed width = content width (thermal 48/72mm printable area).
+No long explanatory paragraphs in ANY report (screen/print/export,
+incl. WhatsApp PDF/text and CSV/XLSX) — short labels only, figures and
+named exceptions kept — owner note 16.
+Startup: no white screen — both windows backgroundColor #060f0b (theme);
+main shown only after frontend_ready splash signal (15s watchdog).
+Cut: 2026-12-24 — owner decisions: program password is the encrypted-export
+and auto-backup password (no separate prompt; no program password = refuse,
+write nothing); auto backup encrypted and literally everything (every store
+incl. counters/revocations, licence, password hashes, signing key, logo,
+settings, every local key); plain JSON export also literally everything,
+exposed, with a clear warning, and a complete plain restore applies its
+secrets/settings (legacy plain files still never plant secrets).
+Assistant pack «Failed to fetch» root cause: HF resolve redirects to the Xet
+bridge CDN hosts, which CSP connect-src did not name; hosts now named
+explicitly (no wildcard) in tools/update/csp.cjs + tauri.conf.json, plus
+auto-resume with backoff, 60s stall watchdog, 1MB chunking.
+Owner rule: modified files only vs repo, never full program.
+Daily report: route/delegate/opening/returns-gross/returns-deducted/
+cash-refunded/adjustments columns hidden by default, optional unchecked
+checkboxes on the left side; checked columns show on screen/print/WhatsApp
+(checkbox rail outside the printed output) — owner note 17.
+Period shortcuts: the duplicate 90-day shortcut removed, only the
+3-month one kept (تصفية العملاء, the sole shortcut surface) — owner note 18.
+Adding items: smart-Arabic duplicate detection (أ/إ/آ/ا, ة/ه, ى/ي, ؤ/و,
+ئ/ي, ء/diacritics/tatweel dropped, Arabic digits, spacing/punctuation,
+leading ال) and a duplicate item CANNOT be saved — products (saveProd +
+_masterSave fresh-store hard block) and expense items (add + rename);
+editing an item keeping its own name still saves, legacy import
+duplicates untouched, clients/delegates warn-only — owner note 19.
+Item-names check report removed entirely (tile, panel, generator,
+details, print, WhatsApp, specs/inventory) — owner note 20. Reports
+page now carries 14 reports; cases T58/T123/T137 parked by name,
+mutations M169/M170/M253/M330 retired by name.
+Notes 34-39 (2026-12-25): prepayment before invoice earns commission
+when the invoice appears (collector, stamped rate, invoice period);
+delegate report selected-only, orphan/null paid included in all,
+stamped rate shown; performance paid follows the sale it settles,
+net of cash refunded, zero rows hidden; custody load deducts
+warehouse, unload adds, damage never, legacy transfer fallback,
+closed-period guard; last invoice respects delegate/route, reversal
+never picked, same-day tie by createdAt; statement later-diff uses
+the same delegate filter, all-clients table foots total without
+frozen (frozen named below). WhatsApp PDF: center-large bottom line,
+hidden blocks excluded, no duplicate title, column widths foot.
+Route mandatory for new client in _masterSave too.
+Note 40 (2026-12-25): llama.cpp sidecar b12977 bundled in the
+light MSI (pinned + SHA-256 verified fetch in CI, externalBin +
+flat DLL resources, installer gate proves it loads); infer runs
+the downloaded Granite pack for real (120s kill, off UI thread),
+reply shown only if every program number survives (asstPackAccept),
+else built-in assistant text. Verified on real engine+model bytes.
+Note 41 (2026-12-25): tasks/reminders centre — medium glowing
+button beside the bell (top-left), sticky-paper note (6 colours,
+tape+pin, tilt, lined paper) in an aurora-glass modal, quick chips
+(hour/evening/tomorrow/week) + date/time; at its time it fires into
+notifications (bell+badge+sound, firedAt stamped once, overdue fires
+on next open). reminders store in B1/BACKUP/Rust allowlist: export/
+import/auto/wipe included; pre-reminders files keep device rows.
+Note 42 (2026-12-25): company logo watermark on every report/print/
+WhatsApp PDF (faint, above sheet, pointer-events none, thermal too),
+company name + phone professional head on all surfaces.
+Note 43 (2026-12-25): assistant compound questions, rules only, no
+model/internet/pack: top-N clients by debt (or sales when asked),
+overdue invoices (acctAging 90d, same as report), month-vs-month
+(same elapsed days, diff+%), stagnant items (stock>0, no sale 90d).
+Numbers always from program data (asstData); pack only rephrases.
+Note 47 (2026-12-25): external analysts' confirmed findings fixed —
+reversal integrity named in book check (duplicate/orphan/mirror),
+legitimate reversals restore, return-reversal consumption release,
+custody unload/damage capped to actual sound/damaged custody,
+full-ledger edit guards, closed-period re-dating + financier/custody
+locks, client-transfer delegate/route/rate freeze (incl. returns),
+backdated balanceAfter as of date, future docs excluded from today
+balances/commission/stock, financier profit_paid reversal allocation
++ reversal button, last-invoice future/reversed exclusion, default
+commRate wired, export UI all stores + finTransactions/finSettlements
+Arabic headers, print custom-margin input, salawat immediate toggle,
+low-stock refresh centralized, search deep-links, assistant corrupt
+full-size .part heal + strict Content-Range, CI npm test + identity
+gate, announcement tool image-host rule. Policy questions unchanged
+(owner decisions): adjustment-increase commission, wipe without
+password, unlinked-return FIFO vs newest, load/sale warehouse model.
+Note 49 (2026-12-25): monthly report optional columns like daily —
+route/delegate/opening/returns-gross/returns-deducted/cash-refunded/
+adjustments hidden by default, unchecked checkboxes on the left rail
+(outside printed output); checked columns show summary + detail on
+screen/print/WhatsApp. Real Chrome screenshots daily+monthly taken.
+Gate: node --test 665/665 LF + CRLF; cases 376/376; anchors 421/421.
+1.3.22: voice download via Rust curl.exe (python.org/pythonhosted have no CORS; WebView fetch died deterministically at 71.4% on runtime/python-embed.zip) + floating animated assistant ball design 10 astronaut robot (float/glow/ring) on every page, draggable Messenger-style with edge snap + saved position, click opens quick assistant, drag does not open; hidden before login, licence-locked and print. Cumulative: 1.3.20 VC++ CRT runner search (no fixed VS2022 path) + VC++ CRT bundling.
+1.3.23: old data on another device no longer bricks boot — licence is
+evaluated before any boot migration write; locked boot (expired trial /
+hardware mismatch) opens login/activation, writes nothing, defers password
+hashing/counters/financier/health migrations until activation reloads boot
+unlocked. Refused migration writes never brick boot; boot error names the
+real string rejection instead of undefined. Data preserved untouched.
+1.3.24: installer removes BOTH field families — primary upgradeCode
+stays Rosetta ERP 1.0.0 {86A4F37D-...} (in-place upgrade) and a WiX
+fragment (src-tauri/windows/fragments/legacy-upgrade.wxs, wired in
+tauri.conf.json + tauri.light.conf.json, full inherits) adds an Upgrade
+row for shipped Rikaz Pro 1.1.0 {C785ECA9-...} so RemoveExistingProducts
+removes it instead of side-by-side over the same folder/exe. Marker
+component anchors fragment linkage; tests/rikaz1324 guards both codes.
+Supersedes unuploaded 1.3.23 (its boot fix included).
+1.3.25: owner universal extra-30 code (hash only in JS/Rust, plaintext
+never shipped) grants exactly 30 more days once per device after trial
+expiry; not during trial/paid/mismatch/revoked, never renewable on same
+device. Rust authoritative: forged used/until stripped, code presented
+once, until derived used+30d; marker preserved in DB tombstones, restore
+plan and ProgramData anchor (earliest wins), clock rollback pinned in
+JS+Rust. Supersedes unuploaded 1.3.24 (all its fixes included).
+1.3.26: independent verification fixes — anchor marker derived only
+from the stored licence record (JS-supplied extra30 ignored, future
+stamps clamped, every anchor path written); an edited backup file can
+never mint an active extra period (expired tombstone only); revocation
+sticky after code clearing; consumed extra period never revives by
+clock games; earliest stamp wins in gate/transition/tombstones;
+licence parsing fails closed (malformed legacyInstallIds, numeric
+strings, shop data with no licence evidence locks to activation);
+locked boot starts update/revocation checks; fin/balance load failures
+defer to login instead of sticking on splash; MR46 mutation anchor
+repointed to the wrapped finMigrateStringKeys line and killed;
+version.mjs stamps/checks the legacy fragment Maximum.
+Supersedes unuploaded 1.3.23-1.3.25 (all fixes included).
+Modified-only vs uploaded 1.3.22 repo. Small/light only. PROD-003 + PROD-009;
+trial 30 days then lock except Settings. No costs/profits; expenses
+independent; custody guidance-only; commission to collector.
+Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
+index.html sha256: da473e465a605412be55ed2fc020ed300e03978449871fff29d71ae44c640fc3
+license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
+src-tauri/src/main.rs sha256: 47c0b7843f749438296c60da2be86b7d3b78cdce7dab361b5ed699ee335c41da
+src-tauri/tauri.conf.json sha256: ae25906e9d4d62b30c5e35f1f63e3fdce2c0cc9eab2d7a134f574f9681139018
+Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
+successful build; private keys local only, never GitHub. Nothing uploaded.
+No filler/explanatory text anywhere in the program, short labels only —
+owner note 24. Essential warnings stay, one short sentence.
+R13-R15 export/import identity cases fixed (counters/revocations fixture,
+plain complete export carries secrets per owner 1.3.4 rule).
