@@ -164,10 +164,10 @@ test('WhatsApp everywhere sends a real report PDF file, not text (owner note 10)
   // Pure core: filename is the report name (+ customer/delegate), sanitized.
   const core = html.slice(html.indexOf('/*WA-CORE-START*/'), html.indexOf('/*WA-CORE-END*/'));
   const wa = new Function(core + ';return {waPdfFileName,waPdfBuild,waBytesToB64,waB64ToBytes,waBuildUrl};')();
-  assert.equal(wa.waPdfFileName({ title: 'كشف حساب', name: 'أحمد' }), 'كشف حساب - م - أحمد.pdf');
-  assert.equal(wa.waPdfFileName({ title: 'تقرير العهد', name: 'محمود' }), 'تقرير العهد - م - محمود.pdf');
+  assert.equal(wa.waPdfFileName({ title: 'كشف حساب', name: 'أحمد' }), 'كشف حساب_أحمد.pdf');
+  assert.equal(wa.waPdfFileName({ title: 'تقرير العهد', name: 'محمود', nameKind: 'delegate', fileSubject: 'محمود' }), 'تقرير العهد_محمود.pdf');
   assert.equal(wa.waPdfFileName({ title: 'التقرير اليومي' }), 'التقرير اليومي.pdf');
-  assert.equal(wa.waPdfFileName({ title: 'a/b:c*d?e' }), 'a - b - c - d - e.pdf');
+  assert.equal(wa.waPdfFileName({ title: 'a/b:c*d?e' }), 'a b c d e.pdf');
   assert.equal(wa.waPdfFileName({}), 'تقرير.pdf');
   assert.ok(!/[\\/:*?"<>|]/.test(wa.waPdfFileName({ title: 'x/y', name: 'a:b' })));
   // PDF builder: real bytes, xref offsets point at their objects, Arabic
@@ -198,7 +198,7 @@ test('WhatsApp everywhere sends a real report PDF file, not text (owner note 10)
   // Flow: PDF is generated from the full rendered report DOM and saved
   // BEFORE WhatsApp opens; a cancelled save never opens WhatsApp; wa.me
   // carries only the short caption, never the report text/lines.
-  assert.match(html, /waPdfBlocksFromDom\(outId\?document\.getElementById\(outId\):null\)/);
+  assert.match(html, /waPdfBlocksFromDom\(_pdfSrcEl\)/);
   assert.match(html, /invoke\('save_file_dialog_base64',\s*\n?\s*\{filename:_waCurrent\.filename,contentBase64:waBytesToB64\(pdf\)\}\)/);
   const openNow = html.slice(html.indexOf('async function waSaveAndOpenWhatsApp()'),
     html.indexOf('async function waRevealPdf()'));
@@ -414,8 +414,8 @@ test('liquidation + performance reports open with NO password (owner note 14)', 
     html.indexOf('function printClientSettleRep()') + 200), /pwGuard\(/);
   // the owner-password gate itself is untouched where it still belongs:
   // financiers + profits page (owner 2026-12-26): definition + financiers
-  // + profits entry/render/tab/customer = 12
-  assert.equal((html.match(/pwGuard\(/g) || []).length, 12);
+  // + profits entry/render/tab/customer + financier-statement save = 13
+  assert.equal((html.match(/pwGuard\(/g) || []).length, 13);
   for (const fn of ['function refreshFinStats(){', 'function renderFinanciers(){',
                     'function renderFinDetail(finId){', 'function printFinStatement(finId){'])
     assert.match(html.slice(html.indexOf(fn), html.indexOf(fn) + 120),

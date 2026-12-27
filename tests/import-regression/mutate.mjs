@@ -2894,7 +2894,7 @@ const MUTATIONS = [
     id: 'M297', name: 'the print guard ignores the book and only checks the filters again, so a sheet is printed from figures the shop has already changed',
     target: 'T173', guard: 'after a sale is entered the same print is refused',
     transform: replaceOnce(
-      "  if(Number(st.ver)!==Number(DATA_VER)){ showToast('❌ تغيّرت البيانات بعد عرض التقرير — اضغط «عرض» مرة أخرى قبل الطباعة'); return false; }",
+      "  if(Number(st.ver)!==Number(DATA_VER)){ showToast('❌ تغيّرت البيانات بعد عرض التقرير — اضغط «عرض» مرة أخرى قبل '+act); return false; }",
       ""),
   },
   {
@@ -3696,7 +3696,7 @@ const REPOINTED_123 = {
   "M37": { rustBreak: ["main", "            let app_dir = match handle.path().app_local_data_dir() {", "            let app_dir = match handle.path().app_data_dir() {"] },
   "M5": { transform: replaceOnce("  (await idbAll('adjustments')).forEach(a=>{\n    if(a.clientId===null||a.clientId===undefined||a.clientId==='') return;\n    const b=ensure(a.clientId);\n    b.adjustments=n2(b.adjustments+adjNet(a)); });", "  /* mutation: balance rebuild ignores adjustments */") },
   "M72": { name: "the credit total is invisible again (totalCredit reads zero)", guard: "totalCredit() grows by exactly the credit", transform: replaceOnce("function totalCredit(){ return _balTotals().credit; }", "function totalCredit(){ return 0; } /* mutation: credit total invisible */") },
-  "M74": { transform: replaceOnce("<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`});", "<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${document.getElementById('clTbody').innerHTML}</tbody></table>`});") },
+  "M74": { transform: replaceOnce("<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`;", "<th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${document.getElementById('clTbody').innerHTML}</tbody></table>`;") },
   "M76": { transform: replaceOnce("  window.__printEsc=ev=>{ if(ev.key==='Escape') closePrint(); };", "  window.__printEsc=null;") },
   "M77": { transform: replaceOnce("  catch(e){ closePrint(); showToast('❌ تعذّر تجهيز نافذة الطباعة: '+(e&&e.message||e)); }", "  catch(e){ showToast('❌ تعذّر تجهيز نافذة الطباعة: '+(e&&e.message||e)); }") },
   "M78": { transform: replaceOnce("_refOf(inv)?esc(_refOf(inv)):'—'", "inv?esc(inv.num):'—'") },

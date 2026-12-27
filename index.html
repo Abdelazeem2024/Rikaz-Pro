@@ -762,7 +762,7 @@ img{max-width:100%}
           </div>
           <div class="br">
             <button class="btn bg" data-act-click="62">🔍 عرض الكشف</button>
-            <button class="btn bgo" data-act-click="63">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareStatement">💬 واتساب</button>
+            <button class="btn bgo" data-act-click="63">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareStatement">💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["stmContent"]'>💾 حفظ PDF</button>
           </div>
         </div>
         <div class="card" id="stmResult" style="display:none"><div class="rep-wrap"><div id="stmContent"></div><div class="rep-cols" id="stmCols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="delegate" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="repCol" value="opening" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> افتتاحي</label><label class="chk-month"><input type="checkbox" class="repCol" value="returnsGross" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="repCol" value="retDeducted" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="repCol" value="cashRefund" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="repCol" value="adjNet" data-fn-change="repColsChanged" data-args-change='["showStatement","stmContent"]'> تسويات صافية</label></div></div></div>
@@ -807,6 +807,7 @@ img{max-width:100%}
           <div class="br">
             <button class="btn bg" data-act-click="69" data-savebtn="1">💾 حفظ التسوية</button>
             <button class="btn bgo" data-fn-click="printClientSettlements">🖨️ طباعة كل تسويات العميل</button>
+            <button class="btn bb" data-fn-click="saveSettlementsPdf">💾 حفظ PDF</button>
             <button class="btn br2" data-act-click="70">🗑️ إلغاء / مسح</button>
           </div>
         </div>
@@ -1024,6 +1025,7 @@ img{max-width:100%}
           <div class="br">
             <button class="btn bg" data-act-click="92">🔍 عرض السجل</button>
             <button class="btn bgo" data-act-click="93">🖨️ طباعة</button>
+            <button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["liContent"]'>💾 حفظ PDF</button>
           </div>
         </div>
         <div class="card" id="liResult" style="display:none"><div id="liContent"></div></div>
@@ -1081,6 +1083,7 @@ img{max-width:100%}
               <option value="">جميع المندوبين</option>
             </select>
             <button class="btn bo bsm" data-act-click="97">🖨️ طباعة</button>
+            <button class="btn bb bsm" data-fn-click="saveListClientsPdf">💾 حفظ PDF</button>
             <span id="clCount" style="font-size:.8rem;color:var(--tm)"></span>
           </div>
           <div class="tw"><table><thead><tr>
@@ -1128,6 +1131,7 @@ img{max-width:100%}
             <span id="prCount" style="font-size:.8rem;color:var(--tm)"></span>
             <button class="btn bo bsm" data-act-click="101">📊 إحصائيات المبيعات</button>
             <button class="btn bgo bsm" data-fn-click="printProducts">🖨️ طباعة</button>
+            <button class="btn bb bsm" data-fn-click="saveListProductsPdf">💾 حفظ PDF</button>
           </div>
           <div class="tw"><table><thead><tr>
             <th>كود</th><th>الصنف</th><th>نوع الصنف</th><th>الوحدة</th><th>سعر البيع</th><th>الرصيد/الكمية</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th><th>إجراء</th>
@@ -1155,6 +1159,7 @@ img{max-width:100%}
           <div style="display:flex;gap:10px;margin-bottom:10px;align-items:center">
             <button class="btn bo bsm" data-act-click="104">📊 إحصائيات الأداء</button>
             <button class="btn bgo bsm" data-fn-click="printDelegates">🖨️ طباعة</button>
+            <button class="btn bb bsm" data-fn-click="saveListDelegatesPdf">💾 حفظ PDF</button>
           </div>
           <div class="tw"><table><thead><tr>
             <th>كود</th><th>الاسم</th><th>الهاتف</th><th>العمولة%</th><th>الفواتير</th><th>المبيعات</th><th>مرتجعات إجمالية</th><th>صافي المبيعات</th><th>العمولة المستحقة</th><th>إجراء</th>
@@ -1184,7 +1189,7 @@ img{max-width:100%}
         <div class="card rep-panel" id="rpanel-daily">
           <div class="card-title">📅 تقرير يومي</div>
           <div class="fr2"><div class="fg"><label>التاريخ</label><input class="fc" type="date" id="rDailyDate" lang="ar-EG" dir="ltr"></div><div class="fg"><label>المندوب</label><select class="fc" id="rDailyDl"><option value="">-- الكل --</option></select></div></div>
-          <div class="br"><button class="btn bg" data-act-click="122">عرض</button><button class="btn bgo" data-act-click="123">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rDailyOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="122">عرض</button><button class="btn bgo" data-act-click="123">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rDailyOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rDailyOut"]'>💾 حفظ PDF</button></div>
           <div class="daily-wrap"><div id="rDailyOut"></div><div class="daily-cols" id="rDailyCols"><div class="daily-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColRoute" value="route" data-fn-change="dailyColsChanged"> خط السير</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColDelegate" value="delegate" data-fn-change="dailyColsChanged"> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColOpening" value="opening" data-fn-change="dailyColsChanged"> افتتاحي</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColReturnsGross" value="returnsGross" data-fn-change="dailyColsChanged"> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColRetDeducted" value="retDeducted" data-fn-change="dailyColsChanged"> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColCashRefund" value="cashRefund" data-fn-change="dailyColsChanged"> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="rDailyCol" id="rDailyColAdjNet" value="adjNet" data-fn-change="dailyColsChanged"> تسويات صافية</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-monthly">
@@ -1195,19 +1200,19 @@ img{max-width:100%}
             <div class="fg"><label>نوع التقرير</label><select class="fc" id="rMonthType"><option value="summary">إجمالي</option><option value="detail">تفصيلي</option></select></div>
             <div class="fg"><label>المندوب</label><select class="fc" id="rMonthDl"><option value="">-- الكل --</option></select></div>
           </div>
-          <div class="br"><button class="btn bg" data-act-click="124">عرض</button><button class="btn bgo" data-act-click="125">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rMonthOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="124">عرض</button><button class="btn bgo" data-act-click="125">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rMonthOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rMonthOut"]'>💾 حفظ PDF</button></div>
           <div class="monthly-wrap"><div id="rMonthOut"></div><div class="monthly-cols" id="rMonthCols"><div class="monthly-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColRoute" value="route" data-fn-change="monthlyColsChanged"> خط السير</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColDelegate" value="delegate" data-fn-change="monthlyColsChanged"> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColOpening" value="opening" data-fn-change="monthlyColsChanged"> افتتاحي</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColReturnsGross" value="returnsGross" data-fn-change="monthlyColsChanged"> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColRetDeducted" value="retDeducted" data-fn-change="monthlyColsChanged"> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColCashRefund" value="cashRefund" data-fn-change="monthlyColsChanged"> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="rMonthCol" id="rMonthColAdjNet" value="adjNet" data-fn-change="monthlyColsChanged"> تسويات صافية</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-client">
           <div class="card-title">👥 تقرير العملاء</div>
           <div class="fr2"><div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rClFrom" lang="ar-EG" dir="ltr"></div><div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rClTo" lang="ar-EG" dir="ltr"></div><div class="fg"><label>المندوب</label><select class="fc" id="rClDl"><option value="">-- الكل --</option></select></div></div>
-          <div class="br"><button class="btn bg" data-act-click="126">عرض</button><button class="btn bgo" data-act-click="127">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rClOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="126">عرض</button><button class="btn bgo" data-act-click="127">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rClOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rClOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rClOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="delegate" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="repCol" value="opening" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> افتتاحي</label><label class="chk-month"><input type="checkbox" class="repCol" value="returnsGross" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="repCol" value="retDeducted" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="repCol" value="cashRefund" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="repCol" value="adjNet" data-fn-change="repColsChanged" data-args-change='["genClRep","rClOut"]'> تسويات صافية</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-delegate">
           <div class="card-title">🧑‍💼 تقرير المندوبين</div>
           <div class="fr2"><div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rDlFrom" lang="ar-EG" dir="ltr"></div><div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rDlTo" lang="ar-EG" dir="ltr"></div><div class="fg"><label>المندوب</label><select class="fc" id="rDlSel"><option value="">-- الكل --</option></select></div></div>
-          <div class="br"><button class="btn bg" data-act-click="128">عرض</button><button class="btn bgo" data-act-click="129">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rDlOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="128">عرض</button><button class="btn bgo" data-act-click="129">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rDlOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rDlOut"]'>💾 حفظ PDF</button></div>
           <div id="rDlOut" style="margin-top:14px"></div>
         </div>
         <div class="card rep-panel" id="rpanel-route">
@@ -1217,7 +1222,7 @@ img{max-width:100%}
             <div class="fg"><label>خط السير</label><select class="fc" id="rRtRoute"><option value="">-- الكل --</option></select></div>
           </div>
           <div class="fr2"><div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rRtFrom" lang="ar-EG" dir="ltr"></div><div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rRtTo" lang="ar-EG" dir="ltr"></div></div>
-          <div class="br"><button class="btn bg" data-act-click="131">عرض</button><button class="btn bgo" data-act-click="132">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rRtOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="131">عرض</button><button class="btn bgo" data-act-click="132">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rRtOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rRtOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rRtOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="delegate" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="repCol" value="opening" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> افتتاحي</label><label class="chk-month"><input type="checkbox" class="repCol" value="returnsGross" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="repCol" value="retDeducted" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="repCol" value="cashRefund" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="repCol" value="adjNet" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> تسويات صافية</label><label class="chk-month"><input type="checkbox" class="repCol" value="movement" data-fn-change="repColsChanged" data-args-change='["genRouteRep","rRtOut"]'> حركة</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-lastinvrep">
@@ -1226,13 +1231,13 @@ img{max-width:100%}
             <div class="fg"><label>المندوب</label><select class="fc" id="rLiDl" data-act-change="133"><option value="">-- الكل --</option></select></div>
             <div class="fg"><label>خط السير</label><select class="fc" id="rLiRoute"><option value="">-- الكل --</option></select></div>
           </div>
-          <div class="br"><button class="btn bg" data-act-click="134">عرض</button><button class="btn bgo" data-act-click="135">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rLiOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="134">عرض</button><button class="btn bgo" data-act-click="135">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rLiOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rLiOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rLiOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="since" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> منذ آخر فاتورة (أيام)</label><label class="chk-month"><input type="checkbox" class="repCol" value="overdue" data-fn-change="repColsChanged" data-args-change='["genLastInvRep","rLiOut"]'> حالة التأخر</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-bs">
           <div class="card-title">⭐ الأصناف الأكثر والأقل مبيعاً</div>
           <div class="fr2"><div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rBsFrom" lang="ar-EG" dir="ltr"></div><div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rBsTo" lang="ar-EG" dir="ltr"></div><div class="fg"><label>المندوب</label><select class="fc" id="rBsDl"><option value="">-- الكل --</option></select></div></div>
-          <div class="br"><button class="btn bg" data-act-click="136">عرض</button><button class="btn bgo" data-act-click="137">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rBsOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="136">عرض</button><button class="btn bgo" data-act-click="137">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rBsOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rBsOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rBsOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="itemType" data-fn-change="repColsChanged" data-args-change='["genBs","rBsOut"]'> النوع</label><label class="chk-month"><input type="checkbox" class="repCol" value="retQty" data-fn-change="repColsChanged" data-args-change='["genBs","rBsOut"]'> كمية مرتجعة</label><label class="chk-month"><input type="checkbox" class="repCol" value="returnsGross" data-fn-change="repColsChanged" data-args-change='["genBs","rBsOut"]'> مرتجعات إجمالية</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-overdue">
@@ -1246,13 +1251,13 @@ img{max-width:100%}
             </div>
             <div class="fg"><label>المندوب</label><select class="fc" id="rOverdueDl"><option value="">-- الكل --</option></select></div>
           </div>
-          <div class="br"><button class="btn bg" data-act-click="138">عرض</button><button class="btn bgo" data-act-click="139">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rOverdueOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="138">عرض</button><button class="btn bgo" data-act-click="139">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rOverdueOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rOverdueOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rOverdueOut"></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-balance">
           <div class="card-title">💰 تقرير الأرصدة التفصيلي</div>
           <div class="fr2"><div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rBalFrom" lang="ar-EG" dir="ltr"></div><div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rBalTo" lang="ar-EG" dir="ltr"></div><div class="fg"><label>المندوب</label><select class="fc" id="rBalDl"><option value="">-- الكل --</option></select></div></div>
-          <div class="br"><button class="btn bg" data-act-click="140">عرض</button><button class="btn bgo" data-act-click="141">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rBalOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="140">عرض</button><button class="btn bgo" data-act-click="141">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rBalOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rBalOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rBalOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="delegate" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> مندوب مبيعات</label><label class="chk-month"><input type="checkbox" class="repCol" value="opening" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> افتتاحي</label><label class="chk-month"><input type="checkbox" class="repCol" value="returnsGross" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> مرتجعات إجمالية</label><label class="chk-month"><input type="checkbox" class="repCol" value="retDeducted" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> مرتجعات مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="repCol" value="cashRefund" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> مسترد نقدًا</label><label class="chk-month"><input type="checkbox" class="repCol" value="adjNet" data-fn-change="repColsChanged" data-args-change='["genBalance","rBalOut"]'> تسويات صافية</label></div></div>
         </div>
         <div class="card rep-panel" id="rpanel-returnsrep">
@@ -1262,7 +1267,7 @@ img{max-width:100%}
             <div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rRetFrom" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rRetTo" lang="ar-EG" dir="ltr"></div>
           </div>
-          <div class="br"><button class="btn bg" data-act-click="142">عرض</button><button class="btn bgo" data-act-click="143">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rRetOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bg" data-act-click="142">عرض</button><button class="btn bgo" data-act-click="143">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rRetOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rRetOut"]'>💾 حفظ PDF</button></div>
           <div class="rep-wrap"><div id="rRetOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="manualRef" data-fn-change="repColsChanged" data-args-change='["genReturnsRep","rRetOut"]'> رقم الفاتورة اليدوي</label><label class="chk-month"><input type="checkbox" class="repCol" value="items" data-fn-change="repColsChanged" data-args-change='["genReturnsRep","rRetOut"]'> البنود (التصنيف)</label><label class="chk-month"><input type="checkbox" class="repCol" value="retDeducted" data-fn-change="repColsChanged" data-args-change='["genReturnsRep","rRetOut"]'> مخصومة من الرصيد</label><label class="chk-month"><input type="checkbox" class="repCol" value="cashRefund" data-fn-change="repColsChanged" data-args-change='["genReturnsRep","rRetOut"]'> مسترد نقدًا</label></div></div>
         </div>
 
@@ -1290,7 +1295,7 @@ img{max-width:100%}
               <label style="opacity:0">.</label>
               <div class="br" style="margin:0">
                 <button class="btn bgo" data-act-click="148">📊 عرض الكشف</button>
-                <button class="btn bg" data-act-click="149">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rSplitOut"]'>💬 واتساب</button>
+                <button class="btn bg" data-act-click="149">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rSplitOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rSplitOut"]'>💾 حفظ PDF</button>
               </div>
             </div>
           </div>
@@ -1314,7 +1319,7 @@ img{max-width:100%}
           </div>
           <div class="br">
             <button class="btn bgo" data-act-click="150">📅 عرض</button>
-            <button class="btn bg" data-act-click="151">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rSettleOut"]'>💬 واتساب</button>
+            <button class="btn bg" data-act-click="151">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rSettleOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rSettleOut"]'>💾 حفظ PDF</button>
           </div>
           <div class="rep-wrap"><div id="rSettleOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="debit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> مدين</label><label class="chk-month"><input type="checkbox" class="repCol" value="credit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> دائن</label><label class="chk-month"><input type="checkbox" class="repCol" value="settleMonths" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> شهور التصفية</label></div></div>
         </div>
@@ -1327,7 +1332,7 @@ img{max-width:100%}
             <div class="fg"><label>من تاريخ</label><input class="fc" type="date" id="rPerfFrom" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rPerfTo" lang="ar-EG" dir="ltr"></div>
           </div>
-          <div class="br"><button class="btn bgo" data-act-click="153">📈 عرض</button><button class="btn bg" data-act-click="154">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rPerfOut"]'>💬 واتساب</button></div>
+          <div class="br"><button class="btn bgo" data-act-click="153">📈 عرض</button><button class="btn bg" data-act-click="154">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rPerfOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rPerfOut"]'>💾 حفظ PDF</button></div>
           <div id="rPerfOut" style="margin-top:14px"></div>
         </div>
 
@@ -1339,7 +1344,7 @@ img{max-width:100%}
             <div class="fg"><label>إلى تاريخ</label><input class="fc" type="date" id="rExpTo" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>نوع التقرير</label><select class="fc" id="rExpMode"><option value="summary">إجمالي</option><option value="detail">تفصيلي</option></select></div>
           </div>
-          <div class="br"><button class="btn bg" data-act-click="155">عرض</button><button class="btn bgo" data-act-click="156">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rExpOut"]'>💬 واتساب</button><button class="btn bo" data-act-click="157">CSV</button><button class="btn bo" data-fn-click="xlsxExpensesRep">Excel</button></div>
+          <div class="br"><button class="btn bg" data-act-click="155">عرض</button><button class="btn bgo" data-act-click="156">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rExpOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rExpOut"]'>💾 حفظ PDF</button><button class="btn bo" data-act-click="157">CSV</button><button class="btn bo" data-fn-click="xlsxExpensesRep">Excel</button></div>
           <div id="rExpOut" style="margin-top:14px"></div>
         </div>
 
@@ -1440,6 +1445,7 @@ img{max-width:100%}
             <button class="btn bg" data-fn-click="custodyGenReport">عرض</button>
             <button class="btn bgo" data-fn-click="custodyPrintReport">🖨️ طباعة</button>
             <button class="btn bg" data-fn-click="custodyWaReport">💬 واتساب</button>
+            <button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["custRepOut"]'>💾 حفظ PDF</button>
           </div>
           <div id="custRepOut" style="margin-top:14px"></div>
         </div>
@@ -1561,6 +1567,7 @@ img{max-width:100%}
             <div class="fg"><label>إلى</label><input class="fc" type="date" id="acctTo" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bg" data-act-click="178">عرض</button></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bgo" data-fn-click="printAcctSummary">🖨️ طباعة</button></div>
+            <div class="fg"><label>&nbsp;</label><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["acctSummary"]'>💾 حفظ PDF</button></div>
             <div class="fg"><label>إقفال الفترة حتى</label><input class="fc" type="date" id="acctCloseDate" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bo" data-act-click="179">إقفال الفترة</button></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bo" data-act-click="180">إعادة فتح بسبب</button></div>
@@ -6807,6 +6814,7 @@ function renderFinDetail(finId){
       <button class="btn bg" data-fn-click="openFinTxModal" data-args-click='[${jsStr(finId)}]'>➕ إضافة حركة</button>
       <button class="btn" style="background:#c9a227;color:#fff" data-fn-click="openFinSettleModal" data-args-click='[${jsStr(finId)}]'>🏁 التسوية النهائية</button>
       <button class="btn bo" data-fn-click="printFinStatement" data-args-click='[${jsStr(finId)}]'>🖨️ كشف الحساب</button>
+      <button class="btn bb" data-fn-click="saveFinStatementPdf" data-args-click='[${jsStr(finId)}]'>💾 حفظ PDF</button>
       <button class="btn bb" data-fn-click="openFinModal" data-args-click='[${jsStr(finId)}]'>✏️ تعديل البيانات</button>
       <button class="btn br2" data-fn-click="deleteFinancier" data-args-click='[${jsStr(finId)}]'>🗑️ حذف الممول</button>
       ${FIN.settlements.filter(x=>String(x.finId)===String(finId)).map(x=>`<button class="btn bo" data-fn-click="deleteFinSettlement" data-args-click='[${jsStr(x.id)},${jsStr(finId)}]'>🗑️ حذف تسوية ${esc(x.periodFrom||'—')}→${esc(x.periodTo||'—')} (${fmt(x.profitDue)})</button>`).join('')}
@@ -7206,7 +7214,17 @@ function finSettleDrift(st, finId){
 }
 function printFinStatement(finId){
   if(!pwGuard()) return;
-  const fin=FIN.financiers.find(f=>String(f.id)===String(finId)); if(!fin)return;
+  const built=finStatementHtml(finId); if(!built)return;
+  prOpen({kind:'statement',header:'none',title:'كشف حساب ممول',bodyHtml:built.html});
+}
+function saveFinStatementPdf(finId){
+  if(!pwGuard()) return;
+  const built=finStatementHtml(finId); if(!built)return;
+  return savePdfSnapshot({kind:'statement',title:'كشف حساب ممول',
+    fileSubject:built.fin.name,bodyHtml:built.html,lines:[]},null);
+}
+function finStatementHtml(finId){
+  const fin=FIN.financiers.find(f=>String(f.id)===String(finId)); if(!fin)return null;
   const s=finSummary(finId);
   const status=finStatus(fin);
   const txs=finTxOf(finId);
@@ -7265,7 +7283,7 @@ function printFinStatement(finId){
       <span style="font-size:.85rem">مقدم: ${fmt(s.advance)} | زائد: ${fmt(s.overpaid)} | انحراف: ${fmt(s.drift)} | إجمالي مستحق: ${fmt(s.totalDue)}<br>إجمالي الإيداعات: ${fmt(n2(s.totalDeposits+s.totalAdditions))} | إجمالي السحوبات: ${fmt(s.totalWithdrawals)} | ربح الممول المصروف: ${fmt(s.totalProfitPaid)}</span>
     </div>
   </div>`;
-  prOpen({kind:'statement',header:'none',title:'كشف حساب ممول',bodyHtml:html});
+  return {fin,html};
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -9062,9 +9080,7 @@ function prOpen(job){
 }
 function printAcctSummary(){
   if(!_printGuard('acctSummary')) return;
-  const q=document.getElementById('acctQuarantine');
-  openPrintWin('<div style="font-weight:700;margin-bottom:8px">الخزينة والمخزون والحجر</div>'
-    +document.getElementById('acctSummary').innerHTML+(q?q.innerHTML:''),'report','الخزينة والمخزون');
+  openPrintWin(acctSummaryHtml(),'report','الخزينة والمخزون');
 }
 function printSection(id){
   const _guardFor={stmContent:'stmContent',liContent:'liContent'};
@@ -9103,15 +9119,16 @@ function _reportSig(outId){
   return ids.map(i=>{ const el=document.getElementById(i); return el?String(el.value==null?'':el.value):'∅'; }).join('|');
 }
 function _stampReport(outId){ _REPORT_STAMP[outId]={sig:_reportSig(outId), at:Date.now(), ver:DATA_VER}; }
-function _printGuard(outId){
+function _printGuard(outId,action){
+  const act=action||'الطباعة';
   const el=document.getElementById(outId);
-  if(!el || !String(el.innerHTML||'').trim()){ showToast('❌ لا يوجد تقرير معروض — اضغط «عرض» أولاً ثم اطبع'); return false; }
+  if(!el || !String(el.innerHTML||'').trim()){ showToast('❌ لا يوجد تقرير معروض — اضغط «عرض» أولاً ثم '+(act==='الحفظ'?'احفظ':'اطبع')); return false; }
   const st=_REPORT_STAMP[outId];
-  if(!st){ showToast('❌ اعرض التقرير مرة أخرى قبل الطباعة'); return false; }
-  if(st.sig!==_reportSig(outId)){ showToast('❌ الفلاتر اتغيّرت بعد عرض التقرير — اضغط «عرض» لتحديثه قبل الطباعة'); return false; }
+  if(!st){ showToast('❌ اعرض التقرير مرة أخرى قبل '+act); return false; }
+  if(st.sig!==_reportSig(outId)){ showToast('❌ الفلاتر اتغيّرت بعد عرض التقرير — اضغط «عرض» لتحديثه قبل '+act); return false; }
   // S-14: the sheet in front of the shop is only as current as the last write. A sale, a return or an
   // adjustment entered after «عرض» makes it a snapshot of a book that no longer exists.
-  if(Number(st.ver)!==Number(DATA_VER)){ showToast('❌ تغيّرت البيانات بعد عرض التقرير — اضغط «عرض» مرة أخرى قبل الطباعة'); return false; }
+  if(Number(st.ver)!==Number(DATA_VER)){ showToast('❌ تغيّرت البيانات بعد عرض التقرير — اضغط «عرض» مرة أخرى قبل '+act); return false; }
   return true;
 }
 // كل مولّد تقرير يبصم فلاتره بعد العرض، بلا لمس جسمه
@@ -9193,7 +9210,7 @@ function waReportText(snap,fmtFn){
   const lines=[];
   if(snap.company) lines.push(snap.company);
   lines.push(snap.title||'تقرير');
-  if(snap.name) lines.push(custDisplayName(snap.name));
+  if(snap.name) lines.push(snapDisplayName(snap));
   if(snap.periodLabel) lines.push(snap.periodLabel);
   (snap.lines||[]).forEach(l=>{
     lines.push(l.balance?waBalanceText(l.label,l.value,fmtFn)
@@ -9209,17 +9226,33 @@ function waReportText(snap,fmtFn){
 // report name, then open WhatsApp with a short caption and let the owner
 // attach the saved file (📎) and press send. Nothing claims "sent".
 function waPdfFileName(snap){
+  // 1.3.44 (owner): the ready filename is report_subject with an
+  // underscore — تقرير العملاء_محمد — the subject being the chosen
+  // customer OR delegate (fileSubject, set by each generator from its
+  // own locals; snap.name is the customer fallback, «م /» stripped).
   const s=snap||{};
-  let base=String(s.title||'تقرير').trim();
-  const nm=s.name?custDisplayName(s.name):'';
-  if(nm) base=base+' - '+nm;
-  base=base.replace(/[\\/:*?"<>|\u0000-\u001f]/g,' - ')
-           .replace(/\s+/g,' ').replace(/(\s*-\s*)+/g,' - ')
-           .replace(/^[\s.\-]+|[\s.\-]+$/g,'').trim();
-  if(!base) base='تقرير';
-  if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base='تقرير - '+base;
-  if(base.length>120) base=base.slice(0,120).replace(/[\s.\-]+$/,'');
+  const clean=v=>String(v==null?'':v)
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g,' ')
+    .replace(/\s+/g,' ').replace(/^[\s._\-]+|[\s._\-]+$/g,'').trim();
+  let base=clean(s.fileTitle||s.title)||'تقرير';
+  const rawSubj=(s.fileSubject!==undefined&&s.fileSubject!==null&&String(s.fileSubject).trim()!=='')
+    ?s.fileSubject
+    :(Array.isArray(s.fileSubject)?s.fileSubject:(s.name?String(s.name).replace(/^م\s*\/\s*/,''):''));
+  const subj=(Array.isArray(rawSubj)?rawSubj:[rawSubj]).map(clean).filter(Boolean).join('_');
+  if(subj) base=base+'_'+subj;
+  if(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(base)) base='تقرير_'+base;
+  if(base.length>120){
+    // keep report_subject readable: cap the subject, never the report
+    const head=clean(s.fileTitle||s.title)||'تقرير';
+    base=subj?(head+'_'+subj.slice(0,Math.max(1,120-head.length-1)).replace(/[\s._\-]+$/,''))
+             :base.slice(0,120).replace(/[\s._\-]+$/,'');
+  }
   return base+'.pdf';
+}
+function snapDisplayName(snap){
+  const s=snap||{};
+  if(!s.name) return '';
+  return s.nameKind==='delegate'?String(s.name).trim():custDisplayName(s.name);
 }
 function waBytesToB64(bytes){
   let bin='';
@@ -9414,7 +9447,24 @@ const REPORT_PRINT_INVENTORY=[
 // snapshot before a run, so a refused re-run cannot leave a sendable old one.
 const _waSnap={};
 function waSnapSet(outId,snap){
-  _waSnap[outId]=Object.assign({},snap,{ver:DATA_VER});
+  _waSnap[outId]=Object.assign({},snapWithFileSubject(snap),{ver:DATA_VER});
+}
+// 1.3.44: filename subject from the generator's own delegate filter —
+// generators pass fileDelegateId (their local dlId); the chosen
+// delegate's name joins the filename here (تقرير العملاء_محمد);
+// «الكل» adds nothing. An orphan id is named, never silently dropped.
+function repDelegateSubject(dlId){
+  if(dlId===null||dlId===undefined||dlId==='') return '';
+  const dl=(C.delegates||[]).find(d=>acctSameId(d.id,dlId));
+  return dl?String(dl.name||'').trim():('مندوب يتيم ('+dlId+')');
+}
+function snapWithFileSubject(snap){
+  const s=snap||{};
+  if(s.fileDelegateId===null||s.fileDelegateId===undefined||s.fileDelegateId==='') return s;
+  const extra=Array.isArray(s.fileSubject)?s.fileSubject:(s.fileSubject?[s.fileSubject]:[]);
+  const out=Object.assign({},s,{fileSubject:[repDelegateSubject(s.fileDelegateId),...extra].filter(Boolean)});
+  delete out.fileDelegateId; // resolved once — a second pass must not repeat the name
+  return out;
 }
 function waLedgerLines(t){
   const lines=[
@@ -9591,8 +9641,15 @@ async function waPdfMake(snap,outId){
   const wmLogo=(prAllSettings().watermark&&prLogoData())?prLogoData():'';
   let wmImg=null;
   if(wmLogo){ try{ wmImg=await new Promise((res,rej)=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=wmLogo; }); }catch(e){ wmImg=null; } }
+  let _pdfSrcEl=outId?document.getElementById(outId):null;
+  if(snap.bodyHtml){
+    // 1.3.44: lists/financier/settlements build their print body from
+    // data (no report div) — the same bodyHtml feeds the PDF, detached.
+    _pdfSrcEl=document.createElement('div');
+    _pdfSrcEl.innerHTML=String(snap.bodyHtml);
+  }
   let blocks=waPdfDedupeBlocks(
-    waPdfBlocksFromDom(outId?document.getElementById(outId):null),snap,company);
+    waPdfBlocksFromDom(_pdfSrcEl),snap,company);
   if(!blocks.length){
     const text=snap.text?((company?company+'\n':'')+snap.text)
       :waReportText(Object.assign({},snap,{company}),fmt);
@@ -9760,11 +9817,43 @@ function waShareStatement(){
   }
   waOpenConfirm(snap,'stmContent');
 }
+// 1.3.44 (owner): «حفظ PDF» on every report/statement — build the same
+// PDF as WhatsApp, then the native Save dialog chooses the location
+// with the ready report_subject filename already filled in.
+let _savePdfBusy=false;
+async function savePdfSnapshot(snap,outId){
+  if(_savePdfBusy||_waBusy){ showToast('⏳ جارٍ تجهيز ملف PDF — انتظر لحظة'); return false; }
+  _savePdfBusy=true;
+  try{
+    snap=snapWithFileSubject(snap);
+    const filename=waPdfFileName(snap);
+    const pdf=await waPdfMake(snap,outId);
+    const saved=await invoke('save_file_dialog_base64',
+      {filename,contentBase64:waBytesToB64(pdf)});
+    if(!saved){ showToast('ℹ️ تم إلغاء الحفظ'); return false; }
+    if(!saved.path||!/^[0-9a-f]{64}$/.test(String(saved.sha256||''))){
+      showToast('❌ تم الحفظ لكن لم ترجع بصمة تحقق — لم يُعتبر الحفظ ناجحًا'); return false;
+    }
+    showToast('✅ حُفظ '+filename+' في: '+saved.path);
+    return true;
+  }catch(e){
+    showToast('❌ تعذّر حفظ ملف PDF: '+String((e&&e.message)||e));
+    return false;
+  }finally{ _savePdfBusy=false; }
+}
+function saveReportPdf(outId){
+  if(!_printGuard(outId,'الحفظ')) return;
+  const snap=_waSnap[outId];
+  if(!snap||Number(snap.ver)!==Number(DATA_VER)){
+    showToast('❌ اعرض التقرير مرة أخرى قبل الحفظ'); return;
+  }
+  return savePdfSnapshot(snap,outId);
+}
 function waOpenConfirm(snap,outId){
   const phone=waNormalizePhone(snap.phone||'');
   const filename=waPdfFileName(snap);
   const caption=String(snap.title||'تقرير')
-    +(snap.name?(' — '+custDisplayName(snap.name)):'');
+    +(snap.name?(' — '+snapDisplayName(snap)):'');
   _waCurrent={snap,outId,phone,filename,caption,savedPath:'',pdf:null,pdfPromise:null};
   // Note 52: build the PDF now, while the owner reads the modal, so the
   // send click can hand the finished file to the Windows share sheet
@@ -9774,9 +9863,9 @@ function waOpenConfirm(snap,outId){
   const to=document.getElementById('waTo');
   if(to){
     to.textContent=phone.ok
-      ?('إلى: '+(snap.name?(custDisplayName(snap.name)+' — '):'')+phone.display)
+      ?('إلى: '+(snap.name?(snapDisplayName(snap)+' — '):'')+phone.display)
       :(snap.name
-        ?('رقم '+custDisplayName(snap.name)+' غير صالح لواتساب'+(phone.reason==='landline'?' (أرضي)':'')+' — اختر المستلم في واتساب')
+        ?('رقم '+snapDisplayName(snap)+' غير صالح لواتساب'+(phone.reason==='landline'?' (أرضي)':'')+' — اختر المستلم في واتساب')
         :'اختر المستلم في واتساب');
   }
   const nameEl=document.getElementById('waPdfName');
@@ -11903,6 +11992,13 @@ async function acctRenderSummary(){
       +q.slice(0,50).map(x=>'<div style="font-size:.8rem">• ['+esc(x.store)+(x.num!=null?' رقم '+esc(x.num):'')+'] '+esc(x.rule)+'</div>').join('')
       +(q.length>50?'<div>… و'+(q.length-50)+' أخرى</div>':'')
     :'<div style="color:var(--gb);font-weight:700">✅ الحجر فارغ</div>';
+  waSnapSet('acctSummary',{kind:'report',title:'الخزينة والمخزون',
+    periodLabel:waPeriodLabel(from,to),bodyHtml:acctSummaryHtml(),lines:[]});
+}
+function acctSummaryHtml(){
+  const q=document.getElementById('acctQuarantine');
+  return '<div style="font-weight:700;margin-bottom:8px">الخزينة والمخزون والحجر</div>'
+    +document.getElementById('acctSummary').innerHTML+(q?q.innerHTML:'');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -12642,7 +12738,7 @@ async function custodyGenReport(){
   const now=new Date();
   document.getElementById('custRepOut').innerHTML=custodyReportHtml(dl,cutoff,comp,now);
   _stampReport('custRepOut');
-  waSnapSet('custRepOut',{kind:'custody',title:'تقرير العهد',name:dl?dl.name:'',phone:dl?dl.phone:'',
+  waSnapSet('custRepOut',{kind:'custody',title:'تقرير العهد',name:dl?dl.name:'',nameKind:'delegate',fileSubject:dl?dl.name:'',phone:dl?dl.phone:'',
     text:custodyReportText({delegateName:dl?dl.name:'',date:cutoff,
       time:now.toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit'}),
       loadedToday:comp.loadedToday,oldRows:comp.oldRows,damagedRows:comp.damagedRows,excessRows:comp.excessRows,deductions:comp.deductions,rows:comp.rows,warnings:comp.warnings})});
@@ -15400,15 +15496,25 @@ async function saveAdjustment(){
 }
 
 async function printClientSettlements(){
+  const built=await clientSettlementsHtml(); if(!built)return;
+  prOpen({kind:'statement',title:'تسويات عميل — '+(built.cl?built.cl.name:built.clId),bodyHtml:built.html});
+}
+async function saveSettlementsPdf(){
+  const built=await clientSettlementsHtml(); if(!built)return;
+  return savePdfSnapshot({kind:'statement',title:'تسويات العميل',
+    name:built.cl?built.cl.name:'',fileSubject:built.cl?built.cl.name:('عميل '+built.clId),
+    bodyHtml:built.html,lines:[]},null);
+}
+async function clientSettlementsHtml(){
   // 1.1.83 item 6: every settlement of this customer, full record, one print job.
   const clId=acctId((document.getElementById('adjClId')||{}).value)||0;
-  if(!clId) return showToast('❌ اختر العميل أولاً لطباعة كل تسوياته');
+  if(!clId){ showToast('❌ اختر العميل أولاً لطباعة كل تسوياته'); return null; }
   const cl=C.clients.find(c=>acctSameId(c.id,clId));
   const all=idb.objectStoreNames.contains('adjustments')?await idbAll('adjustments'):[];
   const rec=settlementRecordRows(all,clId);
   const dlName=a=>{ const d=C.delegates.find(x=>acctSameId(x.id,a.delegateId)); return d?d.name:(a.delegateName||'—'); };
   const catLabel={discount:'خصم',writeoff:'إعدام دين',correction:'تصحيح',opening:'رصيد افتتاحي',otherIncome:'دخل آخر',other:'أخرى'};
-  prOpen({kind:'statement',title:'تسويات عميل — '+(cl?cl.name:clId),bodyHtml:
+  const html=
     '<div style="text-align:center;margin-bottom:12px">'
     +'<div style="font-size:12pt;font-weight:700;margin-top:6px">تسويات العميل — '+esc(cl?cl.name:('عميل '+clId))+'</div>'
     +'<div style="font-size:9.5pt;color:#555">عدد التسويات: '+rec.count+' · خصومات: '+fmt(rec.deduct)+' · زيادات: '+fmt(rec.increase)
@@ -15422,7 +15528,8 @@ async function printClientSettlements(){
           +'<td>'+(a.balanceBefore==null?'—':fmt(a.balanceBefore))+'</td>'
           +'<td>'+(a.balanceAfter==null?'—':fmt(a.balanceAfter))+'</td></tr>').join('')
         +'</tbody></table>'
-      :'<div style="text-align:center;padding:18px">لا توجد تسويات مسجلة لهذا العميل</div>')});
+      :'<div style="text-align:center;padding:18px">لا توجد تسويات مسجلة لهذا العميل</div>');
+  return {cl,clId,html};
 }
 async function deleteAdjustment(id){
   if(!licGuardWrite()) return;
@@ -17279,7 +17386,7 @@ async function showStatement() {
       +((n2(led.frozen.debit)||n2(led.frozen.credit))?'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+'</div>':'')
       +_orphanNamed(led.orphanRows,'عميل يتيم')
       +'</div>';
-    waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',periodLabel:'الفترة: '+waPeriodLabel(from,to),
+    waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',fileTitle:'كشف حساب جميع العملاء',fileDelegateId:stmDid,periodLabel:'الفترة: '+waPeriodLabel(from,to),
       lines:[{label:'مدين',value:led.total.debit},{label:'دائن',value:led.total.credit},
         {label:'مجمّد مستثنى — مدين',value:led.frozen.debit},{label:'مجمّد مستثنى — دائن',value:led.frozen.credit},
         {label:'الرصيد الختامي',value:led.total.closing,balance:true}],
@@ -17319,7 +17426,7 @@ async function showStatement() {
       +'</tbody><tfoot><tr><td>الرصيد الختامي</td><td colspan="2"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'
       +'<div>صافي المبيعات '+fmt(row.netSales)+'</div>'
       +laterNote+'</div>';
-    waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',name:custName,
+    waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',name:custName,fileSubject:custName,
       phone:cl?cl.phone:'',periodLabel:'الفترة: '+waPeriodLabel(from,to),
       lines:stmWaLines(bd),closing:row.closing});
     document.getElementById('stmResult').style.display='';
@@ -17425,7 +17532,7 @@ async function showStatement() {
     +'<div class="stm-final">'+(n2(row.opening)!==0?'افتتاحي '+fmt(row.opening)+' + ':'')+'حركة '+fmt(row.movement)
     +' = ختامي نهاية الفترة: <span id="stmClose">'+fmt(row.closing)+'</span> جنيه</div>'
     +laterNote+'</div>';
-  waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',name:custName,
+  waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',name:custName,fileSubject:custName,
     phone:cl?cl.phone:'',periodLabel:'الفترة: '+waPeriodLabel(from,to),
     lines:stmWaLines(bd),closing:row.closing});
   document.getElementById('stmResult').style.display='';
@@ -17495,6 +17602,8 @@ async function showLastInv() {
         +(r.reason?' — '+esc(r.reason):'')+'</div>').join('')+'</div>';
   }
   document.getElementById('liContent').innerHTML=html;
+  waSnapSet('liContent',{kind:'statement',title:'سجل العميل',name:cl?cl.name:row.name,
+    fileSubject:cl?cl.name:row.name,phone:cl?cl.phone:'',lines:[]});
   document.getElementById('liResult').style.display='';
 }
 function printClientHistory(){ printSection('liContent'); }
@@ -17673,6 +17782,14 @@ function renderClients(){
   }).join('')||'<tr><td colspan="10" style="text-align:center;color:var(--td);padding:20px">لا توجد عملاء</td></tr>';
 }
 function printClients(){
+  prOpen({kind:'report',header:'none',title:'قائمة العملاء',bodyHtml:clientsListHtml()});
+}
+function saveListClientsPdf(){
+  return savePdfSnapshot({kind:'report',title:'قائمة العملاء',
+    fileDelegateId:acctId((document.getElementById('clFilterDl')||{}).value),
+    bodyHtml:clientsListHtml(),lines:[]},null);
+}
+function clientsListHtml(){
   // B6: كان ينسخ صفوف الشاشة كما هي: 10 خلايا مقابل 9 عناوين، وأزرار ✏️/🗑️ تُطبع على الورق.
   // الآن الجدول يُبنى من البيانات، بلا أزرار ولا انزياح أعمدة.
   const rows=_clientsFiltered().map(cl=>{
@@ -17682,13 +17799,21 @@ function printClients(){
       <td>${esc(cl.route||'—')}</td><td>${dl?esc(dl.name):'—'}</td><td>${fmt(b.sales)}</td>
       <td>${fmt(b.returns||0)}</td><td>${fmt(rem)} (${remLabel(rem)})</td></tr>`;
   }).join('');
-  prOpen({kind:'report',header:'none',title:'قائمة العملاء',bodyHtml:`<h2 style="text-align:center;margin-bottom:4px">قائمة العملاء (${_clientsFiltered().length}) — ${esc(coName())}</h2>${coHeadSubHtml()}<div style="margin-bottom:10px"></div>
-    <table><thead><tr><th>كود</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>خط السير</th><th>مندوب مبيعات</th><th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`});
+  return `<h2 style="text-align:center;margin-bottom:4px">قائمة العملاء (${_clientsFiltered().length}) — ${esc(coName())}</h2>${coHeadSubHtml()}<div style="margin-bottom:10px"></div>
+    <table><thead><tr><th>كود</th><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>خط السير</th><th>مندوب مبيعات</th><th>المبيعات</th><th>مرتجعات مخصومة من الرصيد</th><th>الرصيد</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 // 1.1.83 Band B item 13: products/delegates lists print from data (the
 // visible filter for products), never a screenshot of action buttons.
 async function printProducts(){
+  prOpen({kind:'report',header:'none',title:'قائمة الأصناف',bodyHtml:await productsListHtml()});
+}
+async function saveListProductsPdf(){
+  const ft=String((document.getElementById('prFilterType')||{}).value||'');
+  return savePdfSnapshot({kind:'report',title:'قائمة الأصناف',fileSubject:ft,
+    bodyHtml:await productsListHtml(),lines:[]},null);
+}
+async function productsListHtml(){
   await acctRefreshStockDerived();
   const q=String((document.getElementById('prSearch')||{}).value||'').trim();
   const ft=String((document.getElementById('prFilterType')||{}).value||'');
@@ -17698,12 +17823,18 @@ async function printProducts(){
     return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td>'
       +'<td>'+esc(pr.unit||'—')+'</td><td>'+fmt(pr.price)+'</td><td><b>'+fmtQty(der)+'</b></td></tr>';
   }).join('')||'<tr><td colspan="6" style="text-align:center">لا توجد أصناف</td></tr>';
-  prOpen({kind:'report',header:'none',title:'قائمة الأصناف',bodyHtml:
-    '<h2 style="text-align:center;margin-bottom:4px">قائمة الأصناف ('+rows.length+') — '+esc(coName())+'</h2>'+coHeadSubHtml()+'<div style="margin-bottom:10px"></div>'
+  return '<h2 style="text-align:center;margin-bottom:4px">قائمة الأصناف ('+rows.length+') — '+esc(coName())+'</h2>'+coHeadSubHtml()+'<div style="margin-bottom:10px"></div>'
     +'<table><thead><tr><th>كود</th><th>الصنف</th><th>نوع الصنف</th><th>الوحدة</th><th>سعر البيع</th><th>الرصيد/الكمية</th></tr></thead>'
-    +'<tbody>'+body+'</tbody></table>'});
+    +'<tbody>'+body+'</tbody></table>';
 }
 async function printDelegates(){
+  prOpen({kind:'report',header:'none',title:'قائمة المندوبين',bodyHtml:await delegatesListHtml()});
+}
+async function saveListDelegatesPdf(){
+  return savePdfSnapshot({kind:'report',title:'قائمة المندوبين',
+    bodyHtml:await delegatesListHtml(),lines:[]},null);
+}
+async function delegatesListHtml(){
   const book=await acctLoadBook();
   const led=acctDelegateLedger(book,null,null);
   const rows=led.rows.filter(r=>r.delegateId!==null&&r.delegateId!==undefined&&!r.orphan);
@@ -17722,8 +17853,7 @@ async function printDelegates(){
   const frozenSales=n2(rows.reduce((sum,r)=>sum+r.frozenSales,0));
   const frozenComm=n2(rows.reduce((sum,r)=>sum+r.commFrozenExcluded,0));
   const orphan=led.rows.filter(r=>r.orphan&&(r.sales||r.comm||r.payable));
-  prOpen({kind:'report',header:'none',title:'قائمة المندوبين',bodyHtml:
-    '<h2 style="text-align:center;margin-bottom:4px">قائمة مندوبي الشركة/الموزّع ('+rows.length+') — '+esc(coName())+'</h2>'+coHeadSubHtml()+'<div style="margin-bottom:10px"></div>'
+  return '<h2 style="text-align:center;margin-bottom:4px">قائمة مندوبي الشركة/الموزّع ('+rows.length+') — '+esc(coName())+'</h2>'+coHeadSubHtml()+'<div style="margin-bottom:10px"></div>'
     +'<table><thead><tr><th>كود</th><th>الاسم</th><th>الهاتف</th><th>العمولة%</th><th>الفواتير</th><th>المبيعات</th>'
     +'<th>مرتجعات إجمالية</th><th>صافي المبيعات</th><th>عمولة مستحقة</th><th>متبقٍ مستحق</th></tr></thead>'
     +'<tbody>'+body+'</tbody>'
@@ -17734,7 +17864,7 @@ async function printDelegates(){
     +((frozenSales||frozenComm)?'<div>مجمّد مستثنى: مبيعات '+fmt(frozenSales)+' · عمولة '+fmt(frozenComm)+'</div>':'')
     +(orphan.length?'<div>⚠️ بلا مندوب/مندوب يتيم: مبيعات '
       +fmt(n2(orphan.reduce((sum,r)=>sum+r.sales,0)))+' · عمولة '
-      +fmt(n2(orphan.reduce((sum,r)=>sum+r.comm,0)))+'</div>':'')});
+      +fmt(n2(orphan.reduce((sum,r)=>sum+r.comm,0)))+'</div>':'');
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -17956,7 +18086,7 @@ async function genDaily(){
   document.getElementById('rDailyOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">التقرير اليومي — '+dTxt(date)+'</div>'
     +_ledgerCards(led.total,'بطاقات اليوم:')
     +_clientRowsTable(rows,true,_dailyCols())+_frozenNamed(led,'حركة اليوم')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapLedger('rDailyOut','التقرير اليومي',date,date,led.total);
+  waSnapLedger('rDailyOut','التقرير اليومي',date,date,led.total,{fileDelegateId:dlId});
 }
 function printDailyRep(){ if(!_printGuard('rDailyOut')) return; openPrintWin(document.getElementById('rDailyOut').innerHTML,'report','التقرير اليومي'); }
 
@@ -17996,7 +18126,7 @@ async function genMonthly(){
           +_clientRowsTable(led.rows.filter(r=>r.docCount||r.opening),true,_monthlyCols())+'</div>';
       }).join('');
     const ledAll=acctClientLedger(book,{from,to,delegateId:dlId,bl:'history'});
-    waSnapLedger('rMonthOut','التقرير الشهري التفصيلي',from,to,ledAll.total);
+    waSnapLedger('rMonthOut','التقرير الشهري التفصيلي',from,to,ledAll.total,{fileDelegateId:dlId});
     return;
   }
   const led=acctClientLedger(book,{from,to,delegateId:dlId,bl:'history'});
@@ -18004,7 +18134,7 @@ async function genMonthly(){
   document.getElementById('rMonthOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">التقرير الشهري الإجمالي — '+periodTxt(from,to)+'</div>'
     +_ledgerCards(led.total,'بطاقات الفترة:')
     +_monthlyTotalsTable(led.total);
-  waSnapLedger('rMonthOut','التقرير الشهري',from,to,led.total);
+  waSnapLedger('rMonthOut','التقرير الشهري',from,to,led.total,{fileDelegateId:dlId});
 }
 function printMonthlyRep(){ if(!_printGuard('rMonthOut')) return; openPrintWin(document.getElementById('rMonthOut').innerHTML,'report','التقرير الشهري'); }
 
@@ -18020,7 +18150,7 @@ async function genClRep(){
     +_clientRowsByDelegate(led.rows,dlId,_repCols('rClOut'))
     +'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+' · صافي '+fmt(led.frozen.closing)+'</div>'
     +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapLedger('rClOut','تقرير العملاء',from,to,led.total);
+  waSnapLedger('rClOut','تقرير العملاء',from,to,led.total,{fileDelegateId:dlId});
 }
 function printClRep(){ if(!_printGuard('rClOut')) return; openPrintWin(document.getElementById('rClOut').innerHTML,'report','تقرير العملاء'); }
 
@@ -18056,7 +18186,7 @@ async function genDlRep(){
     // commission payments to period end (shown.payable), paid = shown.paidCommissionAll.
     +'<div style="text-align:center;font-size:1.6rem;font-weight:800;margin-top:14px;line-height:1.7">'
     +'المصروف للمندوب: '+fmt(shown.paidCommissionAll)+' جنيه<br>المتبقي: '+fmt(shown.payable)+' جنيه</div>';
-  waSnapSet('rDlOut',{kind:'report',title:'تقرير مندوبي الشركة/الموزّع',periodLabel:waPeriodLabel(from,to),
+  waSnapSet('rDlOut',{kind:'report',title:'تقرير مندوبي الشركة/الموزّع',fileTitle:'تقرير المندوبين',fileDelegateId:dlId,periodLabel:waPeriodLabel(from,to),
     lines:[{label:'إجمالي المبيعات',value:shown.sales},{label:'إجمالي المرتجعات',value:shown.returnsGross},
       {label:'إجمالي المسدد',value:shown.paid},{label:'عمولة المندوب',value:shown.comm},
       {label:'المصروف للمندوب',value:shown.paidCommissionAll},{label:'المتبقي',value:shown.payable}],closing:shown.comm});
@@ -18099,7 +18229,7 @@ async function genRouteRep(){
     +'<td><b>'+fmt(_rtTot.paid)+'</b></td>'+(_rc.has('movement')?'<td><b>'+fmt(_rtTot.movement)+'</b></td>':'')+'</tr></tfoot></table>'
     +_clientRowsTable(led.rows.filter(r=>r.docCount),true,_rc)
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapLedger('rRtOut','تقرير خطوط السير',from,to,led.total);
+  waSnapLedger('rRtOut','تقرير خطوط السير',from,to,led.total,{fileDelegateId:dlId,fileSubject:route?[route]:[]});
 }
 function printRouteRep(){ if(!_printGuard('rRtOut')) return; openPrintWin(document.getElementById('rRtOut').innerHTML,'report','تقرير خطوط السير'); }
 
@@ -18169,7 +18299,7 @@ async function genLastInvRep(){
       +'<td>'+fmt(r.closing)+' ('+remLabel(r.closing)+')</td>'
       +(_lc.has('overdue')?'<td>'+(r.frozen?'مجمّد':(age&&age.overdue?'متأخر — آخر فاتورة منذ '+age.overdueAge+' يوم':'غير متأخر'))+'</td>':'')+'</tr>').join('')
     +'</tbody><tfoot><tr><td colspan="'+(4+(_lc.has('since')?1:0))+'"><b>'+balLabel+'</b></td><td><b>'+fmt(balTotal)+' ('+remLabel(balTotal)+')</b></td>'+(_lc.has('overdue')?'<td></td>':'')+'</tr></tfoot></table>'+_frozenNamed(led,'رصيده المشمول في الإجمالي',true)+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',periodLabel:'المندوب: '+_dlName,
+  waSnapSet('rLiOut',{kind:'report',title:'آخر فاتورة بالخط',fileTitle:'تقرير آخر فاتورة بالخط',fileDelegateId:dlId,fileSubject:route?[route]:[],periodLabel:'المندوب: '+_dlName,
     lines:[{label:'عدد العملاء',value:rows.length,unit:'عميل'},
       {label:'مدين',value:balDebit},{label:'دائن',value:balCredit},
       {label:(balLabel==='الإجمالي'?'إجمالي عمود الرصيد':'إجمالي عمود الرصيد (شامل المجمّد)'),value:balTotal,balance:true}],closing:balTotal});
@@ -18214,7 +18344,7 @@ async function genBs(){
     +(()=>{const fz=n2(led.rows.reduce((sum,r)=>sum+n2(r.frozenNetValue),0));
       return fz?'<div style="color:var(--org);font-weight:700">مجمّد — صافي قيمة '+fmt(fz)+' جنيه</div>':'';})()
     +(led.orphanRows.length?'<div style="color:var(--org);font-weight:700">⚠️ أصناف يتيمة/بلا كود</div>':'');
-  waSnapSet('rBsOut',{kind:'report',title:'الأكثر والأقل مبيعاً',periodLabel:waPeriodLabel(from,to),
+  waSnapSet('rBsOut',{kind:'report',title:'الأكثر والأقل مبيعاً',fileTitle:'تقرير الأكثر والأقل مبيعاً',fileDelegateId:dlId,periodLabel:waPeriodLabel(from,to),
     lines:[{label:'مبيعات الفترة',value:led.salesTotal},{label:'مرتجعات إجمالية',value:led.returnsGross},
       {label:'صافي المبيعات',value:led.netSales}]});
 }
@@ -18254,7 +18384,7 @@ async function genPerfRep(){
   { const t=rows.reduce((x,r)=>({sales:n2(x.sales+r.sales),returnsGross:n2(x.returnsGross+r.returnsGross),
       netSales:n2(x.netSales+r.netSales),paid:n2(x.paid+r.paid),remaining:n2(x.remaining+r.remaining)}),
       {sales:0,returnsGross:0,netSales:0,paid:0,remaining:0});
-  waSnapSet('rPerfOut',{kind:'report',title:'تقييم الأداء',periodLabel:waPeriodLabel(from,to),
+  waSnapSet('rPerfOut',{kind:'report',title:'تقييم الأداء',fileTitle:'تقرير تقييم الأداء',fileDelegateId:dlId,fileSubject:route?[route]:[],periodLabel:waPeriodLabel(from,to),
     lines:[{label:'إجمالي المبيعات',value:t.sales},{label:'إجمالي المرتجعات',value:t.returnsGross},
       {label:'صافي المبيعات',value:t.netSales},{label:'إجمالي المسدد',value:t.paid},
       {label:'المتبقي',value:t.remaining}],closing:t.remaining}); }
@@ -18318,7 +18448,7 @@ async function genOverdue(){
     +(shownFrozenDebit||shownFrozenCredit?'<div style="color:var(--org);font-weight:700">🚫 مجمّد خارج المتأخرات: مدين '+fmt(shownFrozenDebit)+' / دائن '+fmt(shownFrozenCredit)
       +(froz.length?' — '+froz.map(r=>esc(r.name)+' ('+fmt(r.balance)+')').join('، '):'')+'</div>':'')
     +_orphanNamed(aging.orphanRows.map(r=>({name:r.name,closing:r.balance,docCount:1})),'عميل يتيم');
-  waSnapSet('rOverdueOut',{kind:'report',title:'المتأخرات وعمر الديون',periodLabel:'',
+  waSnapSet('rOverdueOut',{kind:'report',title:'المتأخرات وعمر الديون',fileTitle:'تقرير الفواتير المتأخرة',fileDelegateId:dlId,periodLabel:'',
     lines:[{label:'متأخرون',value:overdue.length,unit:'عميل'},
       {label:'إجمالي المتأخرات',value:overdueTotal},
       ...overdueSorted.map(r=>({label:r.name+(r.route?' — '+r.route:''),value:r.debit})),
@@ -18367,7 +18497,7 @@ async function genClientSettleRep(){
     +'<div>مجمّد مستثنى: افتتاحي '+fmt(led.frozen.opening)+' · حركة '+fmt(led.frozen.movement)
     +' · ختامي '+fmt(led.frozen.closing)+' (مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+')</div>'
     +_frozenNamed(led,'رصيده المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapSet('rSettleOut',{kind:'report',title:'تصفية العملاء',
+  waSnapSet('rSettleOut',{kind:'report',title:'تصفية العملاء',fileTitle:'تقرير تصفية العملاء',fileDelegateId:dlId,
     periodLabel:'الفترة: '+waPeriodLabel(from,to),
     lines:[{label:'افتتاحي',value:led.total.opening},{label:'حركة الفترة',value:led.total.movement},
       {label:'مدين',value:led.total.debit},{label:'دائن',value:led.total.credit},
@@ -18389,7 +18519,7 @@ async function genBalance(){
     +_clientRowsTable(led.rows,true,_repCols('rBalOut'))
     +'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+' · صافي '+fmt(led.frozen.closing)+'</div>'
     +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapLedger('rBalOut','تقرير الأرصدة',from,to,led.total);
+  waSnapLedger('rBalOut','تقرير الأرصدة',from,to,led.total,{fileDelegateId:dlId});
 }
 function printBalanceRep(){ if(!_printGuard('rBalOut')) return; openPrintWin(document.getElementById('rBalOut').innerHTML,'report','تقرير الأرصدة'); }
 
@@ -18419,7 +18549,7 @@ async function genReturnsRep(){
       +(_tc.has('cashRefund')?'<td>'+fmt(r.cashRefunded||0)+'</td>':'')+'</tr>').join('')+'</tbody></table>';})()
     +(_frozenRetTotal?'<div style="color:var(--org);font-weight:700">منها مرتجعات عملاء مجمّدين: '+fmt(_frozenRetTotal)+' جنيه، محسوبة في الإجمالي</div>':'')
     +_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapSet('rRetOut',{kind:'report',title:'تقرير المرتجعات',periodLabel:waPeriodLabel(from,to),
+  waSnapSet('rRetOut',{kind:'report',title:'تقرير المرتجعات',fileDelegateId:dlId,periodLabel:waPeriodLabel(from,to),
     lines:[{label:'مرتجعات إجمالية',value:led.total.returnsGross},
       {label:'مرتجعات مخصومة من الرصيد',value:led.total.retDeducted},
       {label:'مسترد نقدًا',value:led.total.cashRefund},
@@ -18478,7 +18608,10 @@ async function genExpensesRep(){
     _waCats.push({label:'وغيرها (باقي '+_rest.length+' بند)',
       value:n2(_rest.reduce((sum,g)=>sum+n2(g.total),0))});
   }
-  waSnapSet('rExpOut',{kind:'report',title:'تقرير المصروفات',periodLabel:waPeriodLabel(from,to),
+  const _expItemName=!itemId?'':(String(itemId).startsWith('name:')
+    ?String(itemId).slice(5)
+    :(((book.expenseItems||[]).find(x=>String(x.id)===String(itemId))||{}).name||''));
+  waSnapSet('rExpOut',{kind:'report',title:'تقرير المصروفات',fileSubject:_expItemName,periodLabel:waPeriodLabel(from,to),
     lines:[{label:'إجمالي المصروفات',value:rep.total},{label:'عدد المصروفات',value:rep.count,unit:'مصروف'}]
       .concat(_waCats)});
 }
@@ -18579,7 +18712,7 @@ async function genSplitRep() {
     +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+effDisc+'% على المغذي فقط = <b>'+fmt(hypothetical)
     +' جنيه</b> (غير مُرحَّل)</div>'
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
-  waSnapSet('rSplitOut',{kind:'report',title:'كشف حساب بالأصناف',name:cl?cl.name:'',
+  waSnapSet('rSplitOut',{kind:'report',title:'كشف حساب بالأصناف',name:cl?cl.name:'',fileDelegateId:cl?null:dlId,fileSubject:cl?cl.name:[],
     phone:cl?cl.phone:'',periodLabel:waPeriodLabel(from,to),
     lines:[{label:'مغذي — مبيعات',value:split.mg.sold},{label:'مغذي — مرتجعات إجمالية',value:split.mg.ret},
       {label:'مغذي — صافي',value:split.mg.net},
@@ -19870,7 +20003,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.43';
+const APP_VERSION = '1.3.44';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -21645,7 +21778,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','saveReportPdf','saveListClientsPdf','saveListProductsPdf','saveListDelegatesPdf','saveFinStatementPdf','saveSettlementsPdf','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){
