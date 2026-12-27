@@ -98,8 +98,8 @@ export function itemsStatementCases() {
           /خصومات تسوية.*٥٠٫٠٠/.test(r.dec.stmText) && r.dec.total===950, r.dec.stmText.slice(0, 400));
         ctx.check('the items figure is named a hypothetical period net after discount only, not a balance',
           /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /\(غير مُرحَّل\)/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
-        ctx.check('and it is not called «الإجمالي النهائي» any more',
-          !/الإجمالي النهائي/.test(r.inc.blockText), r.inc.blockText.slice(0, 220));
+        ctx.check('owner order: إجمالي المغذي, نسبة الخصم, بعد الخصم, الحشري والفطري, الإجمالي النهائي = 1000',
+          /إجمالي المغذي: ١٬٠٠٠٫٠٠.*نسبة الخصم على المغذي: 0%.*إجمالي المغذي بعد الخصم: ١٬٠٠٠٫٠٠.*الحشري والفطري: ٠٫٠٠.*الإجمالي النهائي: ١٬٠٠٠٫٠٠/.test(r.inc.blockText), r.inc.blockText.slice(0, 500));
         return { base: r.base.total, inc: r.inc.total, dec: r.dec.total, kinds: r.kinds };
       },
     },

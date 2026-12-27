@@ -501,3 +501,17 @@ test('1.3.41: no duplicate files/ package tree in repo root (CI 696 lesson)', ()
   assert.ok(!fs.existsSync(path.join(ROOT, 'files')),
     'files/ duplicate package tree must not exist in repo root');
 });
+
+test('1.3.45: owner-rule surfaces stay aligned with cases (CI shard control FAILs)', () => {
+  const page = read('index.html');
+  // print stamp date/time LTR-isolated like dTxt dates
+  assert.match(page, /pr-print-stamp">تاريخ الطباعة: '\+iso\+/,'stamp date LTR-isolated');
+  // dashboard debt card is owner-requested, blacklist excluded in totalDebt
+  assert.match(page, /إجمالي المديونيات/,'debt card present');
+  const b18 = read('tests/import-regression/lib/cases-b18.mjs');
+  assert.ok(!/dashboard does not show the debt total/.test(b18),'T27 no stale privacy ban');
+  const r012 = read('tests/import-regression/lib/cases-r012.mjs');
+  assert.ok(!/rMonthType'\).value='summary'/.test(r012),'monthly client-row cases use detail (إجمالي totals only)');
+  const r007 = read('tests/import-regression/lib/cases-r007.mjs');
+  assert.ok(!/not called «الإجمالي النهائي»/.test(r007),'RS1 no stale final-total ban');
+});

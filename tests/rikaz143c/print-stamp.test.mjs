@@ -52,6 +52,6 @@ test('screen/PDF/WhatsApp same stamp: preview CSS + waPdfMake header, deduped',(
   assert.match(wa,/stampShown=!blocks\.some\([\s\S]*?تاريخ الطباعة/,'deduped vs body blocks');
   assert.match(wa,/if\(first&&stampShown\)\{[\s\S]*?ctx\.fillText\(stampText/,'first page header only');
   // generators/screen DOM do not stamp themselves (would go stale + duplicate)
-  assert.equal(html.split('تاريخ الطباعة').length-1,4,
-    'label only in prStampText, dedupe checks (print+wa)');
+  assert.equal(html.split('تاريخ الطباعة').length-1,5,
+    'label only in prStampText, prStampHtml LTR line, dedupe checks (print+wa)');
 });

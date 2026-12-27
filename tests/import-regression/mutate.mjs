@@ -2023,11 +2023,11 @@ const MUTATIONS = [
       "adjs.filter(a=>numStrict(a.amount)!==null).reduce((s,a)=>s+n2(a.amount),0)"),
   },
   {
-    id: 'MR16', name: 'the figure is called «الإجمالي النهائي» again, so it reads as a balance',
-    target: 'RS1', guard: 'and it is not called «الإجمالي النهائي» any more',
+    id: 'MR16', name: 'the final total adds a pound instead of مغذي بعد الخصم + حشري وفطري (owner order)',
+    target: 'RS1', guard: 'owner order: إجمالي المغذي, نسبة الخصم, بعد الخصم, الحشري والفطري, الإجمالي النهائي = 1000',
     transform: replaceOnce(
-      '<div style="font-size:.92rem;margin-bottom:6px;font-weight:900">صافي مبيعات الفترة بعد المرتجعات والتسويات</div>',
-      '<div style="font-size:.92rem;margin-bottom:6px;font-weight:900">الإجمالي النهائي</div>'),
+      "'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net))+'</b></div>'",
+      "'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net+1))+'</b></div>'"),
   },
   {
     id: 'MR17', name: 'an unconfigured build says nothing about updates again',
@@ -3811,7 +3811,6 @@ const REPOINTED_123 = {
     replaceOnce("          if(line&&n2(it.price)>n2(line.price)+0.004&&!String(ret.priceExceptionReason||'').trim())", "          if(false)"),
     replaceOnce("  if(_above.length||(_candidate&&_candidate._priceProbs))", "  if(false) /* mutation: no written reason required */")) },
   "MR15": { transform: replaceOnce("  r.adjNet=n2(r.adjDeduct-r.adjIncrease); r.adjGross=n2(r.adjDeduct+r.adjIncrease);", "  r.adjNet=r.adjGross=n2(r.adjDeduct+r.adjIncrease);") },
-  "MR16": { transform: replaceOnce("    +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+effDisc+'% على المغذي فقط = <b>'+fmt(hypothetical)", "    +'<div>الإجمالي النهائي '+effDisc+'% على المغذي فقط = <b>'+fmt(hypothetical)") },
   "MR21": { transform: replaceOnce("  iframe.setAttribute('sandbox','allow-same-origin allow-modals');\n", "") },
   "MR22": { transform: replaceOnce("  return /^data:image\\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\\s]+$/i.test(raw)?raw:'';", "  return raw;") },
   "MR25": { transform: replaceOnce("    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'", "    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'") },

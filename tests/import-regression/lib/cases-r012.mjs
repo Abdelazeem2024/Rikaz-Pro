@@ -1025,7 +1025,7 @@ export function returnDateCases() {
           const dRow=[...document.querySelectorAll('#rDailyOut tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())).find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[];
           const dCell=n=>{const i=dHead.indexOf(n); return i<0?null:num(dRow[i]);};
           out.dailyLabel=dCell('افتتاحي')===400 && dCell('مبيعات')===300 && dCell('ختامي')===700;
-          document.getElementById('rMonthType').value='summary';
+          document.getElementById('rMonthType').value='detail'; // owner: إجمالي totals only, تفصيلي client names
           document.getElementById('rMonthDl').value='9721';
           // the monthly report takes month inputs (YYYY-MM), not dates
           document.getElementById('rMonthFrom').value='2026-12';
@@ -1323,7 +1323,7 @@ export function returnDateCases() {
           await idbPut('invoices',{id:'st10-1',num:99711,date:'2026-02-28',clientId:9972,delegateId:null,route:'',net:400,paid:100,remain:300,createdAt:1,
             items:[{prodId:0,prodName:'بند',itemType:'',qty:1,price:400,total:400}]});
           go('reports');
-          document.getElementById('rMonthType').value='summary';
+          document.getElementById('rMonthType').value='detail'; // owner: إجمالي totals only, تفصيلي client names
           // an inverted month must refuse, not print a reversed zero period
           document.getElementById('rMonthFrom').value='2026-02';
           document.getElementById('rMonthTo').value='2026-01';
@@ -1874,7 +1874,7 @@ export function returnDateCases() {
           out.ageLegacy=daysBetween('31-01-2026', new Date('2026-03-02T00:00:00'));
           out.ageIso=daysBetween('2026-01-31', new Date('2026-03-02T00:00:00'));
           go('reports');
-          document.getElementById('rMonthType').value='summary';
+          document.getElementById('rMonthType').value='detail'; // owner: إجمالي totals only, تفصيلي client names
           document.getElementById('rMonthFrom').value='2026-01';
           document.getElementById('rMonthTo').value='2026-01';
           document.getElementById('rMonthDl').value='';

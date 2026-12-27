@@ -36,7 +36,7 @@ export function readPrinted(ctx, name, html) {
 }
 
 export const yearFirst = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/g;
-export const dayFirst = /(?<!\d)\d{2}-\d{2}-\d{4}(?!\d)/;
+export const dayFirst = /(?<![\d-])\d{2}-\d{2}-\d{4}(?![\d-])/; // adjacent year-first dates (2026-10-012026-12-31) must not match as 10-01-2026
 export function printedPeriod(printed, from, to) {
   // On RTL sheets the start date sits to the right of the end date. Read PDF word coordinates
   // instead of assuming Poppler will return adjacent RTL runs in source order.

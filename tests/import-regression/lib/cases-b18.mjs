@@ -862,7 +862,7 @@ export function printAndMoneyCases() {
         // keep the sign: a digit-only compare treats -250 as 250 and hides a flipped balance
         const digits = num;
         ctx.check('the detailed statement closes on the same balance as clRemain', digits(r.fin).includes(digits(r.fmtExpect)), `closing [${r.fin}] expected ${r.fmtExpect}`);
-        ctx.check('the cash refund appears as its own line', /مسترد نقدًا/.test(r.txt), r.txt.slice(0, 300));
+        ctx.check('the return is labelled فاتورة مرتجع only (owner بيان rule), cash refund in figures not filler', /فاتورة مرتجع/.test(r.txt) && !/مسترد نقدًا|مرتجعات إجمالية/.test(r.txt), r.txt.slice(0, 300));
         ctx.check('the debit column adds up to the footer debit', Math.abs(r.foot.colDr - r.foot.footDr) < 0.011, `${r.foot.colDr} vs ${r.foot.footDr}`);
         ctx.check('the credit column adds up to the footer credit', Math.abs(r.foot.colCr - r.foot.footCr) < 0.011, `${r.foot.colCr} vs ${r.foot.footCr}`);
         ctx.check('debit minus credit equals the closing figure', Math.abs((r.foot.colDr - r.foot.colCr) - r.expect) < 0.011, `${r.foot.colDr} - ${r.foot.colCr} vs ${r.expect}`);
@@ -944,7 +944,7 @@ export function printAndMoneyCases() {
         `);
         // 500 invoice - 100 paid - (200 - 50) return = 250
         ctx.check('the balance to prove is 250', Math.abs(r.expect - 250) < 0.001, String(r.expect));
-        ctx.check('the invoice with no lines still posts its debit', /فاتورة بيع \(بلا بنود\)/.test(r.txt), r.txt.slice(0, 300));
+        ctx.check('the invoice with no lines still posts its debit as فاتورة بيع (owner بيان rule)', /فاتورة بيع/.test(r.txt) && !/فاتورة بيع \(بلا بنود\)/.test(r.txt), r.txt.slice(0, 300));
         // keep the sign: a digit-only compare treats -250 as 250 and hides a flipped balance
         const digits = num;
         ctx.check('the detailed statement closes on clRemain (not on minus the payment)', digits(r.fin).includes(digits(r.fmtExpect)), `closing [${r.fin}] expected ${r.fmtExpect}`);
@@ -1288,12 +1288,12 @@ export function printAndMoneyCases() {
                 const { from, to }=_repPeriod(pre+'From',pre+'To');
                 const dlId=acctId(_repVal(pre+'Dl'));
                 const led=acctClientLedger(_book,{from,to,delegateId:dlId,bl:'current'});
-                const tb=tables[0], { head, sums }=_sumByHead(tb,true);
+                const tb=tables[0], head=_heads(tb), sums={}; tables.forEach(t2=>{const r2=_sumByHead(t2,true); Object.entries(r2.sums).forEach(([h,v])=>sums[h]=n2((sums[h]||0)+v));});
                 const F=[['افتتاحي','opening'],['مبيعات','sales'],['مرتجعات إجمالية','returnsGross'],
                   ['مرتجعات مخصومة من الرصيد','retDeducted'],['مسترد نقدًا','cashRefund'],
                   ['تحصيلات','paid'],['تسويات صافية','adjNet'],['ختامي','closing']];
                 const cols=F.map(([h,k],i)=>({col:i, header:h, foot:n2(led.total[k]), sum:sums[h]||0}));
-                cols.push({col:cols.length, header:'هوية الصف', foot:0, sum:_identityDiff(tb)});
+                cols.push({col:cols.length, header:'هوية الصف', foot:0, sum:Math.max(...tables.map(t2=>_identityDiff(t2)))});
                 footChecks.push({id, head, dataRows:_rows(tb).length, cols});
               }
             } catch(e) { footChecks.push({id, error:String(e.message||e)}); }
@@ -1387,8 +1387,8 @@ export function printAndMoneyCases() {
           r.tiles.debtFn === r.tiles.balExp.d && r.tiles.balExp.d > 0, JSON.stringify(r.tiles));
         ctx.check('totalCredit() equals the independently summed negative balances, positive-signed',
           r.tiles.creditFn === r.tiles.balExp.c && r.tiles.balExp.c > 0, JSON.stringify(r.tiles));
-        ctx.check('the dashboard does not show the debt total (privacy)', !r.tiles.s6.includes(r.tiles.fmtPos), `${r.tiles.fmtPos} in dashboard`);
-        ctx.check('the dashboard does not show the credit total (privacy)', !/دائن منفصل|إجمالي الديون|المديونيات/.test(r.tiles.s6), r.tiles.s6.slice(0,200));
+        ctx.check('the dashboard shows إجمالي المديونيات = positive balances excl. blacklist (owner card)', /إجمالي المديونيات/.test(r.tiles.s6) && r.tiles.s6.includes(r.tiles.fmtPos), `${r.tiles.fmtPos} in dashboard`);
+        ctx.check('the dashboard shows no separate credit total', !/دائن منفصل|إجمالي الدائنين/.test(r.tiles.s6), r.tiles.s6.slice(0,200));
         ctx.check('the frozen invoice remain is NOT the live balance (E87)', parseNum(value('frozen:invoice-remain')) !== parseNum(r.truth), `${value('frozen:invoice-remain')} vs ${r.truth}`);
         // kind C, value half: the save saw 550 (1000 - 300 - the 150 the return really deducts) and wrote it,
         // and the adjustment saw 550 and left 650. These are the app's numbers, not the fixture's.
@@ -1574,7 +1574,7 @@ export function printAndMoneyCases() {
         // D1 (20 Dec): the invoice list stopped being a reader of the client balance - its «المتبقي» column now
         // prints the invoice's own remainder, so one clRemain call site is gone (35 -> 34) and two .remain reads
         // are new in that cell (31 -> 33). Changed for a stated reason, not to make a failing guard green.
-        const INVENTORY = { clRemain: 25, totalDebt: 1, totalCredit: 0, groupLedgerBy: 1, sumLedger: 1 };  // clRemain 27 -> 25 in 1.3.6: two balance readers removed with the filler cards; groupLedgerBy: ranged all-client statement
+        const INVENTORY = { clRemain: 25, totalDebt: 2, totalCredit: 0, groupLedgerBy: 1, sumLedger: 1 };  // clRemain 27 -> 25 in 1.3.6: two balance readers removed with the filler cards; groupLedgerBy: ranged all-client statement
         const drift = Object.entries(INVENTORY).map(([k, v]) => [k, calls(k), v]).filter(([, got, want]) => got !== want)
           .map(([k, got, want]) => `${k}: found ${got} call sites, inventory says ${want} (rule: matches of "${k}(" minus one declaration)`);
         ctx.check('no reader idiom appeared or disappeared since the inventory', drift.length === 0, drift.join(' | '));
