@@ -7673,7 +7673,15 @@ function licNow(rec){
   const planRec=expiryMs?Object.assign({},r,{verifiedExpiresAt:new Date(expiryMs).toISOString()}):r;
   return licClockPlan(planRec,Date.now()).now;
 }
-async function licHwRead(){
+let _licHwPromise=null;
+function licHwRead(){
+  // 1.3.40 single-flight: licInit, activation and the hourly ticker can
+  // race; one in-flight hardware read serves them all (Rust caches 60s).
+  if(_licHwPromise) return _licHwPromise;
+  _licHwPromise=licHwReadOnce().finally(()=>{ _licHwPromise=null; });
+  return _licHwPromise;
+}
+async function licHwReadOnce(){
   try{
     const r = await invoke('hw_fingerprint');
     const fp = String((r&&r.fingerprint)||'');
@@ -7780,6 +7788,12 @@ async function licPersist(){
 }
 
 async function licInit(opts){
+  // 1.3.40 (CI R030B/M424/M431): the hardware read starts NOW, in parallel
+  // with the record reads — 1.3.39 fired it after licInit returned, so the
+  // panel fingerprint was blank and the hw-unreadable warning missing at
+  // first evaluation. It is awaited below only when the licence decision
+  // actually depends on it; a live trial never waits for WMI.
+  const _hwP=licHwRead().catch(()=>null);
   let rec=null, ls=null, anchor=null;
   try{
     try{ rec=await idbGet('license','main'); }catch(e){}
@@ -7846,7 +7860,16 @@ async function licInit(opts){
     }
   }
   try{ LICREV=await idbGet('revocations','main'); }catch(e){ LICREV=null; }
-  licLoadMod(); licRefreshUI(); licHwRead().then(()=>{licRefreshUI(); try{licEnforce();}catch(e){}}).catch(()=>{}); // hw read behind login; activation still awaits fresh read
+  licLoadMod();
+  // Await the hardware read only when the decision needs it: a hw-bound
+  // record (mismatch / unreadable-warning), a locked panel (it must show
+  // the fingerprint to send), or a code that did not verify against the
+  // legacy candidates. Trial-active and legacy-activated shops never wait.
+  const _pre=licEvaluate();
+  const _needHw=!!((LICREC&&LICREC.hw&&LICREC.hw.fingerprint)||_pre.locked||(LICREC&&LICREC.code&&_pre.mode!=='activated'));
+  if(_needHw) await _hwP;
+  licRefreshUI();
+  if(!_needHw) _hwP.then(()=>{licRefreshUI(); try{licEnforce();}catch(e){}}).catch(()=>{});
 }
 
 function licVerify(code,mid){
@@ -19735,7 +19758,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.39';
+const APP_VERSION = '1.3.41';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -20615,7 +20638,7 @@ async function importText(fileText, sourceLabel){
       if(st==='license'){ const strip=r=>{ const c=Object.assign({},r); delete c.lastSeen; delete c.verifiedAt; delete c.maxSeen;
         if(c.hw) c.hw=Object.assign({},c.hw,{at:0}); return c; };
         got=got.map(strip); want=want.map(strip); } // NEW184-A1: licence row is sanitized for this device; volatile stamps differ by design
-      if(st==='counters') want=want.filter(r=>!DOC_COUNTERS.includes(String(r.id))).concat(DOC_COUNTERS.map(id=>({id,value:Number(newSettings[id])}))); // file may carry no/partial counter rows; expected = what import actually wrote (external #13)
+      if(st==='counters') want=want.filter(r=>!DOC_COUNTERS.includes(String(r.id))).concat(DOC_COUNTERS.map(id=>({id,value:Number(newSettings[id])}))).sort((a,b)=>String(a.id)<String(b.id)?-1:1); // file may carry no/partial counter rows; expected = what import actually wrote (external #13); re-sort: got is id-sorted, DOC_COUNTERS order is not (CI F2/S1)
       const diffs=b1Diff(want,got,st);
       if(diffs.length) problems.push(lbl(st)+' (اختلاف حقل بحقل: '+diffs.slice(0,5).join('، ')+')'); }
     { const _ss=await idbGetSettings(); const _wantS=Object.assign({},newSettings);

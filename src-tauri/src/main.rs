@@ -2672,9 +2672,8 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
             }
             "transferIn" => {
                 let q = qty.abs();
-                let paired = e.12.as_ref().map(|p| pair_out.contains(p)).unwrap_or(false);
-                let avail = if paired {
-                    transfer_eff.get(e.12.as_ref().unwrap()).copied().unwrap_or(0.0).max(0.0)
+                let avail = if let Some(p) = e.12.as_ref().filter(|p| pair_out.contains(*p)) {
+                    transfer_eff.get(p).copied().unwrap_or(0.0).max(0.0)
                 } else if let Some(from) = &e.11 {
                     cust.get(&(from.clone(), pid.clone())).map(|r| r.0).unwrap_or(0.0).max(0.0)
                 } else {
@@ -5870,6 +5869,11 @@ mod tests {
             "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
         )
         .unwrap();
+        // kv_dashboard_conn reads the doc_* generated columns (doc_valid…)
+        // that init_db creates via ensure_perf_indexes in production; the
+        // in-memory test DB must create them too (CI 1.3.39: no such
+        // column: doc_valid).
+        ensure_perf_indexes(&conn).unwrap();
         let rows: Vec<(&str, &str, &str)> = vec![
             ("clients", "1", r#"{"id":1,"name":"A","delegateId":7,"blacklisted":true,"blacklistedAt":"2026-01-01"}"#),
             ("clients", "2", r#"{"id":2,"name":"B","delegateId":8}"#),

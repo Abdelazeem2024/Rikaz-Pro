@@ -50,10 +50,10 @@ test('external#6/#8/#10 closed banner, no-sales, sg grid, no -0.00 in source',()
  assert.match(html,/\.sg\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(200px,1fr\)\);gap:10px\}/);
  assert.match(html,/never -0\.00/);});
 
-test('startup: watchdog 3s not 20s, hw read behind login, activation fresh read',()=>{
+test('startup: watchdog 3s not 20s, hw read parallel awaited only when decision needs it, activation fresh read',()=>{
  const rs=fs.readFileSync(new URL('../../src-tauri/src/main.rs',import.meta.url),'utf8');
  assert.match(rs,/from_secs\(3\)/); assert.doesNotMatch(rs,/sleep\(std::time::Duration::from_secs\(20\)\)/);
- assert.match(html,/hw read behind login/);
+ assert.match(html,/const _hwP=licHwRead\(\)/); assert.match(html,/if\(_needHw\) await _hwP;/); // 1.3.40 R030B: parallel, decision-dependent await
  assert.match(html,/activation always on a fresh hardware read/);});
 
 test('profits password lock clears ledger memory',()=>{

@@ -427,3 +427,77 @@ test('1.3.36: no fixed sleep inside boot promises the case harness awaits', () =
   assert.match(run, /CASE TIME BUDGET BROKEN/, 'case time budget guard present');
   assert.match(run, /liveN >= 12 && liveMs \/ liveN > 5000/, 'budget: 12 cases, 5s average');
 });
+
+test('1.3.40: no unwrap() in production Rust (T15/M84 control must pass)', () => {
+  // CI 1.3.39 shard 1/8: M84 control FAIL — the 1.3.38 stock code added
+  // e.12.as_ref().unwrap(), so guard case T15 failed on the clean tree
+  // itself (anyUnwrap=1) and every mutation on it read MISS. Mirror T15
+  // here so any production unwrap fails the npm gate in seconds, locally.
+  const rs = read('src-tauri/src/main.rs');
+  let prod = '', i = 0, testMods = 0;
+  for (;;) {
+    const m = /#\[cfg\(test\)\]\s*mod \w+ \{/.exec(rs.slice(i));
+    if (!m) { prod += rs.slice(i); break; }
+    prod += rs.slice(i, i + m.index); testMods++;
+    let j = i + m.index + m[0].length, depth = 1;
+    while (depth > 0 && j < rs.length) { if (rs[j] === '{') depth++; else if (rs[j] === '}') depth--; j++; }
+    i = j;
+  }
+  const count = re => (prod.match(re) || []).length;
+  const locks = count(/\.lock\(\)/g);
+  assert.ok(locks >= 8, 'state lock taken, scan not vacuous: ' + locks);
+  assert.equal(count(/\.lock\(\)\s*\.unwrap\(\)/g), 0, 'no lock().unwrap() in production Rust');
+  const bad = [...prod.matchAll(/\.unwrap\(\)/g)]
+    .map(m => 'main.rs prod line ' + prod.slice(0, m.index).split('\n').length);
+  assert.deepEqual(bad, [], 'unwrap() in production Rust (T15 forbids it): ' + bad.join(', '));
+  const mapped = count(/\.lock\(\)\s*\.map_err\(/g);
+  const ifLet = count(/if let Ok\((?:mut )?\w+\) = [\w.]+\.lock\(\)/g);
+  const mapOr = count(/\.lock\(\)\.map\(.*\)\.unwrap_or\(/g);
+  const okMap = count(/\.lock\(\)\.ok\(\)/g);
+  assert.equal(mapped + ifLet + mapOr + okMap, locks,
+    `every lock error-mapped or pattern-matched: map_err=${mapped} ifLet=${ifLet} mapOr=${mapOr} ok=${okMap} locks=${locks}`);
+  assert.equal(testMods, (rs.match(/#\[cfg\(test\)\]/g) || []).length,
+    'stripped modules are exactly the #[cfg(test)] modules');
+});
+
+test('1.3.40: licInit starts hw read in parallel, awaits only when decision needs it (R030B)', () => {
+  // CI 1.3.39 shards 0+5: M431/M424 control FAIL R030B — hw read fired
+  // after licInit returned, so panel fp was blank and the hw-unreadable
+  // warning absent at first evaluation.
+  const page = read('index.html');
+  assert.match(page, /const _hwP=licHwRead\(\)\.catch\(\(\)=>null\);/,
+    'hw read starts at licInit entry, in parallel with record reads');
+  assert.match(page, /const _needHw=!!\(\(LICREC&&LICREC\.hw&&LICREC\.hw\.fingerprint\)\|\|_pre\.locked\|\|\(LICREC&&LICREC\.code&&_pre\.mode!=='activated'\)\);/,
+    'awaited only for hw-bound / locked / unverified-code decisions');
+  assert.match(page, /if\(_needHw\) await _hwP;/, 'decision-dependent await present');
+  assert.match(page, /if\(_licHwPromise\) return _licHwPromise;/, 'hw read is single-flight');
+  assert.ok(!/licHwRead\(\)\.then\(\(\)=>\{licRefreshUI\(\); try\{licEnforce\(\);\}catch\(e\)\{\}\}\)\.catch\(\(\)=>\{\}\); \/\/ hw read behind login/.test(page),
+    'the 1.3.39 fire-after-return line is gone');
+});
+
+test('1.3.40: Rust dashboard test creates doc_* columns it reads (CI doc_valid)', () => {
+  const rs = read('src-tauri/src/main.rs');
+  const t = rs.slice(rs.indexOf('fn dashboard_and_stock_aggregates_match_the_ledgers'));
+  assert.ok(t.length > 500, 'dashboard test located');
+  const ensureAt = t.indexOf('ensure_perf_indexes(&conn).unwrap()');
+  const dashAt = t.indexOf('kv_dashboard_conn(&conn, &req)');
+  assert.ok(ensureAt >= 0 && dashAt > ensureAt,
+    'ensure_perf_indexes runs before kv_dashboard_conn in the test DB');
+});
+
+test('1.3.40: counters restore-verify expected rows re-sorted by id (CI F2/S1)', () => {
+  // CI 1.3.39 cases 372/376: F2+S1 restore verified data but reported
+  // counters diff — expected rows appended in DOC_COUNTERS order while
+  // got rows are id-sorted, so b1Diff compared different counters.
+  const page = read('index.html');
+  assert.match(page, /DOC_COUNTERS\.map\(id=>\(\{id,value:Number\(newSettings\[id\]\)\}\)\)\)\.sort\(\(a,b\)=>String\(a\.id\)<String\(b\.id\)\?-1:1\)/,
+    'counters expected list sorted by id like got');
+});
+
+test('1.3.41: no duplicate files/ package tree in repo root (CI 696 lesson)', () => {
+  // CI 1.3.40: package zip wrapped files under files/, upload preserved it,
+  // root stayed 1.3.39 and node --test ran 661+35=696 with 17 failures
+  // from the duplicate test copies. The repo root must never carry files/.
+  assert.ok(!fs.existsSync(path.join(ROOT, 'files')),
+    'files/ duplicate package tree must not exist in repo root');
+});
