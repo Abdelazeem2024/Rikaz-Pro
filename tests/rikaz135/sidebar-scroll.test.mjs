@@ -145,18 +145,20 @@ test('password minimum is 4 digits only everywhere a password is set (owner note
   assert.doesNotMatch(html, /pwDigitsOk\(adm\)|pwDigitsOk\(document/);
 });
 test('WhatsApp everywhere sends a real report PDF file, not text (owner note 10)', () => {
-  // Inventory: 14 report buttons + statement + custody = 16 surfaces (note20 removed one), and
+  // Inventory: 16 report buttons + statement + custody + settlements/lists/financier = 23 surfaces, and
   // every one funnels into the same PDF flow (waShareReport/Statement ->
   // waOpenConfirm -> save PDF -> open WhatsApp). No other WhatsApp surface.
   const outs = [...html.matchAll(/data-fn-click="waShareReport" data-args-click='\["([A-Za-z]+)"\]'/g)]
     .map(m => m[1]).sort();
-  assert.deepEqual(outs, ['rBalOut','rBsOut','rClOut','rDailyOut','rDlOut',
+  assert.deepEqual(outs, ['acctSummary','liContent','rBalOut','rBsOut','rClOut','rDailyOut','rDlOut',
     'rExpOut','rLiOut','rMonthOut','rOverdueOut','rPerfOut','rRetOut','rRtOut',
     'rSettleOut','rSplitOut']);
   assert.equal((html.match(/data-fn-click="waShareStatement"/g) || []).length, 1);
   assert.equal((html.match(/data-fn-click="custodyWaReport"/g) || []).length, 1);
   assert.match(html, /function custodyWaReport\(\)\{ waShareReport\('custRepOut'\); \}/);
-  assert.equal((html.match(/💬 واتساب/g) || []).length, 17); // 16 buttons + modal title
+  assert.equal((html.match(/💬 واتساب/g) || []).length, 24); // 23 buttons + modal title
+  for (const fn of ['waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement'])
+    assert.ok(html.includes('data-fn-click="'+fn+'"'), fn+' button on its page');
   // The old text flow is gone everywhere: no message textarea, no copy-text.
   assert.doesNotMatch(html, /id="waText"|waCopyText|نسخ النص|waPdfHint/);
   assert.match(html, /إرسال واتساب — الملف مرفق/);
@@ -414,8 +416,8 @@ test('liquidation + performance reports open with NO password (owner note 14)', 
     html.indexOf('function printClientSettleRep()') + 200), /pwGuard\(/);
   // the owner-password gate itself is untouched where it still belongs:
   // financiers + profits page (owner 2026-12-26): definition + financiers
-  // + profits entry/render/tab/customer + financier-statement save = 13
-  assert.equal((html.match(/pwGuard\(/g) || []).length, 13);
+  // + profits entry/render/tab/customer + financier-statement save/WhatsApp = 14
+  assert.equal((html.match(/pwGuard\(/g) || []).length, 14);
   for (const fn of ['function refreshFinStats(){', 'function renderFinanciers(){',
                     'function renderFinDetail(finId){', 'function printFinStatement(finId){'])
     assert.match(html.slice(html.indexOf(fn), html.indexOf(fn) + 120),
@@ -798,7 +800,7 @@ test('item-names check report removed entirely, every surface (owner note 20)', 
   const inv = html.slice(html.indexOf('const REPORT_PRINT_INVENTORY=['),
     html.indexOf('];', html.indexOf('const REPORT_PRINT_INVENTORY=[')));
   assert.equal((inv.match(/\{key:/g) || []).length, 25); // note57: commissions page deleted
-  assert.equal((html.match(/data-fn-click="waShareReport"/g) || []).length, 14);
+  assert.equal((html.match(/data-fn-click="waShareReport"/g) || []).length, 16);
   assert.equal((html.match(/class="card rep-panel"/g) || []).length, 14);
   // best-sellers (the neighbouring report) is untouched
   assert.match(html, /async function genBs\(\)\{/);

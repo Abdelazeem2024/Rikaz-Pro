@@ -105,12 +105,12 @@ test('login cases await deferred boot; harness waits deferred + health', () => {
   assert.match(html, /_bootHealth=_bootDeferred\.then/);
 });
 
-test('WhatsApp: all 16 surfaces snapshot, share attached, fallback opens WhatsApp', async () => {
+test('WhatsApp: all 23 surfaces snapshot, share attached, fallback opens WhatsApp', async () => {
   const outs = [...html.matchAll(/data-fn-click="waShareReport" data-args-click='\["([A-Za-z]+)"\]'/g)]
     .map(m => m[1]).sort();
-  assert.deepEqual(outs, ['rBalOut', 'rBsOut', 'rClOut', 'rDailyOut', 'rDlOut',
+  assert.deepEqual(outs, ['acctSummary', 'liContent', 'rBalOut', 'rBsOut', 'rClOut', 'rDailyOut', 'rDlOut',
     'rExpOut', 'rLiOut', 'rMonthOut', 'rOverdueOut', 'rPerfOut', 'rRetOut', 'rRtOut',
-    'rSettleOut', 'rSplitOut'], '14 report buttons');
+    'rSettleOut', 'rSplitOut'], '16 report buttons');
   assert.equal((html.match(/data-fn-click="waShareStatement"/g) || []).length, 1);
   assert.equal((html.match(/data-fn-click="custodyWaReport"/g) || []).length, 1);
   for (const out of [...outs, 'stmContent', 'custRepOut'])

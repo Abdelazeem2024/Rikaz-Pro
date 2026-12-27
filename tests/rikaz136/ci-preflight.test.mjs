@@ -514,4 +514,18 @@ test('1.3.45: owner-rule surfaces stay aligned with cases (CI shard control FAIL
   assert.ok(!/rMonthType'\).value='summary'/.test(r012),'monthly client-row cases use detail (إجمالي totals only)');
   const r007 = read('tests/import-regression/lib/cases-r007.mjs');
   assert.ok(!/not called «الإجمالي النهائي»/.test(r007),'RS1 no stale final-total ban');
+  // 1.3.46: monthly إجمالي is totals-only but must carry every equation term;
+  // detailed statement بيان stays exactly فاتورة مرتجع with cash named on row.
+  for (const label of ['افتتاحي','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تسويات صافية','الرصيد الختامي'])
+    assert.ok(page.includes("row('"+label+"'"), 'monthly totals row '+label);
+  assert.ok(!/فاتورة مرتجع'\+\(cash/.test(page),'return بيان not appended');
+  assert.match(page,/مسترد نقدًا '\+fmt\(cash\)/,'cash refund named on return row');
+  const r021 = read('tests/import-regression/lib/cases-r021.mjs');
+  assert.ok(!/cell\('ختامي'\)/.test(r021),'T155 reads monthly totals table, not client rows');
+  // 1.3.46: every save-PDF surface has a WhatsApp button (23), attached
+  // named PDF via share sheet first, wa.me fallback only.
+  assert.equal((page.match(/💬 واتساب/g)||[]).length,24,'23 WA buttons + modal title');
+  for (const fn of ['waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement'])
+    assert.ok(page.includes('data-fn-click="'+fn+'"')&&page.includes("'"+fn+"'"),fn+' button+allowlist');
+  assert.match(page,/navigator\.share\(\{files:\[file\]/,'attached PDF share first');
 });

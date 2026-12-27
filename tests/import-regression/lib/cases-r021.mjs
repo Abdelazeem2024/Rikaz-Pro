@@ -234,18 +234,18 @@ export function profitReachCases() {
           await genMonthly();
           const box=document.getElementById('rMonthOut');
           const head=[...box.querySelectorAll('thead th')].map(th=>th.textContent.trim());
-          const row=[...box.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim()))
-            .find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[];
-          const cell=n=>{const i=head.indexOf(n); return i<0?null:numTxt(row[i]);};
+          const rows=[...box.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim()));
+          const cell=n=>{const r=rows.find(c=>c[0]===n); return r?numTxt(r[1]):null;};
           const txt=String(box.textContent||'').replace(/\\s+/g,' ');
-          return { outstanding:cell('ختامي'), opening:cell('افتتاحي'), sales:cell('مبيعات'),
-                   retDed:cell('مرتجعات مخصومة من الرصيد'), paid:cell('تحصيلات'), adjNet:cell('تسويات صافية'),
-                   head, caption:/بطاقات الفترة|المتبقي على فواتير الفترة/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,260) };
+          return { outstanding:cell('الرصيد الختامي'), opening:cell('افتتاحي'), sales:cell('إجمالي المبيعات'),
+                   retDed:cell('مرتجعات مخصومة من الرصيد'), paid:cell('التحصيلات'), adjNet:cell('تسويات صافية'),
+                   head, namesClient:txt.includes('عميل R-038'),
+                   caption:/بطاقات الفترة|المتبقي على فواتير الفترة/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,400) };
         `);
         ctx.check('the period closing prints 550: 1000 sales - 100 returns - 300 collections - 50 adjustment', r.outstanding === 550, JSON.stringify({ outstanding: r.outstanding, txt: r.txt }));
         ctx.check('the ticked columns name the opening balance explicitly (0 here), so the closing figure is reconcilable', r.opening === 0 && r.sales === 1000, JSON.stringify({ opening: r.opening, sales: r.sales, head: r.head }));
         ctx.check('and the four terms foot to the closing: 0+1000-100-300-50=550, with no long caption (short labels)',
-          r.retDed === 100 && r.paid === 300 && r.adjNet === 50 && (r.opening+r.sales-r.retDed-r.paid-r.adjNet) === r.outstanding && r.caption === '',
+          r.retDed === 100 && r.paid === 300 && r.adjNet === 50 && (r.opening+r.sales-r.retDed-r.paid-r.adjNet) === r.outstanding && r.caption === '' && r.namesClient === false,
           JSON.stringify({ retDed: r.retDed, paid: r.paid, adjNet: r.adjNet, caption: r.caption }));
         return r;
       },

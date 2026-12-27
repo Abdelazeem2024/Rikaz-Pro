@@ -807,7 +807,7 @@ img{max-width:100%}
           <div class="br">
             <button class="btn bg" data-act-click="69" data-savebtn="1">💾 حفظ التسوية</button>
             <button class="btn bgo" data-fn-click="printClientSettlements">🖨️ طباعة كل تسويات العميل</button>
-            <button class="btn bb" data-fn-click="saveSettlementsPdf">💾 حفظ PDF</button>
+            <button class="btn bg" data-fn-click="waSettlements">💬 واتساب</button><button class="btn bb" data-fn-click="saveSettlementsPdf">💾 حفظ PDF</button>
             <button class="btn br2" data-act-click="70">🗑️ إلغاء / مسح</button>
           </div>
         </div>
@@ -1025,7 +1025,7 @@ img{max-width:100%}
           <div class="br">
             <button class="btn bg" data-act-click="92">🔍 عرض السجل</button>
             <button class="btn bgo" data-act-click="93">🖨️ طباعة</button>
-            <button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["liContent"]'>💾 حفظ PDF</button>
+            <button class="btn bg" data-fn-click="waShareReport" data-args-click='["liContent"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["liContent"]'>💾 حفظ PDF</button>
           </div>
         </div>
         <div class="card" id="liResult" style="display:none"><div id="liContent"></div></div>
@@ -1083,7 +1083,7 @@ img{max-width:100%}
               <option value="">جميع المندوبين</option>
             </select>
             <button class="btn bo bsm" data-act-click="97">🖨️ طباعة</button>
-            <button class="btn bb bsm" data-fn-click="saveListClientsPdf">💾 حفظ PDF</button>
+            <button class="btn bg bsm" data-fn-click="waListClients">💬 واتساب</button><button class="btn bb bsm" data-fn-click="saveListClientsPdf">💾 حفظ PDF</button>
             <span id="clCount" style="font-size:.8rem;color:var(--tm)"></span>
           </div>
           <div class="tw"><table><thead><tr>
@@ -1131,7 +1131,7 @@ img{max-width:100%}
             <span id="prCount" style="font-size:.8rem;color:var(--tm)"></span>
             <button class="btn bo bsm" data-act-click="101">📊 إحصائيات المبيعات</button>
             <button class="btn bgo bsm" data-fn-click="printProducts">🖨️ طباعة</button>
-            <button class="btn bb bsm" data-fn-click="saveListProductsPdf">💾 حفظ PDF</button>
+            <button class="btn bg bsm" data-fn-click="waListProducts">💬 واتساب</button><button class="btn bb bsm" data-fn-click="saveListProductsPdf">💾 حفظ PDF</button>
           </div>
           <div class="tw"><table><thead><tr>
             <th>كود</th><th>الصنف</th><th>نوع الصنف</th><th>الوحدة</th><th>سعر البيع</th><th>الرصيد/الكمية</th><th>الكمية المباعة</th><th>إجمالي المبيعات</th><th>إجراء</th>
@@ -1159,7 +1159,7 @@ img{max-width:100%}
           <div style="display:flex;gap:10px;margin-bottom:10px;align-items:center">
             <button class="btn bo bsm" data-act-click="104">📊 إحصائيات الأداء</button>
             <button class="btn bgo bsm" data-fn-click="printDelegates">🖨️ طباعة</button>
-            <button class="btn bb bsm" data-fn-click="saveListDelegatesPdf">💾 حفظ PDF</button>
+            <button class="btn bg bsm" data-fn-click="waListDelegates">💬 واتساب</button><button class="btn bb bsm" data-fn-click="saveListDelegatesPdf">💾 حفظ PDF</button>
           </div>
           <div class="tw"><table><thead><tr>
             <th>كود</th><th>الاسم</th><th>الهاتف</th><th>العمولة%</th><th>الفواتير</th><th>المبيعات</th><th>مرتجعات إجمالية</th><th>صافي المبيعات</th><th>العمولة المستحقة</th><th>إجراء</th>
@@ -1567,7 +1567,7 @@ img{max-width:100%}
             <div class="fg"><label>إلى</label><input class="fc" type="date" id="acctTo" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bg" data-act-click="178">عرض</button></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bgo" data-fn-click="printAcctSummary">🖨️ طباعة</button></div>
-            <div class="fg"><label>&nbsp;</label><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["acctSummary"]'>💾 حفظ PDF</button></div>
+            <div class="fg"><label>&nbsp;</label><button class="btn bg" data-fn-click="waShareReport" data-args-click='["acctSummary"]'>💬 واتساب</button></div><div class="fg"><label>&nbsp;</label><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["acctSummary"]'>💾 حفظ PDF</button></div>
             <div class="fg"><label>إقفال الفترة حتى</label><input class="fc" type="date" id="acctCloseDate" lang="ar-EG" dir="ltr"></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bo" data-act-click="179">إقفال الفترة</button></div>
             <div class="fg"><label>&nbsp;</label><button class="btn bo" data-act-click="180">إعادة فتح بسبب</button></div>
@@ -6814,6 +6814,7 @@ function renderFinDetail(finId){
       <button class="btn bg" data-fn-click="openFinTxModal" data-args-click='[${jsStr(finId)}]'>➕ إضافة حركة</button>
       <button class="btn" style="background:#c9a227;color:#fff" data-fn-click="openFinSettleModal" data-args-click='[${jsStr(finId)}]'>🏁 التسوية النهائية</button>
       <button class="btn bo" data-fn-click="printFinStatement" data-args-click='[${jsStr(finId)}]'>🖨️ كشف الحساب</button>
+      <button class="btn bg" data-fn-click="waFinStatement" data-args-click='[${jsStr(finId)}]'>💬 واتساب</button>
       <button class="btn bb" data-fn-click="saveFinStatementPdf" data-args-click='[${jsStr(finId)}]'>💾 حفظ PDF</button>
       <button class="btn bb" data-fn-click="openFinModal" data-args-click='[${jsStr(finId)}]'>✏️ تعديل البيانات</button>
       <button class="btn br2" data-fn-click="deleteFinancier" data-args-click='[${jsStr(finId)}]'>🗑️ حذف الممول</button>
@@ -9821,6 +9822,37 @@ function waShareStatement(){
     showToast('❌ اعرض الكشف مرة أخرى قبل الإرسال'); return;
   }
   waOpenConfirm(snap,'stmContent');
+}
+// 1.3.46 (owner): every save-PDF surface also sends WhatsApp — same
+// named PDF attached via Windows share sheet, wa.me fallback only.
+function waShareSnapshot(snap){ waOpenConfirm(snapWithFileSubject(snap),null); }
+async function waSettlements(){
+  const built=await clientSettlementsHtml(); if(!built)return;
+  waShareSnapshot({kind:'statement',title:'تسويات العميل',
+    name:built.cl?built.cl.name:'',phone:built.cl?built.cl.phone:'',
+    fileSubject:built.cl?built.cl.name:('عميل '+built.clId),
+    bodyHtml:built.html,lines:[]});
+}
+function waListClients(){
+  waShareSnapshot({kind:'report',title:'قائمة العملاء',
+    fileDelegateId:acctId((document.getElementById('clFilterDl')||{}).value),
+    bodyHtml:clientsListHtml(),lines:[]});
+}
+async function waListProducts(){
+  const ft=String((document.getElementById('prFilterType')||{}).value||'');
+  waShareSnapshot({kind:'report',title:'قائمة الأصناف',fileSubject:ft,
+    bodyHtml:await productsListHtml(),lines:[]});
+}
+async function waListDelegates(){
+  waShareSnapshot({kind:'report',title:'قائمة المندوبين',
+    bodyHtml:await delegatesListHtml(),lines:[]});
+}
+function waFinStatement(finId){
+  if(!pwGuard()) return;
+  const built=finStatementHtml(finId); if(!built)return;
+  waShareSnapshot({kind:'statement',title:'كشف حساب ممول',
+    name:built.fin.name,phone:built.fin.phone||'',
+    fileSubject:built.fin.name,bodyHtml:built.html,lines:[]});
 }
 // 1.3.44 (owner): «حفظ PDF» on every report/statement — build the same
 // PDF as WhatsApp, then the native Save dialog chooses the location
@@ -17501,7 +17533,7 @@ async function showStatement() {
           const deducted=n2(n2(it.total)-splits[ix]);
           rows+=sline(ix===0?dTxt(d.date):'',ix===0?_manualNo(d.manualInvoiceRef):'',
             ix===0?'فاتورة مرتجع':'',
-            esc(it.prodName||'—')+' ('+condLabel(it)+')',fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(-deducted));
+            esc(it.prodName||'—')+' ('+condLabel(it)+')'+(ix===0&&cash?' — مسترد نقدًا '+fmt(cash):''),fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(-deducted));
         });
         const lineSum=n2(items.reduce((s,it)=>s+n2(it.total),0));
         const diff=n2(n2(d.total)-lineSum); // header diff: deducted part only
@@ -17513,7 +17545,7 @@ async function showStatement() {
         }
       }else{
         rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',
-          '—','—','—','—',n2(-retNet(d)));
+          cash?'مسترد نقدًا '+fmt(cash):'—','—','—','—',n2(-retNet(d)));
       }
     }else if(tx.type==='collection'){
       rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef||d.refNum),'سداد','—','—','—','—',n2(-n2(d.amount)));
@@ -18101,8 +18133,9 @@ function printDailyRep(){ if(!_printGuard('rDailyOut')) return; openPrintWin(doc
 function _monthlyTotalsTable(t){
   const row=(label,value)=>'<tr><td>'+label+'</td><td><b>'+fmt(value)+'</b></td></tr>';
   return '<table><thead><tr><th>الإجمالي</th><th>المبلغ</th></tr></thead><tbody>'
-    +row('إجمالي المبيعات',t.sales)+row('مرتجعات إجمالية',t.returnsGross)
-    +row('صافي المبيعات',t.netSales)+row('التحصيلات',t.paid)
+    +row('افتتاحي',t.opening)+row('إجمالي المبيعات',t.sales)+row('مرتجعات إجمالية',t.returnsGross)
+    +row('مرتجعات مخصومة من الرصيد',t.retDeducted)+row('مسترد نقدًا',t.cashRefund)
+    +row('صافي المبيعات',t.netSales)+row('التحصيلات',t.paid)+row('تسويات صافية',t.adjNet)
     +row('الرصيد الختامي',t.closing)+'</tbody></table>';
 }
 async function genMonthly(){
@@ -20008,7 +20041,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.45';
+const APP_VERSION = '1.3.46';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -21783,7 +21816,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waOpenFallbackNow','saveReportPdf','saveListClientsPdf','saveListProductsPdf','saveListDelegatesPdf','saveFinStatementPdf','saveSettlementsPdf','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement','waOpenFallbackNow','saveReportPdf','saveListClientsPdf','saveListProductsPdf','saveListDelegatesPdf','saveFinStatementPdf','saveSettlementsPdf','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){

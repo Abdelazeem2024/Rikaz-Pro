@@ -227,7 +227,7 @@ test('return with cash refund: one return row, deducted credit only, balance pre
   assert.equal(rows.length, 1);
   assert.deepEqual([rows[0][1], rows[0][2], rows[0][8], rows[0][9]],
     ['88', 'فاتورة مرتجع', '400.00', '-400.00']);
-  assert.ok(!out.includes('مسترد نقدًا'), 'no extra cash row in the statement');
+  assert.equal((out.match(/مسترد نقدًا/g)||[]).length,1,'cash named once on return row, no extra row');
   assert.ok(out.includes('id="stmClose">-400.00<'));
 });
 

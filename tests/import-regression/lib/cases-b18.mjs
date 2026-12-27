@@ -862,7 +862,7 @@ export function printAndMoneyCases() {
         // keep the sign: a digit-only compare treats -250 as 250 and hides a flipped balance
         const digits = num;
         ctx.check('the detailed statement closes on the same balance as clRemain', digits(r.fin).includes(digits(r.fmtExpect)), `closing [${r.fin}] expected ${r.fmtExpect}`);
-        ctx.check('the return is labelled فاتورة مرتجع only (owner بيان rule), cash refund in figures not filler', /فاتورة مرتجع/.test(r.txt) && !/مسترد نقدًا|مرتجعات إجمالية/.test(r.txt), r.txt.slice(0, 300));
+        ctx.check('the return بيان is exactly فاتورة مرتجع (owner rule) and cash refund is named once on its row', /فاتورة مرتجع/.test(r.txt) && (r.txt.match(/مسترد نقدًا/g)||[]).length===1 && !/مرتجعات إجمالية/.test(r.txt), r.txt.slice(0, 300));
         ctx.check('the debit column adds up to the footer debit', Math.abs(r.foot.colDr - r.foot.footDr) < 0.011, `${r.foot.colDr} vs ${r.foot.footDr}`);
         ctx.check('the credit column adds up to the footer credit', Math.abs(r.foot.colCr - r.foot.footCr) < 0.011, `${r.foot.colCr} vs ${r.foot.footCr}`);
         ctx.check('debit minus credit equals the closing figure', Math.abs((r.foot.colDr - r.foot.colCr) - r.expect) < 0.011, `${r.foot.colDr} - ${r.foot.colCr} vs ${r.expect}`);
