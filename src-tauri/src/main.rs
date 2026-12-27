@@ -910,7 +910,32 @@ fn lic_transition(
         out["lastSeen"] = serde_json::json!(if last > 0 && last - now_ms <= 2 * LIC_DAY_MS { last } else { now_ms });
     }
     let old_code = old.map(|r| lic_str(r, "code")).unwrap_or_default();
-    let new_code = lic_str(&out, "code");
+    let mut new_code = lic_str(&out, "code");
+    // 1.3.42 crosscheck#2 (defense in depth behind the JS restore plan): a
+    // restore carrying an expired/lower code for this device keeps the
+    // device's higher code and completes, instead of overwriting it.
+    if restore && !old_code.trim().is_empty() && !new_code.trim().is_empty()
+        && new_code.trim() != old_code.trim() {
+        if let (Some(old_payload), Some(new_payload)) = (
+            lic_code_payload_unverified(&old_code),
+            lic_code_payload_unverified(&new_code),
+        ) {
+            if let (Ok(old_until), Ok(new_until)) = (
+                lic_payload_entitlement(&old_payload),
+                lic_payload_entitlement(&new_payload),
+            ) {
+                let entitlement_ok = match (old_until, new_until) {
+                    (None, _) => new_until.is_none(),
+                    (Some(_), None) => true,
+                    (Some(o), Some(n)) => n >= o,
+                };
+                if !entitlement_ok {
+                    out["code"] = serde_json::json!(old_code.clone());
+                    new_code = old_code.clone();
+                }
+            }
+        }
+    }
     let code_changed = new_code.trim() != old_code.trim();
     // Candidates for verifying a changed code: hardware + the record's ids.
     let candidates = lic_candidates(&out, hw);

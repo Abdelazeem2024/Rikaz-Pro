@@ -233,7 +233,7 @@ export const CASES = [
       ctx.check('tile s3 today invoices', d.s3 === await cnt(exp.todayInvoices, 'فاتورة'), `expected ${await cnt(exp.todayInvoices, 'فاتورة')} got ${d.s3}`);
       ctx.check('tile s5 clients', d.s5 === await cnt(exp.clients, 'عميل'), `expected ${await cnt(exp.clients, 'عميل')} got ${d.s5}`);
       ctx.check('tile s6 products (debt/profit off home, owner privacy)', d.s6 === await cnt(8, 'صنف'), `got ${d.s6}`);
-      ctx.check('tile s7 today returns', d.s7.startsWith(await money(exp.todayReturns)), `expected ${await money(exp.todayReturns)} got ${d.s7}`);
+      ctx.check('tile s7 total debts excl blacklist', d.s7.startsWith(await money(exp.totalDebt)), `expected ${await money(exp.totalDebt)} got ${d.s7}`);
       return { tiles: { s1: d.s1, s2: d.s2, s3: d.s3, s5: d.s5, s6: d.s6, s7: d.s7 }, expected: exp };
     },
   },

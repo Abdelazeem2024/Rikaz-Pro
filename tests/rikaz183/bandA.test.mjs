@@ -39,7 +39,9 @@ test('183A-2 return manual invoice number: text ref, duplicate warns not blocks,
   assert.deepEqual(A.manualRefDuplicates([{id:1,manualInvoiceRef:'X'}],'',null),[]);
   // shown: returns report column, statement label, printed return, list, CSV
   assert.match(html,/_tc\.has\('manualRef'\)\?'<th>رقم الفاتورة اليدوي<\/th>':''/); // note 50: optional column, checkbox on the left
-  assert.ok((html.match(/رقم الفاتورة اليدوي: '\+esc\(d\.manualInvoiceRef\)/g)||[]).length>=2,'statement return+adjustment');
+  // 1.3.43b sheet rule: statement doc number = manual number only (doc
+  // column), return بيان is exactly «فاتورة مرتجع» with nothing appended.
+  assert.ok((html.match(/_manualNo\(d\.manualInvoiceRef\)/g)||[]).length>=2,'statement return+adjustment manual doc number');
   assert.match(html,/<b>رقم الفاتورة اليدوي:<\/b> \$\{esc\(ret\.manualInvoiceRef\)\}/);
   assert.match(html,/headers=\['رقم المرتجع','رقم الفاتورة اليدوي'/);
   assert.match(html,/extraKeys\(rets,\['id','num','manualInvoiceRef'/);

@@ -639,7 +639,7 @@ test('monthly report: optional columns left checkboxes like daily (owner note 17
     ['خط السير', 'مندوب مبيعات', 'افتتاحي', 'مرتجعات إجمالية', 'مرتجعات مخصومة من الرصيد', 'مسترد نقدًا', 'تسويات صافية']);
   assert.doesNotMatch(panel, /rMonthCol[^>]*checked/);
   // summary + detail both use the selected set; rail outside #rMonthOut (print/WhatsApp clean)
-  assert.match(html, /_clientRowsTable\(rows,true,_monthlyCols\(\)\)\+_frozenNamed\(led,'رصيده الختامي'\)/);
+  assert.match(html, /_monthlyTotalsTable\(led\.total\)/); // 1.3.42 summary totals only
   assert.match(html, /_clientRowsTable\(led\.rows\.filter\(r=>r\.docCount\|\|r\.opening\),true,_monthlyCols\(\)\)/);
   assert.match(html, /function printMonthlyRep\(\)\{ if\(!_printGuard\('rMonthOut'\)\) return; openPrintWin\(document\.getElementById\('rMonthOut'\)\.innerHTML,'report','التقرير الشهري'\); \}/);
   // executed shipped code: default core only, checked appear, all = 11 columns

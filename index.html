@@ -548,7 +548,7 @@ img{max-width:100%}
           <div class="sc cg"><div class="si">💵</div><div class="sl">مبيعات اليوم</div><div class="sv" id="s1">0<span> جنيه</span></div></div>
           <div class="sc cgo"><div class="si">🏦</div><div class="sl">تحصيلات اليوم</div><div class="sv" id="s2">0<span> جنيه</span></div></div>
           <div class="sc cb"><div class="si">🧾</div><div class="sl">فواتير اليوم</div><div class="sv" id="s3">0<span> فاتورة</span></div></div>
-          <div class="sc co"><div class="si">↩️</div><div class="sl">مرتجعات إجمالية اليوم</div><div class="sv" id="s7">0<span> جنيه</span></div></div>
+          <div class="sc co"><div class="si">💰</div><div class="sl">إجمالي المديونيات</div><div class="sv" id="s7">0<span> جنيه</span></div></div>
           <div class="sc cg"><div class="si">👥</div><div class="sl">إجمالي العملاء</div><div class="sv" id="s5">0<span> عميل</span></div></div>
           <div class="sc cgo"><div class="si">📦</div><div class="sl">إجمالي الأصناف</div><div class="sv" id="s6">0<span> صنف</span></div></div>
         </div>
@@ -7589,7 +7589,17 @@ function licRestorePlan(device,file,opts){
   const pos=v=>(Number.isFinite(Number(v))&&Number(v)>0)?Number(v):null;
   const starts=[pos(dev.trialStart),pos(fil.trialStart)].filter(Boolean);
   const trialStart=starts.length?Math.min(Math.min(...starts),now):now;
-  const codeOk=!!o.codeOkHw&&!!fil.code;
+  const codeVerified=!!o.codeOkHw&&!!fil.code;
+  // 1.3.42 crosscheck#2: a same-device file code that is expired/lower than
+  // the device's current entitlement never overwrites it (restore of an old
+  // backup after renewal must not lock the program). Higher/equal/reissued
+  // file codes still apply; with no device code the file code still applies.
+  const _devEnt=licEntitlementUntilMs(o.deviceCodeFields), _fileEnt=licEntitlementUntilMs(o.fileCodeFields);
+  const codeDowngrade=codeVerified&&!!dev.code&&String(dev.code)!==String(fil.code)
+    &&_devEnt.ok&&_fileEnt.ok
+    &&((_devEnt.untilMs===null&&_fileEnt.untilMs!==null)
+      ||(_devEnt.untilMs!==null&&_fileEnt.untilMs!==null&&_fileEnt.untilMs<_devEnt.untilMs));
+  const codeOk=codeVerified&&!codeDowngrade;
   const keepDevice= !codeOk && !!dev.code;
   const row={
     installId:String(dev.installId||''),
@@ -7622,7 +7632,7 @@ function licRestorePlan(device,file,opts){
     extra30Until:(()=>{const d=pos(dev.extra30UsedAt),f=pos(fil.extra30UsedAt);
       const v=[d,(f&&f+30*B67_DAY<=now)?f:null].filter(Boolean);return v.length?Math.min(...v)+30*B67_DAY:0;})()
   };
-  return {row,codeApplied:codeOk,keptDeviceCode:keepDevice,trialStart};
+  return {row,codeApplied:codeOk,keptDeviceCode:keepDevice,codeDowngrade,trialStart};
 }
 /*B67-CORE-END*/
 
@@ -8766,6 +8776,25 @@ function prMaxCols(html){
   });
   return max;
 }
+// Print date+time stamp: reports/statements only (invoices/returns carry
+// their own document date). One central line, frozen when the print job or
+// WhatsApp PDF is created — preview screen, printed/PDF page and WhatsApp
+// PDF all show the same stamp, and a body already carrying one (re-print of
+// a stamped sheet) never gets a second.
+function prStampApplies(kind){ return kind==='report'||kind==='statement'; }
+function prStampText(now){
+  const d=(now instanceof Date&&!isNaN(now))?now:new Date();
+  const p2=n=>String(n).padStart(2,'0');
+  return 'تاريخ الطباعة: '+d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())
+    +' — الساعة: '+p2(d.getHours())+':'+p2(d.getMinutes());
+}
+function prStampHtml(kind,bodyHtml,now){
+  if(!prStampApplies(kind)) return '';
+  const body=String(bodyHtml||'');
+  if(body.includes('pr-print-stamp')||body.includes('تاريخ الطباعة')) return '';
+  // stamp text is internally generated digits/punctuation only — no escaping needed
+  return '<div class="pr-print-stamp">'+prStampText(now)+'</div>';
+}
 function prCopiesHtml(bodyHtml,n){
   const count=Math.max(1,Math.min(10,Math.round(Number(n)||1)));
   if(count===1) return String(bodyHtml||'');
@@ -8885,6 +8914,7 @@ th{background:#f0f0f0}
 .pr-co{font-size:1.25em;font-weight:900;color:#0a3d2e}
 .pr-sub{font-size:.85em;color:#444}
 .pr-logo{max-height:22mm;object-fit:contain}
+.pr-print-stamp{text-align:center;font-size:.85em;color:#444;margin-bottom:8px}
 .pr-foot{text-align:center;margin-top:12px;padding-top:6px;border-top:1px solid #aaa;font-size:.85em;color:#333}
 .pr-copy-sep{page-break-before:always;break-before:page}
 .watermark{position:fixed;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5}
@@ -8934,7 +8964,7 @@ th{background:#f0f0f0}
 ${(bw?`
 body{color:#000}
 th,td,.lightbox th,.lightbox td,.lightbox tfoot td{background:#fff!important;color:#000!important;border-color:#000!important}
-.pr-co,.lightbox .stm-co,.lightbox .stm-final,.lightbox .stm-title,.lightbox .stm-phone{color:#000!important}
+.pr-co,.pr-print-stamp,.lightbox .stm-co,.lightbox .stm-final,.lightbox .stm-title,.lightbox .stm-phone{color:#000!important}
 .bgg,.bggo,.bgr,.bgb,.ae,.ao,.ag,.lightbox .stm-info,.lightbox .stm-final{background:#fff!important;color:#000!important}
 .pr-head{border-bottom-color:#000}
 `:`*{print-color-adjust:exact;-webkit-print-color-adjust:exact}`)}
@@ -8959,6 +8989,7 @@ function prOpen(job){
   const kind=PR_KINDS.includes(job&&job.kind)?job.kind:'report';
   const title=String((job&&job.title)||'طباعة');
   const bodyHtml=String((job&&job.bodyHtml)||'');
+  const stampHtml=prStampHtml(kind,bodyHtml,new Date());   // frozen: toolbar re-renders never move/duplicate it
   let cfg=prCfg(kind);
   const old=document.getElementById('__print_iframe__');
   if(old) old.remove();
@@ -8982,7 +9013,7 @@ function prOpen(job){
     const watermarkHtml=(all.watermark&&logo)
       ?'<div class="watermark"><img src="'+esc(logo)+'"></div>':'';
     const headHtml=(job&&job.header==='none')?'':prHeadHtml(cfg,all);
-    const docHtml=prCopiesHtml(headHtml+bodyHtml+prFootHtml(all),cfg.copies);
+    const docHtml=prCopiesHtml(headHtml+stampHtml+bodyHtml+prFootHtml(all),cfg.copies);
     const toolbar='<div class="ptoolbar">'
       +sel('ptSize','المقاس',[['t58','حراري 58'],['t80','حراري 80'],['a5','A5'],['a4','A4'],['letter','Letter'],['custom','مخصص']],cfg.size)
       +sel('ptOrient','الاتجاه',[['portrait','طولي'],['landscape','عرضي']],cfg.orient)
@@ -9553,6 +9584,7 @@ function waPdfBlocksFromDom(el){
   return blocks;
 }
 async function waPdfMake(snap,outId){
+  const stampText=prStampText(new Date());   // same central stamp as print (report/statement PDF)
   const company=String((C.settings&&C.settings.company)||'').trim();
   const coPhone=String((C.settings&&C.settings.phone)||'').trim();
   const coAddress=String((C.settings&&C.settings.address)||'').trim();
@@ -9567,6 +9599,8 @@ async function waPdfMake(snap,outId){
     blocks=text.split('\n').filter(x=>x.trim()).map(x=>({type:'text',text:x.trim()}));
   }
   if(!blocks.length) throw new Error('لا يوجد تقرير لبناء ملف PDF');
+  const stampShown=!blocks.some(b=>String(b.text||'').includes('تاريخ الطباعة')
+    ||(b.rows||[]).some(r=>r.some(c=>String(c).includes('تاريخ الطباعة'))));
   try{
     await document.fonts.load('700 30px Cairo');
     await document.fonts.load('400 26px Cairo');
@@ -9592,6 +9626,10 @@ async function waPdfMake(snap,outId){
     }
     ctx.font=font(true,first?40:30); ctx.fillStyle='#0a3d2e'; ctx.textAlign='center';
     ctx.fillText(String(snap.title||'تقرير'),W/2,hy,CW); hy+=first?58:46;
+    if(first&&stampShown){
+      ctx.font=font(false,23); ctx.fillStyle='#555555'; ctx.textAlign='center';
+      ctx.fillText(stampText,W/2,hy,CW); hy+=34;
+    }
     ctx.strokeStyle='#0a3d2e'; ctx.lineWidth=3;
     ctx.beginPath(); ctx.moveTo(M,hy); ctx.lineTo(W-M,hy); ctx.stroke();
     y=hy+22;
@@ -15557,11 +15595,13 @@ async function refreshDash() {
     +'<span style="display:block;font-size:.66rem;color:var(--tm)">مدفوع فواتير '+fmt(led.total.paidOnInvoices)
     +' + سندات تحصيل '+fmt(led.total.collections)+'</span>';
   document.getElementById('s3').innerHTML=led.total.count+'<span> فاتورة</span>';
-  document.getElementById('s7').innerHTML=fmt(led.total.returnsGross)+'<span> جنيه</span>'
-    +'<span style="display:block;font-size:.66rem;color:var(--tm)">مخصومة من الرصيد '+fmt(led.total.retDeducted)
-    +' + مسترد نقدًا '+fmt(led.total.cashRefund)+'</span>';
+  // owner: total debts instead of returns-today, from the existing BAL
+  // ledger (totalDebt: positive balances only, blacklist excluded,
+  // orphan debt included, credit never netted) — no extra book load.
+  document.getElementById('s7').innerHTML=fmt(totalDebt())+'<span> جنيه</span>'
+    +'<span style="display:block;font-size:.66rem;color:var(--tm)">بدون القائمة السوداء</span>';
   document.getElementById('s5').innerHTML=C.clients.length+'<span> عميل</span>';
-  // privacy: no debt totals, named debtors, aging or profit on home.
+  // privacy: no named debtors, aging or profit on home.
   document.getElementById('s6').innerHTML=C.products.length+'<span> صنف</span>';
 
   // Chart — صافي مبيعات آخر 7 أيام (مبيعات − مرتجعات إجمالية)، أيام محلية
@@ -17124,6 +17164,39 @@ function _clientRowsTable(rows,showDelegate,cols){
     }).join('')||'<tr><td colspan="'+nCols+'" style="text-align:center">لا توجد بيانات</td></tr>')
     +'</tbody></table>';
 }
+// Customers report grouped by delegate. All delegates: one section per
+// delegate (registered order, then no-delegate/orphan), each with its
+// non-frozen closing subtotal, so subtotals foot to the report total
+// (bl:'current' excludes frozen). A chosen delegate shows only his
+// customers — plus any row carrying figures under him in the period
+// (transferred/orphan client), so the table still foots to the total;
+// other delegates' zero rows are hidden. Figures are the ledger rows
+// as-is; nothing is recomputed here.
+function _clientRowsByDelegate(rows,dlId,cols){
+  const list=rows||[];
+  const hasFig=r=>!!(r.docCount||r.opening||r.movement||r.closing);
+  const shown=(dlId===null||dlId===undefined)?list
+    :list.filter(r=>acctSameId(r.delegateId,dlId)||hasFig(r));
+  const groups=new Map();
+  shown.forEach(r=>{
+    const k=(dlId===null||dlId===undefined)?acctKey(r.delegateId):acctKey(dlId);
+    if(!groups.has(k)) groups.set(k,[]);
+    groups.get(k).push(r);
+  });
+  const ordered=[],seen=new Set();
+  (C.delegates||[]).forEach(d=>{ const k=acctKey(d.id);
+    if(groups.has(k)&&!seen.has(k)){ ordered.push([k,groups.get(k)]); seen.add(k); } });
+  groups.forEach((rs,k)=>{ if(!seen.has(k)) ordered.push([k,rs]); });
+  if(!ordered.length) return _clientRowsTable([],true,cols);
+  return ordered.map(([k,rs])=>{
+    const dl=(C.delegates||[]).find(d=>acctSameId(d.id,k));
+    const name=dl?dl.name:(k?('مندوب يتيم ('+k+')'):'بلا مندوب');
+    const sub=n2(rs.filter(r=>!r.frozen).reduce((s,r)=>s+n2(r.closing),0));
+    return '<div style="font-weight:800;margin:12px 0 4px">🧑‍💼 المندوب: <b>'+esc(name)+'</b>'
+      +' ('+rs.length+' عميل) — ختامي بدون مجمّد: <b>'+fmt(sub)+'</b></div>'
+      +_clientRowsTable(rs,true,cols);
+  }).join('');
+}
 // note17: daily-report optional columns, unchecked (hidden) by default
 const _DAILY_COL_IDS={route:'rDailyColRoute',delegate:'rDailyColDelegate',opening:'rDailyColOpening',
   returnsGross:'rDailyColReturnsGross',retDeducted:'rDailyColRetDeducted',cashRefund:'rDailyColCashRefund',adjNet:'rDailyColAdjNet'};
@@ -17234,7 +17307,7 @@ async function showStatement() {
   const laterNote=n2(todayBal-row.closing)!==0
     ?'<div>ختامي نهاية الفترة '+fmt(row.closing)+' — رصيد اليوم'+(stmDid!==null?' (نفس المندوب)':'')+' '+fmt(todayBal)+' — فرق لاحق '+fmt(n2(todayBal-row.closing))+'</div>':'';
   if(type==='summary'){
-    const _sumLines=bd.lines.filter(l=>n2(l.value)!==0||(l.key==='opening'&&bd.lines.every(x=>n2(x.value)===0)));
+    const _sumLines=bd.lines.filter(l=>n2(l.value)!==0); // sheet rule: opening line only if it exists
     const sumRows=_sumLines.map(l=>{
       const contrib=l.sign==='−'?n2(-l.value):l.value;
       return '<tr><td>'+(l.sign?(l.sign+' '):'')+esc(l.label)+stmCountTxt(l.count)+'</td>'
@@ -17263,7 +17336,18 @@ async function showStatement() {
     ...mine((book.openings||[]).filter(o=>o.openingType==='client')).map(o=>({type:'opening',doc:o,date:o.date,createdAt:o.createdAt||0}))
   ].sort(acctDocSort);
   let balance=row.opening,totalDr=0,totalCr=0;
-  let rows='<tr style="background:#eef4f1"><td>'+(from?dTxt(from):'—')+'</td><td>—</td><td>رصيد افتتاحي</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td id="stmOpening">'+fmt(balance)+'</td></tr>';
+  // Sheet rules (customer statement): opening row only if an opening
+  // balance exists; document number is the MANUAL number only (never the
+  // automatic system number); sale + its payment are ONE row
+  // (بيان: فاتورة بيع, debit and credit on that same row); a return is its
+  // own row (بيان: فاتورة مرتجع only) and a payment its own row (بيان: سداد),
+  // so sale+return and return+payment stay two consecutive rows. Balances
+  // and debit/credit totals are unchanged: the payment credit moves onto
+  // the sale row instead of a separate row.
+  const _manualNo=v=>{ const t=String(v==null?'':v).trim(); return t?'<b>'+esc(t)+'</b>':'—'; };
+  let rows=n2(row.opening)!==0
+    ?'<tr style="background:#eef4f1"><td>'+(from?dTxt(from):'—')+'</td><td>—</td><td>رصيد افتتاحي</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td id="stmOpening">'+fmt(balance)+'</td></tr>'
+    :'';
   const line=(date,no,label,name,qty,price,total,dr,cr)=>{
     balance=n2(balance+n2(dr||0)-n2(cr||0)); totalDr=n2(totalDr+n2(dr||0)); totalCr=n2(totalCr+n2(cr||0));
     return '<tr><td>'+date+'</td><td>'+no+'</td><td>'+label+'</td><td>'+name+'</td><td>'+qty+'</td><td>'+price
@@ -17277,18 +17361,25 @@ async function showStatement() {
   for(const tx of txs){
     const d=tx.doc;
     if(tx.type==='invoice'){
-      const billNo=(d.refNum&&String(d.refNum).trim())?esc(d.refNum):esc(prefix)+'-'+esc(d.num);
-      const items=d.items||[];
+      const billNo=_manualNo(d.refNum);
+      const items=d.items||[], paid=n2(d.paid);
+      // sale + payment on ONE row: gross debit/credit both shown, balance
+      // moves by net-paid exactly as the old two rows did in total.
+      const saleLine=(date,no,label,name,qty,price,total,amount,withPaid)=>{
+        const v=n2(amount), p=withPaid?paid:0;
+        return line(date,no,label,name,qty,price,total,
+          n2(Math.max(v,0)+Math.max(-p,0)),n2(Math.max(-v,0)+Math.max(p,0)));
+      };
       if(items.length){
-        items.forEach((it,ix)=>{ rows+=sline(ix===0?dTxt(d.date):'',ix===0?'<b>'+billNo+'</b>':'',
-          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(it.total)); });
+        items.forEach((it,ix)=>{ rows+=saleLine(ix===0?dTxt(d.date):'',ix===0?billNo:'',
+          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),
+          n2(it.total),ix===items.length-1); });
         const lineSum=n2(items.reduce((s,it)=>s+n2(it.total),0));
         const diff=n2(n2(d.net)-lineSum);
-        if(diff!==0) rows+=line(dTxt(d.date),'<b>'+billNo+'</b>',
+        if(diff!==0) rows+=line(dTxt(d.date),billNo,
           'فرق رأس الفاتورة عن مجموع بنودها ('+fmt(lineSum)+' → '+fmt(d.net)+')','—','—','—','—',
           diff>0?diff:0,diff<0?-diff:0);
-      }else rows+=sline(dTxt(d.date),'<b>'+billNo+'</b>','فاتورة بيع (بلا بنود)','—','—','—','—',n2(d.net));
-      if(n2(d.paid)) rows+=sline(dTxt(d.date),'<b>'+billNo+'</b>','مدفوع على الفاتورة','—','—','—','—',n2(-n2(d.paid)));
+      }else rows+=saleLine(dTxt(d.date),billNo,'فاتورة بيع','—','—','—','—',n2(d.net),true);
     }else if(tx.type==='return'){
       const items=d.items||[], cash=n2(d.cashRefunded||0);
       const condLabel=it=>({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,d)]);
@@ -17296,25 +17387,24 @@ async function showStatement() {
         const splits=acctSplitExact(cash,items.map(it=>n2(it.total)));
         items.forEach((it,ix)=>{
           const deducted=n2(n2(it.total)-splits[ix]);
-          rows+=sline(ix===0?dTxt(d.date):'',ix===0?'<b>RET-'+esc(d.num)+'</b>':'',
-            ix===0?('مرتجع — مرتجعات إجمالية '+fmt(d.total)+(d.manualInvoiceRef?' — رقم الفاتورة اليدوي: '+esc(d.manualInvoiceRef):'')+(d.reason?' — '+esc(d.reason):'')):'',
+          rows+=sline(ix===0?dTxt(d.date):'',ix===0?_manualNo(d.manualInvoiceRef):'',
+            ix===0?'فاتورة مرتجع':'',
             esc(it.prodName||'—')+' ('+condLabel(it)+')',fmtQty(it.qty),fmt(it.price),fmt(it.total),n2(-deducted));
         });
         const lineSum=n2(items.reduce((s,it)=>s+n2(it.total),0));
         const diff=n2(n2(d.total)-lineSum); // header diff: deducted part only
         if(diff!==0){
           const diffDeducted=n2(diff-(cash?0:0));
-          rows+=line(dTxt(d.date),'<b>RET-'+esc(d.num)+'</b>',
+          rows+=line(dTxt(d.date),_manualNo(d.manualInvoiceRef),
             'فرق رأس المرتجع عن مجموع بنوده ('+fmt(lineSum)+' → '+fmt(d.total)+')','—','—','—','—',
             diffDeducted<0?-diffDeducted:0,diffDeducted>0?diffDeducted:0);
         }
       }else{
-        rows+=sline(dTxt(d.date),'<b>RET-'+esc(d.num)+'</b>','مرتجع (بلا بنود)'+(d.manualInvoiceRef?' — رقم الفاتورة اليدوي: '+esc(d.manualInvoiceRef):'')+(d.reason?' — '+esc(d.reason):''),
+        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',
           '—','—','—','—',n2(-retNet(d)));
       }
-      if(cash) rows+='<tr style="background:#eef6ff"><td></td><td></td><td>مسترد نقدًا '+fmt(cash)+' جنيه</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>'+fmt(balance)+'</td></tr>';
     }else if(tx.type==='collection'){
-      rows+=sline(dTxt(d.date),'<b>سند '+(d.num||'—')+'</b>','سند تحصيل','—','—','—','—',n2(-n2(d.amount)));
+      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef||d.refNum),'سداد','—','—','—','—',n2(-n2(d.amount)));
     }else if(tx.type==='opening'){
       rows+=line(dTxt(d.date),'—','رصيد افتتاحي داخل الفترة','—','—','—','—',
         n2(d.amount)>0?n2(d.amount):0,n2(d.amount)<0?-n2(d.amount):0);
@@ -17323,17 +17413,16 @@ async function showStatement() {
       const label=(d.kind==='reversal'?'مستند عكسي — ':'')
         +(inc?'زيادة على رصيد العميل':(d.kind==='discount'?'خصم (قديم)':'تسوية/خصم عميل'))
         +(d.category==='otherIncome'?' — دخل آخر على ذمة العميل':'')
-        +(d.manualInvoiceRef?' — رقم الفاتورة اليدوي: '+esc(d.manualInvoiceRef):'')
         +(d.reason?' — '+esc(d.reason):'');
       // contribution = −adjNet: increase raises the balance, deduction lowers
       // it, and a reversal (negated amount) lands on the opposite side.
-      rows+=sline(dTxt(d.date),'<b>ADJ-'+esc(d.num||'—')+'</b>',label,'—','—','—','—',n2(-adjNet(d)));
+      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),label,'—','—','—','—',n2(-adjNet(d)));
     }
   }
   document.getElementById('stmContent').innerHTML='<div class="lightbox">'+stmHeadOne+clientInfo
     +'<table><thead><tr><th>التاريخ</th><th>رقم المستند</th><th>البيان</th><th>الصنف</th><th>الكمية</th><th>سعر الوحدة</th><th>إجمالي الصنف</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>'
     +'<tbody>'+rows+'</tbody><tfoot><tr><td colspan="7">الإجماليات</td><td>'+fmt(totalDr)+'</td><td>'+fmt(totalCr)+'</td><td>'+fmt(balance)+'</td></tr></tfoot></table>'
-    +'<div class="stm-final">افتتاحي '+fmt(row.opening)+' + حركة '+fmt(row.movement)
+    +'<div class="stm-final">'+(n2(row.opening)!==0?'افتتاحي '+fmt(row.opening)+' + ':'')+'حركة '+fmt(row.movement)
     +' = ختامي نهاية الفترة: <span id="stmClose">'+fmt(row.closing)+'</span> جنيه</div>'
     +laterNote+'</div>';
   waSnapSet('stmContent',{kind:'statement',title:'كشف حساب',name:custName,
@@ -17874,6 +17963,13 @@ function printDailyRep(){ if(!_printGuard('rDailyOut')) return; openPrintWin(doc
 // ── تقرير شهري ──────────────────────────────────────────
 // المعادلة: صافي المبيعات = إجمالي المبيعات - المرتجعات
 //           الرصيد القائم  = صافي المبيعات - التحصيلات
+function _monthlyTotalsTable(t){
+  const row=(label,value)=>'<tr><td>'+label+'</td><td><b>'+fmt(value)+'</b></td></tr>';
+  return '<table><thead><tr><th>الإجمالي</th><th>المبلغ</th></tr></thead><tbody>'
+    +row('إجمالي المبيعات',t.sales)+row('مرتجعات إجمالية',t.returnsGross)
+    +row('صافي المبيعات',t.netSales)+row('التحصيلات',t.paid)
+    +row('الرصيد الختامي',t.closing)+'</tbody></table>';
+}
 async function genMonthly(){
   const mf=_repVal('rMonthFrom'),mt=_repVal('rMonthTo'),type=_repVal('rMonthType')||'summary';
   const dlId=acctId(_repVal('rMonthDl'));
@@ -17904,10 +18000,10 @@ async function genMonthly(){
     return;
   }
   const led=acctClientLedger(book,{from,to,delegateId:dlId,bl:'history'});
-  const rows=led.rows.filter(r=>r.docCount||r.opening);
-  document.getElementById('rMonthOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">التقرير الشهري — '+periodTxt(from,to)+'</div>'
+  // 1.3.42 owner: summary = totals only, no client names; detail keeps names.
+  document.getElementById('rMonthOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">التقرير الشهري الإجمالي — '+periodTxt(from,to)+'</div>'
     +_ledgerCards(led.total,'بطاقات الفترة:')
-    +_clientRowsTable(rows,true,_monthlyCols())+_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
+    +_monthlyTotalsTable(led.total);
   waSnapLedger('rMonthOut','التقرير الشهري',from,to,led.total);
 }
 function printMonthlyRep(){ if(!_printGuard('rMonthOut')) return; openPrintWin(document.getElementById('rMonthOut').innerHTML,'report','التقرير الشهري'); }
@@ -17921,7 +18017,7 @@ async function genClRep(){
   const led=acctClientLedger(book,{from,to,delegateId:dlId,bl:'current'});
   document.getElementById('rClOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">تقرير العملاء — '+periodTxt(from,to)+' (بدون مجمّد)</div>'
     +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')
-    +_clientRowsTable(led.rows,true,_repCols('rClOut'))
+    +_clientRowsByDelegate(led.rows,dlId,_repCols('rClOut'))
     +'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+' · صافي '+fmt(led.frozen.closing)+'</div>'
     +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rClOut','تقرير العملاء',from,to,led.total);
@@ -17985,6 +18081,9 @@ async function genRouteRep(){
     routeMap.set(rt.route,cur);
   }));
   const _rc=_repCols('rRtOut');
+  // bold total row = sum of the displayed route rows, column by column
+  const _rtTot={count:0,sales:0,returnsGross:0,retDeducted:0,cashRefund:0,paid:0,movement:0};
+  routeMap.forEach(rt=>{ for(const k of Object.keys(_rtTot)) _rtTot[k]=n2(_rtTot[k]+n2(rt[k])); });
   document.getElementById('rRtOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">خطوط السير — '+periodTxt(from,to)+'</div>'
     +_ledgerCards(led.total,'إجمالي الخطوط المختارة:')
     +'<table><thead><tr><th>خط السير</th><th>فواتير</th><th>مبيعات</th><th>مرتجعات إجمالية</th>'
@@ -17994,7 +18093,11 @@ async function genRouteRep(){
       +'<td>'+fmt(rt.returnsGross)+'</td>'+(_rc.has('retDeducted')?'<td>'+fmt(rt.retDeducted)+'</td>':'')
       +(_rc.has('cashRefund')?'<td>'+fmt(rt.cashRefund)+'</td>':'')
       +'<td>'+fmt(rt.paid)+'</td>'+(_rc.has('movement')?'<td>'+fmt(rt.movement)+'</td>':'')+'</tr>').join('')
-    +'</tbody></table>'+_clientRowsTable(led.rows.filter(r=>r.docCount),true,_rc)
+    +'</tbody><tfoot><tr style="font-weight:800"><td><b>الإجمالي</b></td><td><b>'+_rtTot.count+'</b></td><td><b>'+fmt(_rtTot.sales)+'</b></td>'
+    +'<td><b>'+fmt(_rtTot.returnsGross)+'</b></td>'+(_rc.has('retDeducted')?'<td><b>'+fmt(_rtTot.retDeducted)+'</b></td>':'')
+    +(_rc.has('cashRefund')?'<td><b>'+fmt(_rtTot.cashRefund)+'</b></td>':'')
+    +'<td><b>'+fmt(_rtTot.paid)+'</b></td>'+(_rc.has('movement')?'<td><b>'+fmt(_rtTot.movement)+'</b></td>':'')+'</tr></tfoot></table>'
+    +_clientRowsTable(led.rows.filter(r=>r.docCount),true,_rc)
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapLedger('rRtOut','تقرير خطوط السير',from,to,led.total);
 }
@@ -18300,7 +18403,9 @@ async function genReturnsRep(){
   const led=acctClientLedger(book,{from,to,delegateId:dlId,bl:'history'});
   const rets=(book.returns||[]).filter(r=>acctInPeriod(r.date,from,to)
     &&(dlId===null||acctSameId(r.delegateId,dlId))).sort(acctDocSort);
-  const clientName=id=>{ const c=C.clients.find(x=>acctSameId(x.id,id)); return c?c.name:('عميل يتيم ('+id+')'); };
+  const clientName=id=>{ const c=C.clients.find(x=>acctSameId(x.id,id));
+    return c?(c.name+(c.blacklisted?' 🚫 قائمة سوداء':'')):('عميل يتيم ('+id+')'); };
+  const _frozenRetTotal=n2(rets.filter(r=>{const c=C.clients.find(x=>acctSameId(x.id,r.clientId));return !!(c&&c.blacklisted);}).reduce((sum,r)=>sum+n2(r.total),0));
   document.getElementById('rRetOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">تقرير المرتجعات — '+periodTxt(from,to)+'</div>'
     +'<div>مرتجعات إجمالية <b>'+fmt(led.total.returnsGross)+'</b> = مرتجعات مخصومة من الرصيد <b>'+fmt(led.total.retDeducted)
     +'</b> + مسترد نقدًا <b>'+fmt(led.total.cashRefund)+'</b></div>'
@@ -18312,7 +18417,8 @@ async function genReturnsRep(){
       +(_tc.has('items')?'<td>'+(r.items||[]).map(it=>esc(it.prodName)+' ×'+fmtQty(it.qty)+' ('+({damaged:'إتلاف',sample:'عينة',ok:'سليم'}[acctCondition(it,r)])+')').join('، ')+'</td>':'')
       +'<td>'+fmt(r.total)+'</td>'+(_tc.has('retDeducted')?'<td>'+fmt(retNet(r))+'</td>':'')
       +(_tc.has('cashRefund')?'<td>'+fmt(r.cashRefunded||0)+'</td>':'')+'</tr>').join('')+'</tbody></table>';})()
-    +_frozenNamed(led,'مرتجعاته في الفترة')+_orphanNamed(led.orphanRows,'عميل يتيم');
+    +(_frozenRetTotal?'<div style="color:var(--org);font-weight:700">منها مرتجعات عملاء مجمّدين: '+fmt(_frozenRetTotal)+' جنيه، محسوبة في الإجمالي</div>':'')
+    +_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapSet('rRetOut',{kind:'report',title:'تقرير المرتجعات',periodLabel:waPeriodLabel(from,to),
     lines:[{label:'مرتجعات إجمالية',value:led.total.returnsGross},
       {label:'مرتجعات مخصومة من الرصيد',value:led.total.retDeducted},
@@ -18458,6 +18564,12 @@ async function genSplitRep() {
     +'<tr><td>حشري وفطري</td><td>'+fmt(split.hs.sold)+'</td><td>'+fmt(split.hs.ret)+'</td><td>'+fmt(split.hs.net)+'</td></tr>'
     +'<tr><td>بلا نوع (مسمّى)</td><td>'+fmt(split.untyped.sold)+'</td><td>'+fmt(split.untyped.ret)+'</td><td>'+fmt(split.untyped.net)+'</td></tr>'
     +'</tbody></table>'
+    +'<div>إجمالي المغذي: <b>'+fmt(split.mg.net)+'</b></div>'
+    +'<div>نسبة الخصم على المغذي: <b>'+effDisc+'%</b></div>'
+    +'<div>إجمالي المغذي بعد الخصم: <b>'+fmt(mgAfterDisc)+'</b></div>'
+    +'<div>الحشري والفطري: <b>'+fmt(split.hs.net)+'</b></div>'
+    +'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net))+'</b></div>'
+    +((split.untyped.net||prod.headerDiff)?'<div style="color:var(--org);font-weight:700">خارج الإجمالي النهائي أعلاه: بلا نوع '+fmt(split.untyped.net)+' + فرق رأس الفواتير '+fmt(prod.headerDiff)+'</div>':'')
     +((prod.headerDiff||prod.noLineCount)
       ?'<div style="color:var(--org);font-weight:700">⚠️ فرق رأس الفواتير عن مجموع بنودها: '+fmt(prod.headerDiff)
         +' (فواتير بلا بنود: '+prod.noLineCount+' بمبلغ '+fmt(prod.noLineAmount)+')</div>':'')
@@ -18627,10 +18739,10 @@ const B1_EXTRA_STORES=['license','drafts','priceHistory','counters','revocations
 const B1_LOCAL_KEYS=['rikazLic_v1','rikazNotify_v1','rosettaHCLog_v3','rosettaDraft'];
 const B1_SECRET_SETTINGS=['backupKey','adminPass','adminPassHash','profitPassHash','pwFails','pwLockUntil','loginFails','loginLockUntil'];
 const B1_DEVICE_SETTINGS=['autoBackup','updateSkipVersion','updateLastCheck','lastBackup','lastBackupSha','updateHighestSeen','updateLaterVersion','updateLaterUntil','annLastCheck','autoUpdate','asstPackLaterUntil']; // owner 2026-12-24: travels AND applies from a complete file; legacy files never plant it
-const B1_MAX_FILE_BYTES=2*1024*1024*1024; // note56: chunked read/write/apply; sanity ceiling only
+const B1_MAX_FILE_BYTES=4*1024*1024*1024; // 1.3.42: unified with Rust MAX_STREAM_TOTAL (write=read=import=4GB); chunked read/write/apply
 // 1.3.32 F4: import still parses the whole file in memory (measured ~33.5x file
 // size for text+object alone). Warn in Arabic BEFORE reading when the estimate
-// exceeds this device, instead of accepting 2GB then dying silently.
+// exceeds this device, instead of accepting 4GB then dying silently.
 function b1ImportMemoryWarning(bytes){
   const gb=(typeof navigator!=='undefined'&&Number(navigator.deviceMemory)>0)?Number(navigator.deviceMemory):4;
   const safe=Math.floor(gb*1024*1024*1024/36);
@@ -19758,7 +19870,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.41';
+const APP_VERSION = '1.3.43';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -20414,9 +20526,12 @@ async function importText(fileText, sourceLabel){
           .filter(x=>Number.isFinite(x)&&x>0);
         if(_ins.length) _dev.installSeen=Math.min(..._ins); }
       if(!_dev.installId) _dev.installId=(LICREC&&LICREC.installId)||licHex32();
-      const _codeFields=licCodeFields(_codeOk?_f.code:(_dev.code||''));
+      const _fileCodeFields=_f.code?licCodeFields(_f.code):null;
+      const _deviceCodeFields=_dev.code?licCodeFields(_dev.code):null;
+      const _codeFields=_codeOk?_fileCodeFields:_deviceCodeFields;
       const _plan=licRestorePlan(_dev,_f,{now:Date.now(),hwList:_curHw,codeOkHw:_codeOk,
         matchedHw:_matchedHw,codeType:_codeType,codeExpiresAt:_codeExp,
+        deviceCodeFields:_deviceCodeFields,fileCodeFields:_fileCodeFields,
         codeReissueCount:_codeFields?Number(_codeFields.reissueCount)||0:0,
         codeMachineId:_codeFields?String(_codeFields.machineId||''):''});
       _licRow=Object.assign({id:'main'},_plan.row);
@@ -20424,7 +20539,9 @@ async function importText(fileText, sourceLabel){
         source:String(LICHW.source||''),sources:licSanitizeSources(LICHW.sources),at:Date.now()};
       extra.license=[_licRow];
       _licPlan='applied';
-      _licPlanLine=_plan.codeApplied
+      _licPlanLine=_plan.codeDowngrade
+        ? 'الترخيص: كود الملف منتهٍ أو أقل من تفعيل هذا الجهاز — لن يُطبَّق، وتفعيل هذا الجهاز الأعلى يبقى كما هو.'
+        : _plan.codeApplied
         ? 'الترخيص: كود الملف متحقَّق منه على بصمة عتاد هذا الجهاز — سيُطبَّق.'
         : 'الترخيص: كود الملف لجهاز آخر — لن يُطبَّق، وتفعيل هذا الجهاز يبقى كما هو.';
     }
