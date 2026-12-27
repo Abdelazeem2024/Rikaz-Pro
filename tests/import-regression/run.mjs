@@ -64,6 +64,12 @@ if (args.only) {
 }
 
 const rows = [];
+// 1.3.36 time budget (CI 1.3.35 lesson): a fixed 20s sleep inside
+// _bootHealth made every case ~21.4s; the job burned 56m and was
+// cancelled with no named failure. Fail fast, named, instead: on a full
+// run, once 12 live cases have run, an average above 5s/case (healthy
+// is ~1.5s) aborts the lane immediately.
+let liveMs = 0, liveN = 0;
 for (const c of cases) {
   const t0 = Date.now();
   let rec = { id: c.id, group: c.group, title: c.title, status: 'ERROR', checks: [], evidence: null, ms: 0, error: '' };
@@ -99,6 +105,14 @@ for (const c of cases) {
   if (rec.status === 'PARKED') console.log('        PARKED: ' + String(rec.parked_reason));
   if (rec.status !== 'PASS') console.log('        ' + rec.error.replace(/\n/g, '\n        ').slice(0, 1200));
   fs.writeFileSync(path.join(OUT, 'evidence', rec.id + '.json'), JSON.stringify(rec, null, 2));
+  if (rec.status !== 'PARKED') { liveMs += rec.ms; liveN++; }
+  if (!args.group && !args.only && liveN >= 12 && liveMs / liveN > 5000) {
+    console.error('CASE TIME BUDGET BROKEN: first ' + liveN + ' live cases averaged ' +
+      Math.round(liveMs / liveN) + 'ms (healthy ~1500ms, budget 5000ms) — a fixed ' +
+      'sleep has probably crept into a boot promise the harness awaits ' +
+      '(_bootDeferred/_bootHealth). Aborting now instead of burning the job timeout.');
+    process.exit(2);
+  }
 }
 
 // ── CSV ────────────────────────────────────────────────────────────────

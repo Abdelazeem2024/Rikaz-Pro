@@ -382,6 +382,12 @@ test('1.3.35 startup: one quick_check, loading-first window, HW failure cached, 
   const rust = read('src-tauri/src/main.rs');
   assert.equal((rust.match(/PRAGMA quick_check/g) || []).length, 1,
     'exactly one quick_check per boot — the duplicate full scan doubled splash time');
+  // M45 (shard 3, 1.3.35): the one check must actually be invoked, before
+  // init_db writes — existence of the PRAGMA alone let the mutation live.
+  assert.match(rust, /fn startup_sequence[\s\S]{0,400}check\(conn\)\?;[\s\S]{0,80}init_db\(conn, db_path\)/,
+    'startup_sequence runs check(conn)? before init_db');
+  assert.match(rust, /startup_sequence\(&mut conn, &db_path, integrity_check\)/,
+    'setup passes the real integrity_check into startup_sequence');
   assert.match(rust, /failures are cached too/, 'HW fingerprint failure must be negative-cached');
   assert.equal((rust.match(/hw_read_blocking\(\)/g) || []).length, 2,
     'one HW prewarm + the command; no second boot read');
@@ -396,4 +402,28 @@ test('1.3.35 startup: one quick_check, loading-first window, HW failure cached, 
     'counter read failure must never seed over real counters');
   assert.match(page, /if\(_dbReadFailed\)\{ err\.textContent='تعذّرت قراءة البيانات/,
     'deferred store read failure blocks login, never empty lists');
+});
+
+test('1.3.36: no fixed sleep inside boot promises the case harness awaits', () => {
+  // CI 1.3.35: a fixed 20s sleep inside _bootHealth (awaited by
+  // lib/app.mjs on every loadApp) made all 376 cases ~21.4s; the job
+  // was cancelled at 56m. Health runs on browser idle instead, and any
+  // awaited sleep >=1s inside boot() fails here in seconds.
+  const page = read('index.html');
+  const boot = page.slice(page.indexOf('async function boot()'),
+    page.indexOf('async function showSettingsRepair'));
+  assert.ok(boot.length > 1000, 'boot() body located');
+  const sleeps = [...boot.matchAll(/await new Promise\(r=>setTimeout\(r,(\d+)\)\)/g)]
+    .map(m => Number(m[1]));
+  assert.deepEqual(sleeps.filter(ms => ms >= 1000), [],
+    'fixed sleep >=1s inside boot(): ' + sleeps.join(','));
+  assert.match(boot, /requestIdleCallback\(\(\)=>\{ run\(\); \},\{timeout:20000\}\)/,
+    'health check scheduled on idle with a 20s latest-start deadline');
+  assert.match(boot, /else setTimeout\(run,0\);/,
+    'no-idle fallback (the jsdom/case path) starts health immediately, never after a fixed sleep');
+  const app = read('tests/import-regression/lib/app.mjs');
+  assert.match(app, /await _bootHealth/, 'harness still awaits boot health (race guard)');
+  const run = read('tests/import-regression/run.mjs');
+  assert.match(run, /CASE TIME BUDGET BROKEN/, 'case time budget guard present');
+  assert.match(run, /liveN >= 12 && liveMs \/ liveN > 5000/, 'budget: 12 cases, 5s average');
 });

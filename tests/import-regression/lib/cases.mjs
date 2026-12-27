@@ -2710,6 +2710,14 @@ function staticRustCases() {
         ctx.check('VACUUM is issued when that ratio is met', /execute_batch\("VACUUM;"\)/.test(main), '');
         ctx.check('the exit path runs the maintenance, not just a checkpoint', /maintenance_on_exit\(&conn\)/.test(main), '');
         ctx.check('startup runs a quick integrity check', /PRAGMA quick_check\(1\)/.test(main), '');
+        // 1.3.36 (M45 survived): since 1.3.35 the single quick_check lives in
+        // startup_sequence, so existence of the PRAGMA proves nothing — pin
+        // the actual call, before init_db writes anything, and setup passing
+        // the real integrity_check into the sequence.
+        ctx.check('the sequence actually runs the check before any write',
+          /fn startup_sequence[\s\S]{0,400}check\(conn\)\?;[\s\S]{0,80}init_db\(conn, db_path\)/.test(main), '');
+        ctx.check('setup passes the real integrity check into the sequence',
+          /startup_sequence\(&mut conn, &db_path, integrity_check\)/.test(main), '');
         ctx.check('the check is actually called during setup', /let _ = startup_integrity_guard\(&conn/.test(main), '');
         ctx.check('a failing check takes a copy before anything else', /before-repair/.test(main) && /std::fs::copy\(db_path/.test(main), '');
         ctx.check('the warning is Arabic and says nothing was repaired', /لم يُصلَح شيء تلقائيًا/.test(main), '');
