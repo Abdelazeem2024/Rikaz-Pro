@@ -1,5 +1,5 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.3.46
+version: 1.3.47
 Supersedes 1.3.39 — cumulative vs uploaded 1.3.39; do not upload 1.3.37/1.3.38 alone.
 1.3.44: «حفظ PDF» save button on every report/statement surface
 (14 reports + customer statement + custody + client history +
@@ -156,7 +156,7 @@ route/delegate/opening/returns-gross/returns-deducted/cash-refunded/
 adjustments hidden by default, unchecked checkboxes on the left rail
 (outside printed output); checked columns show summary + detail on
 screen/print/WhatsApp. Real Chrome screenshots daily+monthly taken.
-Gate: node --test 702/702 LF + CRLF; cases 359pass-17chrome-error; anchors 421/421.
+Gate: node --test 703/703 LF + CRLF; cases 376/376; anchors 421/421.
 1.3.22: voice download via Rust curl.exe (python.org/pythonhosted have no CORS; WebView fetch died deterministically at 71.4% on runtime/python-embed.zip) + floating animated assistant ball design 10 astronaut robot (float/glow/ring) on every page, draggable Messenger-style with edge snap + saved position, click opens quick assistant, drag does not open; hidden before login, licence-locked and print. Cumulative: 1.3.20 VC++ CRT runner search (no fixed VS2022 path) + VC++ CRT bundling.
 1.3.23: old data on another device no longer bricks boot — licence is
 evaluated before any boot migration write; locked boot (expired trial /
@@ -196,10 +196,10 @@ Modified-only vs uploaded 1.3.22 repo. Small/light only. PROD-003 + PROD-009;
 trial 30 days then lock except Settings. No costs/profits; expenses
 independent; custody guidance-only; commission to collector.
 Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
-index.html sha256: 0d3de2cfc90c0c6503093a9ded66088411f7597ab0300e5dc5c5f5398a7c40fa
-license.cjs sha256: 5c7aab2a04421ea7c9608df7cedfbfc002bd94f218589ef27952a38b243d6472
-src-tauri/src/main.rs sha256: aa63c83155466074f50412aac15f50c92770c98ab6dd894a4b9a376e0a00bc2f
-src-tauri/tauri.conf.json sha256: e66fd9502d950294a12abdaef4b997e4e935b534813508bcb064bd5af45f85cf
+index.html sha256: e708ded06eb861dccea1e24ac84468381dc283dd29799aa9e131b4c1eeed0fd9
+license.cjs sha256: 3c72c46c4f7f1eb50fc5ec42ebddd07f89486701b9b75a19a61b95af39a8f4bc
+src-tauri/src/main.rs sha256: 5ab137f79f08f03db52cb13c7ec1d7df9a36e12f2be446036af5d8a161b86117
+src-tauri/tauri.conf.json sha256: 6a3e47a8de393a1b8f0b4250989318d3e921c60a24c60d523aaf4c75624a4dee
 Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
 No filler/explanatory text anywhere in the program, short labels only —

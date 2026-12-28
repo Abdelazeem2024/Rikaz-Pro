@@ -2026,8 +2026,8 @@ const MUTATIONS = [
     id: 'MR16', name: 'the final total adds a pound instead of مغذي بعد الخصم + حشري وفطري (owner order)',
     target: 'RS1', guard: 'owner order: إجمالي المغذي, نسبة الخصم, بعد الخصم, الحشري والفطري, الإجمالي النهائي = 1000',
     transform: replaceOnce(
-      "'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net))+'</b></div>'",
-      "'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net+1))+'</b></div>'"),
+      "+_splitRow('الإجمالي النهائي:',fmt(n2(mgAfterDisc+split.hs.net)),'#14532d','#ffffff','1.35rem')",
+      "+_splitRow('الإجمالي النهائي:',fmt(n2(mgAfterDisc+split.hs.net+1)),'#14532d','#ffffff','1.35rem')"),
   },
   {
     id: 'MR17', name: 'an unconfigured build says nothing about updates again',
@@ -2126,8 +2126,8 @@ const MUTATIONS = [
     id: 'MR32', name: 'the invoice picker offers invoices dated after the return again',
     target: 'RT1', guard: 'the picker on 2026-11-01 offers no invoice',
     transform: replaceOnce(
-      "  if(_rd) invs=invs.filter(i=>String(i.date||'')<=_rd);\n",
-      ""),
+      "if(_rd&&d>_rd){_future++;return false;}",
+      "if(false){_future++;return false;} /* mutation: picker offers future invoices */"),
   },
   {
     id: 'MR33', name: '«مرتجع جديد» leaves the cash refund as the last return left it',
@@ -3815,9 +3815,9 @@ const REPOINTED_123 = {
   "MR22": { transform: replaceOnce("  return /^data:image\\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\\s]+$/i.test(raw)?raw:'';", "  return raw;") },
   "MR25": { transform: replaceOnce("    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'", "    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'") },
   "MR27": { transform: replaceOnce("  if(s.logo!==undefined&&s.logo!==null&&s.logo!==''){\n    if(typeof s.logo!=='string') errs.push('شعار الإعدادات يجب أن يكون نصًا');", "  if(false){\n    if(typeof s.logo!=='string') errs.push('شعار الإعدادات يجب أن يكون نصًا');") },
-  "MR31": { transform: compose(
+  "MR31": { guard: "a return dated before the invoice is refused, naming the invoice dated after the return", transform: compose(
       replaceOnce("  const _at=(pfx,date)=>{ if(!pfx||!pfx.dates.length) return [0,0,0];\n    if(!date){ const i=pfx.dates.length-1; return [pfx.A[i],pfx.B[i],pfx.C[i]]; }", "  const _at=(pfx,date)=>{ if(!pfx||!pfx.dates.length) return [0,0,0];\n    if(true){ const i=pfx.dates.length-1; return [pfx.A[i],pfx.B[i],pfx.C[i]]; } /* mutation: cap counts invoices after the return */"),
-      replaceOnce("  if(_rd) invs=invs.filter(i=>String(i.date||'')<=_rd);", "  /* mutation: picker offers future invoices */")) },
+      replaceOnce("          if(!idate||idate>date) problems.push(label+': بند مربوط بفاتورة بتاريخ بعد المرتجع');", "          /* mutation: linked future invoice not named/refused */")) },
   "MR36": { transform: replaceOnce("        else if(!acctSameId(inv.clientId,cid)) problems.push(label+': بند «'+String(it.prodName||'')+'» مربوط بفاتورة عميل آخر');", "        else if(false) problems.push(label+': بند «'+String(it.prodName||'')+'» مربوط بفاتورة عميل آخر');") },
   "MR37": { transform: replaceOnce("  { const _inv=row.querySelector('.rr-invid'); if(_inv) _inv.value='';", "  { const _inv=row.querySelector('.rr-invid'); if(false) _inv.value=''; /* mutation: old invoice link kept */") },
   "MR38": { transform: replaceOnce("    if(_retEditId && _old && acctSameId(_old.clientId,clId)){", "    if(false){ /* mutation: edited return not added back in preview */") },
@@ -3847,8 +3847,8 @@ const REPOINTED_123 = {
   "MR77": { transform: replaceOnce("      r.soldQty=n2(r.soldQty+n2(it.qty)); r.soldValue=n2(r.soldValue+v); r.lines++;", "      r.soldQty=n2(r.soldQty+it.qty); r.soldValue=n2(r.soldValue+v); r.lines++; /* mutation: text qty concatenated */") },
   "MR78": { transform: replaceOnce("  if(mt){ const [y,m]=mt.split('-').map(Number); to=mt+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'); }", "  if(mt){ to=mt+'-31'; } /* mutation: month end -31 */") },
   "MR79": { transform: replaceOnce("  if(_rangeRefusal(from,to,'rMonthOut')) return;", "  /* mutation: monthly range refusal dropped */") },
-  "MR81": { transform: replaceOnce("    t.credit=n2(rs.reduce((s,r)=>s+Math.max(0,-r.closing),0));", "    t.credit=0; /* mutation: creditor vanishes from header */") },
-  "MR82": { transform: replaceOnce("    +_frozenNamed(led,'رصيده المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');", "    +''+_orphanNamed(led.orphanRows,'عميل يتيم'); /* mutation: frozen client not named in settlement */") },
+  "MR81": { guard: "the footer (debit/credit ticked) prints debit 400, credit 200 and net 200 (the old total was 400 alone)", transform: replaceOnce("    credit:n2(shown.reduce((s,r)=>s+Math.max(0,-r.closing),0))};", "    credit:0}; /* mutation: creditor vanishes from settlement footer */") },
+  "MR82": { transform: replaceOnce("    +_frozenNamed({frozenRows:frozenDue},'رصيده المستثنى')", "    +'' /* mutation: frozen client not named in settlement */") },
   "MR83": { name: "the monthly/balance report drops a client whose period movement nets to zero again", transform: replaceOnce("  document.getElementById('rBalOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">تقرير الأرصدة — '+periodTxt(from,to)+' (بدون مجمّد)</div>'\n    +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')\n    +_clientRowsTable(led.rows,true)", "  document.getElementById('rBalOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">تقرير الأرصدة — '+periodTxt(from,to)+' (بدون مجمّد)</div>'\n    +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')\n    +_clientRowsTable(led.rows.filter(r=>r.closing),true)") },
   "MR84": { name: "the client rows table prints the net adjustment instead of the closing/gross figure", transform: replaceOnce("        +'<td>'+fmt(r.adjNet)+'</td><td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td></tr>';", "        +'<td>'+fmt(r.adjNet)+'</td><td><b>'+fmt(r.cashRefund)+'</b> ('+remLabel(r.closing)+')</td></tr>';") },
   "MR85": { transform: replaceOnce("      r.retQty=n2(r.retQty+n2(it.qty)); r.retValue=n2(r.retValue+v); r.retLines++;", "      r.retLines++; /* mutation: returns ignored in items report */") },

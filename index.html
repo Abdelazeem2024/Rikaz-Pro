@@ -667,6 +667,7 @@ img{max-width:100%}
           <div class="fg">
             <label>الفاتورة الأصلية <span style="font-weight:400;color:var(--tm)">(اختياري)</span></label>
             <select class="fc" id="retInvPick" data-act-change="50"><option value="">— بدون فاتورة —</option></select>
+            <div id="retInvPickHint" style="font-size:.75rem;color:var(--gol);font-weight:700;margin-top:3px">اختر العميل أولًا لتظهر فواتيره هنا</div>
           </div>
           <div class="fr2">
             <div class="fg" style="margin-bottom:0">
@@ -1321,7 +1322,7 @@ img{max-width:100%}
             <button class="btn bgo" data-act-click="150">📅 عرض</button>
             <button class="btn bg" data-act-click="151">🖨️ طباعة</button><button class="btn bg" data-fn-click="waShareReport" data-args-click='["rSettleOut"]'>💬 واتساب</button><button class="btn bb" data-fn-click="saveReportPdf" data-args-click='["rSettleOut"]'>💾 حفظ PDF</button>
           </div>
-          <div class="rep-wrap"><div id="rSettleOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="debit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> مدين</label><label class="chk-month"><input type="checkbox" class="repCol" value="credit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> دائن</label><label class="chk-month"><input type="checkbox" class="repCol" value="settleMonths" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> شهور التصفية</label></div></div>
+          <div class="rep-wrap"><div id="rSettleOut"></div><div class="rep-cols"><div class="rep-cols-title">أعمدة إضافية</div><label class="chk-month"><input type="checkbox" class="repCol" value="route" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> خط السير</label><label class="chk-month"><input type="checkbox" class="repCol" value="debit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> مدين</label><label class="chk-month"><input type="checkbox" class="repCol" value="credit" data-fn-change="repColsChanged" data-args-change='["genClientSettleRep","rSettleOut"]'> دائن</label></div></div>
         </div>
 
         <div class="card rep-panel" id="rpanel-perf">
@@ -7520,7 +7521,7 @@ function licYmdMs(v){
 function licEntitlementUntilMs(f){
   if(!f) return {ok:false,untilMs:null};
   if(f.type==='PERM'){
-    if(f.expiry&&f.expiry!=='00000000'&&licYmdMs(f.expiry)===null) return {ok:false,untilMs:null};
+    if(f.expiry&&f.expiry!=='00000000'&&f.expiry!=='PERM'&&licYmdMs(f.expiry)===null) return {ok:false,untilMs:null};
     return {ok:true,untilMs:null};
   }
   const exp=licYmdMs(f.expiry);
@@ -15384,10 +15385,10 @@ function onInvDlChange(){ _invPrevSeq++; _invPrevBal=null; _invPrevKey=''; docum
 // Returns client search
 function renderRetClDrop(q){ ssRender('retClDrop',()=>acctId(document.getElementById('retDl').value)||null,'selectRetCl',q); }
 function selectRetCl(id,name,route){ document.getElementById('retClSearch').value=name; document.getElementById('retClId').value=id; document.getElementById('retClDrop').classList.remove('open'); document.getElementById('retRouteLbl').textContent=route?'خط السير: '+route:''; inheritDelegate('retDl', id); updateRetBalance(); try{ fillRetInvPick(id); }catch(e){} }
-function filterRetCl(){ document.getElementById('retClId').value=''; document.getElementById('retRouteLbl').textContent=''; renderRetClDrop(document.getElementById('retClSearch').value); document.getElementById('retClDrop').classList.add('open'); }
+function filterRetCl(){ document.getElementById('retClId').value=''; try{ fillRetInvPick(null); }catch(e){} document.getElementById('retRouteLbl').textContent=''; renderRetClDrop(document.getElementById('retClSearch').value); document.getElementById('retClDrop').classList.add('open'); }
 function openRetClDrop(){ renderRetClDrop(document.getElementById('retClSearch').value); document.getElementById('retClDrop').classList.add('open'); }
 function closeRetClDrop(){ ssResolveClient('retClSearch','retClId',selectRetCl); setTimeout(()=>document.getElementById('retClDrop').classList.remove('open'),200); }
-function onRetDlChange(){ document.getElementById('retClSearch').value=''; document.getElementById('retClId').value=''; document.getElementById('retRouteLbl').textContent=''; renderRetClDrop(''); }
+function onRetDlChange(){ document.getElementById('retClSearch').value=''; document.getElementById('retClId').value=''; try{ fillRetInvPick(null); }catch(e){} document.getElementById('retRouteLbl').textContent=''; renderRetClDrop(''); }
 
 // Statement client search
 function renderStmClDrop(q){ ssRender('stmClDrop',()=>acctId(document.getElementById('stmDl').value)||null,'selectStmCl',q); }
@@ -16766,13 +16767,24 @@ function getRetRows() {
 // ── الفاتورة الأصلية: سعر وقت البيع وربط المرتجع بالفاتورة (E48) ──
 async function fillRetInvPick(clId){
   const sel=document.getElementById('retInvPick'); if(!sel) return;
-  let invs=[]; try{ invs=clId?(await idbInvByClient(clId)):[]; }catch(e){ invs=[]; }
-  // R-012: لا تُعرض فاتورة بتاريخ بعد تاريخ المرتجع — لا يُعاد بيع لم يحدث بعد
-  const _rd=String((document.getElementById('retDate')||{}).value||'');
-  if(_rd) invs=invs.filter(i=>String(i.date||'')<=_rd);
-  invs.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||((b.num||0)-(a.num||0)));
+  const hint=document.getElementById('retInvPickHint');
+  const _prev=sel.value||'';
+  let all=[]; try{ all=clId?(await idbInvByClient(clId)):[]; }catch(e){ all=[]; }
+  // R-012: لا تُعرض فاتورة بتاريخ بعد تاريخ المرتجع — لا يُعاد بيع لم يحدث بعد.
+  // التواريخ القديمة dd-mm-yyyy تُطبَّع قبل المقارنة، وغير المقروءة تُسمّى لا تختفي بصمت.
+  const _rd=isoDate(String((document.getElementById('retDate')||{}).value||''))||'';
+  let _future=0,_bad=0;
+  const invs=all.filter(i=>{ const d=isoDate(i.date); if(!d){_bad++;return false;} if(_rd&&d>_rd){_future++;return false;} return true; });
+  invs.sort((a,b)=>String(isoDate(b.date)||'').localeCompare(String(isoDate(a.date)||''))||((b.num||0)-(a.num||0)));
   sel.innerHTML='<option value="">— بدون فاتورة —</option>'+invs.map(i=>
-    '<option value="'+esc(i.id)+'">'+esc(i.prefix||'INV')+'-'+esc(i.num||'')+' · '+esc(i.date||'')+' · صافي '+fmt(i.net||0)+' · مدفوع '+fmt(i.paid||0)+' · متبقي '+fmt(n2(n2(i.net)-n2(i.paid)))+'</option>').join(''); // B9
+    '<option value="'+esc(i.id)+'">'+esc(i.prefix||'INV')+'-'+esc(i.num||'')+' · '+esc(isoDate(i.date)||i.date||'')+' · صافي '+fmt(i.net||0)+' · مدفوع '+fmt(i.paid||0)+' · متبقي '+fmt(n2(n2(i.net)-n2(i.paid)))+'</option>').join(''); // B9
+  if(_prev&&invs.some(i=>String(i.id)===String(_prev))) sel.value=_prev;
+  if(hint){
+    if(!clId) hint.textContent='اختر العميل أولًا لتظهر فواتيره هنا';
+    else if(!all.length) hint.textContent='لا توجد فواتير مسجلة لهذا العميل';
+    else if(!invs.length) hint.textContent='لا توجد فاتورة لهذا العميل حتى تاريخ المرتجع'+(_future?' ('+_future+' فاتورة بعد هذا التاريخ)':'');
+    else hint.textContent='فواتير العميل: '+invs.length+(_future?' · '+_future+' بعد تاريخ المرتجع لا تظهر':'')+(_bad?' · '+_bad+' بتاريخ غير مقروء لا تظهر':'');
+  }
 }
 async function onRetInvPick(){
   const id=document.getElementById('retInvPick').value;
@@ -18511,37 +18523,59 @@ function settleShortcut(kind){
 }
 async function genClientSettleRep(){
   // note14 (owner 2026-12-24): تصفية العملاء opens with NO password — no pwGuard here.
+  // owner 2026-12-28: only clients whose settlement month falls inside the
+  // selected period appear (July client hidden in August, shown in July).
+  // Columns: total sales, total paid, remaining, settlement month. Figures
+  // are cumulative to the period end, so remaining is the real balance.
   const dlId=acctId(_repVal('rSettleDl'));
   const {from,to}=_repPeriod('rSettleFrom','rSettleTo');
   if(_rangeRefusal(from,to,'rSettleOut')) return;
   const book=await acctLoadBook();
-  const led=acctClientLedger(book,{from,to,bl:'current',delegateId:dlId});
-  const settleMonths=new Map(C.clients.map(c=>[acctKey(c.id),c.settlementMonths||[]]));
+  const led=acctClientLedger(book,{from:null,to,bl:'current',delegateId:dlId});
+  const settleMonths=new Map(C.clients.map(c=>[acctKey(c.id),(c.settlementMonths||[]).map(Number).filter(n=>n>=1&&n<=12)]));
   const monthName=n=>['','يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'][n]||n;
+  const periodMonths=new Set();
+  if(from||to){ let cur=(from||to).slice(0,7); const end=(to||from).slice(0,7);
+    while(cur<=end){ periodMonths.add(Number(cur.slice(5,7)));
+      let y=Number(cur.slice(0,4)),m=Number(cur.slice(5,7))+1; if(m>12){m=1;y++;}
+      cur=y+'-'+String(m).padStart(2,'0'); if(periodMonths.size>=12) break; } }
+  else for(let m=1;m<=12;m++) periodMonths.add(m);
+  const due=r=>(settleMonths.get(r.key)||[]).some(m=>periodMonths.has(m));
+  const shown=led.rows.filter(r=>!r.frozen&&due(r));
+  const frozenDue=led.rows.filter(r=>r.frozen&&due(r));
+  const paidOf=r=>n2(n2(r.paidOnInvoices)+n2(r.collections));
+  const tot={sales:n2(shown.reduce((s,r)=>s+n2(r.sales),0)),
+    paid:n2(shown.reduce((s,r)=>s+paidOf(r),0)),
+    closing:n2(shown.reduce((s,r)=>s+n2(r.closing),0)),
+    debit:n2(shown.reduce((s,r)=>s+Math.max(0,r.closing),0)),
+    credit:n2(shown.reduce((s,r)=>s+Math.max(0,-r.closing),0))};
+  const frozenTot={debit:n2(frozenDue.reduce((s,r)=>s+Math.max(0,r.closing),0)),
+    credit:n2(frozenDue.reduce((s,r)=>s+Math.max(0,-r.closing),0))};
   document.getElementById('rSettleOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">تصفية العملاء — الفترة: '
     +periodTxt(from,to)+'</div>'
-    +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')
     +(()=>{const _sc=_repCols('rSettleOut');return '<table><thead><tr><th>العميل</th>'+(_sc.has('route')?'<th>خط السير</th>':'')
-      +'<th>افتتاحي</th><th>حركة الفترة</th><th>ختامي</th>'+(_sc.has('debit')?'<th>مدين</th>':'')+(_sc.has('credit')?'<th>دائن</th>':'')
-      +(_sc.has('settleMonths')?'<th>شهور التصفية</th>':'')+'</tr></thead><tbody>'
-    +led.rows.map(r=>'<tr><td>'+(r.frozen?'🚫 ':'')+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td>'+(_sc.has('route')?'<td>'+esc(r.route||'—')+'</td>':'')
-      +'<td>'+fmt(r.opening)+'</td><td>'+fmt(r.movement)+'</td>'
+      +'<th>إجمالي المبيعات</th><th>إجمالي المسدد</th><th>المتبقي</th><th>شهر التصفية</th>'
+      +(_sc.has('debit')?'<th>مدين</th>':'')+(_sc.has('credit')?'<th>دائن</th>':'')
+      +'</tr></thead><tbody>'
+    +(shown.length?shown.map(r=>'<tr><td>'+(r.orphan?'⚠️ ':'')+'<b>'+esc(r.name)+'</b></td>'+(_sc.has('route')?'<td>'+esc(r.route||'—')+'</td>':'')
+      +'<td>'+fmt(r.sales)+'</td><td>'+fmt(paidOf(r))+'</td>'
       +'<td><b>'+fmt(r.closing)+'</b> ('+remLabel(r.closing)+')</td>'
+      +'<td>'+esc((settleMonths.get(r.key)||[]).map(monthName).join('، '))+'</td>'
       +(_sc.has('debit')?'<td>'+fmt(Math.max(0,r.closing))+'</td>':'')+(_sc.has('credit')?'<td>'+fmt(Math.max(0,-r.closing))+'</td>':'')
-      +(_sc.has('settleMonths')?'<td>'+esc((settleMonths.get(r.key)||[]).map(monthName).join('، ')||'—')+'</td>':'')+'</tr>').join('')
-    +'</tbody><tfoot><tr><td>الإجمالي بدون مجمّد</td>'+(_sc.has('route')?'<td></td>':'')+'<td>'+fmt(led.total.opening)+'</td><td>'+fmt(led.total.movement)+'</td>'
-    +'<td>'+fmt(led.total.closing)+'</td>'+(_sc.has('debit')?'<td>'+fmt(led.total.debit)+'</td>':'')+(_sc.has('credit')?'<td>'+fmt(led.total.credit)+'</td>':'')
-    +(_sc.has('settleMonths')?'<td></td>':'')+'</tr></tfoot></table>';})()
-    +'<div>مجمّد مستثنى: افتتاحي '+fmt(led.frozen.opening)+' · حركة '+fmt(led.frozen.movement)
-    +' · ختامي '+fmt(led.frozen.closing)+' (مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+')</div>'
-    +_frozenNamed(led,'رصيده المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
+      +'</tr>').join(''):'<tr><td colspan="6">لا عملاء تصفيتهم في هذه الفترة</td></tr>')
+    +'</tbody><tfoot><tr><td>الإجمالي بدون مجمّد</td>'+(_sc.has('route')?'<td></td>':'')
+    +'<td>'+fmt(tot.sales)+'</td><td>'+fmt(tot.paid)+'</td><td>'+fmt(tot.closing)+'</td><td></td>'
+    +(_sc.has('debit')?'<td>'+fmt(tot.debit)+'</td>':'')+(_sc.has('credit')?'<td>'+fmt(tot.credit)+'</td>':'')
+    +'</tr></tfoot></table>';})()
+    +(frozenDue.length?'<div>مجمّد مستثنى: مدين '+fmt(frozenTot.debit)+' · دائن '+fmt(frozenTot.credit)+'</div>'
+    +_frozenNamed({frozenRows:frozenDue},'رصيده المستثنى'):'');
   waSnapSet('rSettleOut',{kind:'report',title:'تصفية العملاء',fileTitle:'تقرير تصفية العملاء',fileDelegateId:dlId,
     periodLabel:'الفترة: '+waPeriodLabel(from,to),
-    lines:[{label:'افتتاحي',value:led.total.opening},{label:'حركة الفترة',value:led.total.movement},
-      {label:'مدين',value:led.total.debit},{label:'دائن',value:led.total.credit},
-      {label:'مجمّد مستثنى — مدين',value:led.frozen.debit},{label:'مجمّد مستثنى — دائن',value:led.frozen.credit},
-      {label:'الرصيد الختامي',value:led.total.closing,balance:true}],
-    closing:led.total.closing});
+    lines:[{label:'إجمالي المبيعات',value:tot.sales},{label:'إجمالي المسدد',value:tot.paid},
+      {label:'مدين',value:tot.debit},{label:'دائن',value:tot.credit},
+      {label:'مجمّد مستثنى — مدين',value:frozenTot.debit},{label:'مجمّد مستثنى — دائن',value:frozenTot.credit},
+      {label:'المتبقي',value:tot.closing,balance:true}],
+    closing:tot.closing});
 }
 function printClientSettleRep(){ if(!_printGuard('rSettleOut')) return; openPrintWin(document.getElementById('rSettleOut').innerHTML,'report','تقرير تصفية العملاء'); }
 
@@ -18728,18 +18762,22 @@ async function genSplitRep() {
   const mgAfterDisc=n2(split.mg.net*(1-effDisc/100));
   const hypothetical=n2(mgAfterDisc+split.hs.net+split.untyped.net+n2(prod.headerDiff));   // 1.1.99 header/no-line included
   const cl=clId!==null?C.clients.find(c=>acctSameId(c.id,clId)):null;
-  document.getElementById('rSplitOut').innerHTML='<div style="font-weight:700;margin-bottom:8px">كشف حساب بالأصناف (مغذي/حشري) — '
-    +periodTxt(from,to)+(cl?' — '+esc(custDisplayName(cl.name)):'')+'</div>'
+  const mgDiscAmt=n2(split.mg.net-mgAfterDisc);
+  const _splitRow=(label,val,bg,fg,fs)=>'<div style="display:flex;justify-content:space-between;align-items:center;gap:16px;background:'+bg+';color:'+fg+';border-radius:12px;padding:12px 18px;margin:8px 0;font-size:'+(fs||'1.05rem')+';font-weight:700"><span>'+label+' </span><b style="white-space:nowrap">'+val+'</b></div>'; // trailing space: flex separates label/value visually, textContent/print must still read 'label: value' (RS1)
+  document.getElementById('rSplitOut').innerHTML=(cl?'<div style="text-align:center;font-size:1.7rem;font-weight:900;color:#14532d;margin:6px 0 2px">'+esc(custDisplayName(cl.name))+'</div>':'')
+    +'<div style="text-align:center;font-weight:700;margin-bottom:10px;color:#475569">كشف حساب بالأصناف (مغذي/حشري) — '+periodTxt(from,to)+'</div>'
+    +'<div style="max-width:760px;margin:0 auto">'
+    +_splitRow('إجمالي المغذي:',fmt(split.mg.net),'#dcfce7','#14532d')
+    +_splitRow('خصم المغذي: <span style="font-weight:600;font-size:.9em">(نسبة الخصم على المغذي: '+effDisc+'%)</span>',fmt(mgDiscAmt),'#ffe4e6','#881337')
+    +_splitRow('إجمالي المغذي بعد الخصم:',fmt(mgAfterDisc),'#ccfbf1','#134e4a')
+    +_splitRow('الحشري والفطري:',fmt(split.hs.net),'#fef3c7','#78350f')
+    +_splitRow('الإجمالي النهائي:',fmt(n2(mgAfterDisc+split.hs.net)),'#14532d','#ffffff','1.35rem')
+    +'</div>'
     +'<table><thead><tr><th>النوع</th><th>مبيعات بنود</th><th>مرتجعات إجمالية بنود</th><th>صافي بنود</th></tr></thead><tbody>'
     +'<tr><td>مغذي</td><td>'+fmt(split.mg.sold)+'</td><td>'+fmt(split.mg.ret)+'</td><td>'+fmt(split.mg.net)+'</td></tr>'
     +'<tr><td>حشري وفطري</td><td>'+fmt(split.hs.sold)+'</td><td>'+fmt(split.hs.ret)+'</td><td>'+fmt(split.hs.net)+'</td></tr>'
     +'<tr><td>بلا نوع (مسمّى)</td><td>'+fmt(split.untyped.sold)+'</td><td>'+fmt(split.untyped.ret)+'</td><td>'+fmt(split.untyped.net)+'</td></tr>'
     +'</tbody></table>'
-    +'<div>إجمالي المغذي: <b>'+fmt(split.mg.net)+'</b></div>'
-    +'<div>نسبة الخصم على المغذي: <b>'+effDisc+'%</b></div>'
-    +'<div>إجمالي المغذي بعد الخصم: <b>'+fmt(mgAfterDisc)+'</b></div>'
-    +'<div>الحشري والفطري: <b>'+fmt(split.hs.net)+'</b></div>'
-    +'<div>الإجمالي النهائي: <b>'+fmt(n2(mgAfterDisc+split.hs.net))+'</b></div>'
     +((split.untyped.net||prod.headerDiff)?'<div style="color:var(--org);font-weight:700">خارج الإجمالي النهائي أعلاه: بلا نوع '+fmt(split.untyped.net)+' + فرق رأس الفواتير '+fmt(prod.headerDiff)+'</div>':'')
     +((prod.headerDiff||prod.noLineCount)
       ?'<div style="color:var(--org);font-weight:700">⚠️ فرق رأس الفواتير عن مجموع بنودها: '+fmt(prod.headerDiff)
@@ -18752,7 +18790,10 @@ async function genSplitRep() {
     +_frozenNamed(led,'رصيده الختامي')+_orphanNamed(led.orphanRows,'عميل يتيم');
   waSnapSet('rSplitOut',{kind:'report',title:'كشف حساب بالأصناف',name:cl?cl.name:'',fileDelegateId:cl?null:dlId,fileSubject:cl?cl.name:[],
     phone:cl?cl.phone:'',periodLabel:waPeriodLabel(from,to),
-    lines:[{label:'مغذي — مبيعات',value:split.mg.sold},{label:'مغذي — مرتجعات إجمالية',value:split.mg.ret},
+    lines:[{label:'إجمالي المغذي',value:split.mg.net},{label:'خصم المغذي ('+effDisc+'%)',value:mgDiscAmt},
+      {label:'إجمالي المغذي بعد الخصم',value:mgAfterDisc},{label:'الحشري والفطري',value:split.hs.net},
+      {label:'الإجمالي النهائي',value:n2(mgAfterDisc+split.hs.net)},
+      {label:'مغذي — مبيعات',value:split.mg.sold},{label:'مغذي — مرتجعات إجمالية',value:split.mg.ret},
       {label:'مغذي — صافي',value:split.mg.net},
       {label:'حشري وفطري — مبيعات',value:split.hs.sold},{label:'حشري وفطري — مرتجعات إجمالية',value:split.hs.ret},
       {label:'حشري وفطري — صافي',value:split.hs.net},
@@ -20041,7 +20082,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 8;
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.46';
+const APP_VERSION = '1.3.47';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){

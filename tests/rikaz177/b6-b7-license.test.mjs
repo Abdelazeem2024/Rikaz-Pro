@@ -53,6 +53,10 @@ const verify = (c, fp = FP, now = NOW) => lic.verifyLicenseCodeWithKey(c, fp, pu
 
 test('PERM/YEAR/DAYS<n> verify with test keypair; wrong device/product/key refused', () => {
   assert.equal(verify(code('PERM', '')).type, 'permanent');
+  assert.equal(verify(code('PERM', 'PERM')).type, 'permanent', 'generator writes PERM in expiry (owner 2026-12-28)');
+  assert.equal(verify(code('PERM', '00000000')).valid, true);
+  assert.equal(verify(code('YEAR', 'PERM')).valid, false, 'YEAR needs a real expiry date');
+  assert.equal(verify(code('DAYS30', 'PERM')).valid, false, 'DAYS needs a real expiry date');
   assert.equal(verify(code('PERM', '99991231')).valid, true);
   assert.equal(verify(code('PERM', '20270230')).valid, false, 'impossible PERM expiry refused');
   const year = verify(code('YEAR', '20271222'));

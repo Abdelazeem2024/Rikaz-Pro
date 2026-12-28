@@ -51,4 +51,9 @@ test('statement items ordered summary final = mg after discount + hs',()=>{
  let at=-1; for(const x of order){ const i=split.indexOf(x); assert.ok(i>at,x); at=i; }
  assert.match(split,/الإجمالي النهائي:.*mgAfterDisc\+split\.hs\.net/);
  assert.match(split,/خارج الإجمالي النهائي أعلاه: بلا نوع/);
+ assert.match(split,/text-align:center;font-size:1\.7rem;font-weight:900.*custDisplayName\(cl\.name\)/);
+ assert.ok(split.indexOf('custDisplayName(cl.name)')<split.indexOf('إجمالي المغذي:'),'customer name first');
+ assert.match(split,/mgDiscAmt=n2\(split\.mg\.net-mgAfterDisc\)/);
+ assert.match(split,/خصم المغذي:/);
+ for(const c of ['#dcfce7','#ffe4e6','#ccfbf1','#fef3c7','#14532d']) assert.ok(split.includes(c),c);
 });

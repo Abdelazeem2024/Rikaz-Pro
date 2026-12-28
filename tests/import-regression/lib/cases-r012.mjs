@@ -1398,11 +1398,15 @@ export function returnDateCases() {
           const head=[...box.querySelectorAll('thead th')].map(th=>th.textContent.trim());
           const foot=[...box.querySelectorAll('tfoot td')].map(c=>String(c.textContent||'').trim());
           const fcell=n=>{const i=head.indexOf(n); return i<0?null:num(foot[i]||'');};
-          out.net=fcell('ختامي'); out.debit=fcell('مدين'); out.credit=fcell('دائن');
+          out.net=fcell('المتبقي'); out.sales=fcell('إجمالي المبيعات'); out.paid=fcell('إجمالي المسدد'); out.head=head; out.debit=fcell('مدين'); out.credit=fcell('دائن');
           out.frozenNamed=/عميل مجمّد: عميل ST11 مجمد/.test(t);
           out.frozenFig=num((t.match(/عميل مجمّد: عميل ST11 مجمد — رصيده المستثنى ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
           out.rows=[...box.querySelectorAll('tbody tr')].filter(tr=>/عميل ST11/.test(tr.textContent)&&!/مجمد/.test(tr.textContent)).length;
           out.frozenInRows=[...box.querySelectorAll('tbody tr')].some(tr=>/عميل ST11 مجمد/.test(tr.textContent));
+          document.getElementById('rSettleFrom').value='2026-12-01';
+          document.getElementById('rSettleTo').value='2026-12-31';
+          await genClientSettleRep();
+          out.decRows=[...box.querySelectorAll('tbody tr')].filter(tr=>/عميل ST11/.test(tr.textContent)).length;
           return out;`);
         ctx.check('the gate actually unlocked, so the blank report below is the report and not the gate',
           r.gateUnlocked === true, JSON.stringify(r));
@@ -1412,6 +1416,10 @@ export function returnDateCases() {
           r.frozenNamed === true && r.frozenFig === 500, JSON.stringify({ named: r.frozenNamed, fig: r.frozenFig }));
         ctx.check('and the frozen client is not one of the three listed non-frozen rows (he is named below, outside the total)',
           r.rows === 3, JSON.stringify({ rows: r.rows, frozenInRows: r.frozenInRows }));
+        ctx.check('owner 2026-12-28: columns are total sales 400, total paid 200, remaining, settlement month',
+          r.sales === 400 && r.paid === 200 && r.head.includes('شهر التصفية'), JSON.stringify({ sales: r.sales, paid: r.paid, head: r.head }));
+        ctx.check('owner 2026-12-28: November settlement clients vanish in a December period',
+          r.decRows === 0, JSON.stringify({ decRows: r.decRows }));
         return r;
       },
     },

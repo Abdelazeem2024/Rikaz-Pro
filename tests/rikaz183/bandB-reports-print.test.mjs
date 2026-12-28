@@ -266,19 +266,20 @@ test('items 3/14 rendered: summary + detailed top, why-card, WhatsApp source', a
   documentStub.getElementById('stmType').value = 'summary';
 });
 
-test('item 9 rendered: from/to actually read, opening/movement/closing, debit/credit separate', async () => {
+test('item 9 rendered: settlement-month filter, sales/paid/remaining/month, debit/credit separate', async () => {
   documentStub.getElementById('rSettleFrom').value = '2026-01-01';
   documentStub.getElementById('rSettleTo').value = '2026-02-15';
   await app.genClientSettleRep();
   let out = documentStub.getElementById('rSettleOut').innerHTML;
   assert.ok(out.includes('تصفية العملاء — الفترة: من 2026-01-01 إلى 2026-02-15'));
-  for (const h of ['افتتاحي', 'حركة الفترة', 'ختامي']) assert.ok(out.includes(h), h);
+  for (const h of ['إجمالي المبيعات', 'إجمالي المسدد', 'المتبقي', 'شهر التصفية']) assert.ok(out.includes(h), h);
   // note 50: debit/credit/settlement-months are optional left checkboxes,
   // hidden by default; the WhatsApp snapshot still carries debit/credit
-  for (const h of ['<th>مدين</th>', '<th>دائن</th>', 'يناير، يوليو']) assert.ok(!out.includes(h), 'optional hidden: ' + h);
+  for (const h of ['<th>مدين</th>', '<th>دائن</th>']) assert.ok(!out.includes(h), 'optional hidden: ' + h);
+  assert.ok(out.includes('يناير، يوليو'), 'settlement months always shown');
   assert.ok(waSnaps.rSettleOut.lines.some(l => l.label === 'مدين'));
   assert.ok(waSnaps.rSettleOut.lines.some(l => l.label === 'دائن'));
-  assert.ok(out.includes('مجمّد مستثنى'), 'frozen named separately');
+  assert.ok(!out.includes('سارة علي'), 'frozen client with no settlement month hidden');
   assert.equal(waSnaps.rSettleOut.periodLabel, 'الفترة: من 2026-01-01 إلى 2026-02-15');
   // narrow the period: February only — opening must absorb January/December
   documentStub.getElementById('rSettleFrom').value = '2026-02-01';

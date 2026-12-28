@@ -77,6 +77,8 @@ test('R-086 shape validation: firstActivation/issuedAt real dates only', () => {
   // PERM garbage expiry refused; PERM empty/real expiry permanent.
   assert.equal(verify(signCode({ type: 'PERM', expiry: '20261301' }), NOW).valid, false);
   assert.equal(verify(signCode({ type: 'PERM', expiry: '' }), NOW).valid, true);
+  assert.equal(verify(signCode({ type: 'PERM', expiry: 'PERM' }), NOW).valid, true, 'generator PERM placeholder (owner 2026-12-28)');
+  assert.deepEqual(b67.licEntitlementUntilMs(b67.licPayloadFields(['PROD-009', MID, 'PERM', 'PERM', '', 0, ''].join('|'))), { ok: true, untilMs: null });
   assert.equal(verify(signCode({ type: 'PERM', expiry: '99991231' }), NOW).valid, true);
   // Reissue bounds.
   assert.equal(verify(signCode({ reissueCount: 9999 }), NOW).valid, true);

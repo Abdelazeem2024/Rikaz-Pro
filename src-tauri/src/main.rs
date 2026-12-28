@@ -564,7 +564,7 @@ fn lic_payload_entitlement(p: &LicPayload) -> Result<Option<i64>, String> {
     }
     match p.typ.as_str() {
         "PERM" => {
-            if !p.expiry.is_empty() && p.expiry != "00000000" && lic_parse_yyyymmdd(&p.expiry).is_none() {
+            if !p.expiry.is_empty() && p.expiry != "00000000" && p.expiry != "PERM" && lic_parse_yyyymmdd(&p.expiry).is_none() {
                 return Err("تاريخ انتهاء غير صالح".to_string());
             }
             Ok(None)
@@ -6665,6 +6665,10 @@ mod tests {
             issued_at: issued.to_string(),
         };
         assert_eq!(lic_payload_entitlement(&payload("PERM", "", "")).unwrap(), None);
+        assert_eq!(lic_payload_entitlement(&payload("PERM", "PERM", "")).unwrap(), None, "generator PERM placeholder");
+        assert_eq!(lic_payload_entitlement(&payload("PERM", "00000000", "")).unwrap(), None);
+        assert!(lic_payload_entitlement(&payload("YEAR", "PERM", "")).is_err());
+        assert!(lic_payload_entitlement(&payload("DAYS30", "PERM", "")).is_err());
         assert!(lic_payload_entitlement(&payload("PERM", "20261301", "")).is_err());
         assert!(lic_payload_entitlement(&payload("YEAR", "20270230", "")).is_err(), "Feb 30 refused");
         assert!(lic_payload_entitlement(&payload("YEAR", "20280229", "")).is_ok(), "leap Feb 29 ok");

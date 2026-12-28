@@ -132,7 +132,7 @@ function verifyLicenseCodeWithKey(code, currentMachineId, publicKeyPem, nowMs) {
   if (payload.type === 'PERM') {
     // R-086: a PERM expiry field, when present, must at least be a real date —
     // it never expires the licence, but garbage in a signed field is refused.
-    if (payload.expiry && payload.expiry !== '00000000' && !parseExpiry(payload.expiry)) { // 00000000 = generator PERM placeholder, no expiry
+    if (payload.expiry && payload.expiry !== '00000000' && payload.expiry !== 'PERM' && !parseExpiry(payload.expiry)) { // 'PERM'/'00000000' = generator PERM placeholder, no expiry (owner 2026-12-28)
       return { valid: false, message: 'تاريخ انتهاء غير صالح' };
     }
     return { valid: true, type: 'permanent', message: 'ترخيص دائم صالح', payload };

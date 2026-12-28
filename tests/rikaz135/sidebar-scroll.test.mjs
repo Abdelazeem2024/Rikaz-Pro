@@ -1499,7 +1499,7 @@ test('note 50: every report checked one by one — optional columns rail on all 
     'rpanel-lastinvrep': ['since','overdue'],
     'rpanel-bs': ['itemType','retQty','returnsGross'],
     'rpanel-returnsrep': ['manualRef','items','retDeducted','cashRefund'],
-    'rpanel-clientsettle': ['route','debit','credit','settleMonths'],
+    'rpanel-clientsettle': ['route','debit','credit'],
   };
   const panelIds = [...html.matchAll(/id="(rpanel-[a-z]+)"/g)].map(m => m[1]);
   for (const [panel, cols] of Object.entries(rails)) {

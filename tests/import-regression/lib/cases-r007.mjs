@@ -99,7 +99,7 @@ export function itemsStatementCases() {
         ctx.check('the items figure is named a hypothetical period net after discount only, not a balance',
           /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /\(غير مُرحَّل\)/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
         ctx.check('owner order: إجمالي المغذي, نسبة الخصم, بعد الخصم, الحشري والفطري, الإجمالي النهائي = 1000',
-          /إجمالي المغذي: ١٬٠٠٠٫٠٠.*نسبة الخصم على المغذي: 0%.*إجمالي المغذي بعد الخصم: ١٬٠٠٠٫٠٠.*الحشري والفطري: ٠٫٠٠.*الإجمالي النهائي: ١٬٠٠٠٫٠٠/.test(r.inc.blockText), r.inc.blockText.slice(0, 500));
+          /إجمالي المغذي:\s*١٬٠٠٠٫٠٠.*نسبة الخصم على المغذي:\s*0%.*إجمالي المغذي بعد الخصم:\s*١٬٠٠٠٫٠٠.*الحشري والفطري:\s*٠٫٠٠.*الإجمالي النهائي:\s*١٬٠٠٠٫٠٠/.test(r.inc.blockText), r.inc.blockText.slice(0, 500));
         return { base: r.base.total, inc: r.inc.total, dec: r.dec.total, kinds: r.kinds };
       },
     },

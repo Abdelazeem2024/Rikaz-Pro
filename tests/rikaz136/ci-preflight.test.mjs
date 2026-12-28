@@ -528,4 +528,9 @@ test('1.3.45: owner-rule surfaces stay aligned with cases (CI shard control FAIL
   for (const fn of ['waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement'])
     assert.ok(page.includes('data-fn-click="'+fn+'"')&&page.includes("'"+fn+"'"),fn+' button+allowlist');
   assert.match(page,/navigator\.share\(\{files:\[file\]/,'attached PDF share first');
+  // 1.3.47 owner: liquidation report shows only clients whose settlement
+  // month is inside the selected period; columns sales/paid/remaining/month.
+  assert.match(page,/periodMonths\.has\(m\)/,'settlement month period filter');
+  for (const label of ['إجمالي المبيعات','إجمالي المسدد','المتبقي','شهر التصفية'])
+    assert.ok(page.includes('<th>'+label+'</th>'),'liquidation column '+label);
 });
