@@ -48,7 +48,11 @@ jobs:
       - name: Build dependencies
         run: npm ci --no-audit --no-fund
 
+      # #241 class: copy-dist stamp is test (no channel); build.rs panics on a
+      # release-profile binary carrying it without explicit prechannel opt-in.
       - name: Build the MSI
+        env:
+          RIKAZ_ALLOW_PRECHANNEL: '1'
         run: |
           node version.mjs
           node copy-dist.js
@@ -167,6 +171,8 @@ jobs:
 
       - name: Build and install the app
         shell: pwsh
+        env:
+          RIKAZ_ALLOW_PRECHANNEL: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           node version.mjs

@@ -469,7 +469,12 @@ jobs:
           node copy-dist.js --feed-url=https://127.0.0.1:8123/manifest.json --public-key=${{ steps.key.outputs.public }}
           if ($LASTEXITCODE -ne 0) { throw 'copy-dist refused the loopback channel' }
 
+      # #241 root fix: loopback-channel dist stamp is test/local, and build.rs
+      # panics on a release-profile binary carrying it unless the prechannel
+      # opt-in is explicit. This acceptance MSI is never distributed.
       - name: Build the installer
+        env:
+          RIKAZ_ALLOW_PRECHANNEL: '1'
         run: npx tauri build --bundles msi --
 
       # R-034's second half, and the half no case has ever reached: the number inside the installer, read from
@@ -554,6 +559,8 @@ jobs:
       - name: Build the newer installer
         id: newer
         shell: pwsh
+        env:
+          RIKAZ_ALLOW_PRECHANNEL: '1'
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $v = '${{ steps.appver.outputs.version }}'.Split('.')
@@ -584,7 +591,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          Set-Content -Path '${{ steps.newer.outputs.stage }}\deploy-target-empty.json' -Value '{"feedHosts":[],"publicKey":"","announceHosts":[],"announcePublicKey":""}'
+          Set-Content -Path '${{ steps.newer.outputs.stage }}\deploy-target-empty.json' -Value '{"feedHosts":[],"publicKey":""}'
           node tools/update/make-manifest.mjs --installer '${{ steps.newer.outputs.msi }}' --version '${{ steps.newer.outputs.version }}' --feed-url https://127.0.0.1:8123/manifest.json --out-dir '${{ steps.newer.outputs.stage }}' --key-file '${{ steps.key.outputs.private }}' --deploy-target '${{ steps.newer.outputs.stage }}\deploy-target-empty.json'
           if ($LASTEXITCODE -ne 0) { throw 'make-manifest failed' }
           "path=${{ steps.newer.outputs.stage }}\manifest.json" >> $env:GITHUB_OUTPUT
@@ -728,36 +735,72 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $target = Get-Content tools/update/deploy-target.json -Raw | ConvertFrom-Json
+          # Owner 2027-01-02: UPDATES ONLY, no announcements. Announcement
+          # config present anywhere is a named invalid state (delete it),
+          # never required and never silently ignored.
+          $announcePresent = @()
+          foreach ($v in 'RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
+            if ([Environment]::GetEnvironmentVariable($v)) { $announcePresent += $v }
+          }
+          if ($target.announceHosts -and @($target.announceHosts).Count -gt 0) { $announcePresent += 'deploy-target.json announceHosts' }
+          if ($target.announcePublicKey) { $announcePresent += 'deploy-target.json announcePublicKey' }
+          if ($announcePresent.Count -gt 0) {
+            Write-Error ("updates-only: إعداد إعلانات حاضر وريكاز تحديثات فقط بلا إعلانات — احذفه: " + ($announcePresent -join ', '))
+            exit 1
+          }
           $varsSet = @()
-          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
+          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY') {
             if ([Environment]::GetEnvironmentVariable($v)) { $varsSet += $v }
           }
           $targetSet = @()
           if ($target.feedHosts -and @($target.feedHosts).Count -gt 0) { $targetSet += 'feedHosts' }
           if ($target.publicKey) { $targetSet += 'publicKey' }
-          if ($target.announceHosts -and @($target.announceHosts).Count -gt 0) { $targetSet += 'announceHosts' }
-          if ($target.announcePublicKey) { $targetSet += 'announcePublicKey' }
           if ($varsSet.Count -eq 0 -and $targetSet.Count -eq 0) {
             if ($env:REQUIRE_RELEASE -eq 'true') {
               Write-Error 'قناة التحديث فارغة تمامًا وطُلب إصدار صارم (require_release) — أكمل إعداد القناة أولًا'
               exit 1
             }
-            Write-Host '::warning title=Prechannel build::قناة التحديث غير مهيأة بعد — سيُبنى *-prechannel.msi بلا أي قناة تحديث/إعلانات محقونة. هذا المثبّت لإثبات البناء والتثبيت فقط، وليس للتوزيع على العملاء.'
+            Write-Host '::warning title=Prechannel build::قناة التحديث غير مهيأة بعد — سيُبنى *-prechannel.msi بلا أي قناة تحديث محقونة (تحديثات فقط، لا إعلانات أصلًا). هذا المثبّت لإثبات البناء والتثبيت فقط، وليس للتوزيع على العملاء.'
             "mode=prechannel" >> $env:GITHUB_OUTPUT
             exit 0
           }
+          if ($varsSet.Count -eq 0 -and $targetSet.Count -eq 2) {
+            # Registered target, Variables not set yet (owner registered the
+            # public key 2027-01-02; Variables are an owner step Muse cannot
+            # do). Named state registered-target-vars-missing: manual build
+            # stays prechannel (no channel injected, not for customers) so
+            # installer proof never breaks; require_release refuses by name.
+            # A malformed registered target does NOT take this branch — it
+            # falls through to the named invalid/missing error below. One
+            # Variable set, or any mismatch, also falls through and fails.
+            $hostRe0 = '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+            $keyOk0 = { param($k) $k = [string]$k
+              if ($k -notmatch '^[A-Za-z0-9+/]{43}=$') { return $false }
+              try { $b = [Convert]::FromBase64String($k) } catch { return $false }
+              return ($b.Length -eq 32 -and [Convert]::ToBase64String($b) -eq $k) }
+            $targetOk = (@($target.feedHosts) | Where-Object { [string]$_ -notmatch $hostRe0 }).Count -eq 0 -and (& $keyOk0 $target.publicKey)
+            if ($targetOk) {
+              if ($env:REQUIRE_RELEASE -eq 'true') {
+                Write-Error 'registered-target-vars-missing: هدف التحديث مسجّل في deploy-target.json لكن متغيري GitHub غير مضبوطين — ضع RIKAZ_UPDATE_FEED_URL و RIKAZ_UPDATE_PUBLIC_KEY مطابقين حرفيًا للمسجّل ثم أعد البناء'
+                exit 1
+              }
+              Write-Host '::warning title=Prechannel build (registered-target-vars-missing)::هدف التحديث مسجّل لكن متغيري GitHub غير مضبوطين بعد — سيُبنى *-prechannel.msi بلا قناة محقونة، لإثبات البناء والتثبيت فقط وليس للتوزيع. ضع RIKAZ_UPDATE_FEED_URL و RIKAZ_UPDATE_PUBLIC_KEY مطابقين للمسجّل لبناء إصدار موصول.'
+              "mode=prechannel" >> $env:GITHUB_OUTPUT
+              exit 0
+            }
+          }
           $missing = @()
-          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY','RIKAZ_ANNOUNCE_URL','RIKAZ_ANNOUNCE_PUBLIC_KEY') {
+          foreach ($v in 'RIKAZ_UPDATE_FEED_URL','RIKAZ_UPDATE_PUBLIC_KEY') {
             if (-not [Environment]::GetEnvironmentVariable($v)) { $missing += $v }
           }
-          if (-not $target.feedHosts -or -not $target.publicKey -or -not $target.announceHosts -or -not $target.announcePublicKey) { $missing += 'deploy-target.json (fill hosts + public keys)' }
+          if (-not $target.feedHosts -or -not $target.publicKey) { $missing += 'deploy-target.json (fill feedHosts + publicKey)' }
           # B-06: existence is not registration. Same standard as
           # tests/channel-state.mjs, enforced here in seconds: exact host
-          # format, canonical 32-byte Ed25519 public keys, keys distinct,
-          # and the GitHub Variables must match the registered channel.
+          # format, canonical 32-byte Ed25519 public key, and the GitHub
+          # Variables must match the registered update channel.
           $hostRe = '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
           # hashtables, not nested arrays: PowerShell flattens @('x', @('a','b'))
-          foreach ($pair in @(@{Name='feedHosts';Hosts=$target.feedHosts},@{Name='announceHosts';Hosts=$target.announceHosts})) {
+          foreach ($pair in @(@{Name='feedHosts';Hosts=$target.feedHosts})) {
             foreach ($h in @($pair.Hosts)) { if ([string]$h -notmatch $hostRe) { $missing += "$($pair.Name) host format: $h" } }
           }
           $keyOk = { param($k) $k = [string]$k
@@ -765,11 +808,8 @@ jobs:
             try { $b = [Convert]::FromBase64String($k) } catch { return $false }
             return ($b.Length -eq 32 -and [Convert]::ToBase64String($b) -eq $k) }
           if ($target.publicKey -and -not (& $keyOk $target.publicKey)) { $missing += 'deploy-target.json publicKey (not a canonical 32-byte Ed25519 key)' }
-          if ($target.announcePublicKey -and -not (& $keyOk $target.announcePublicKey)) { $missing += 'deploy-target.json announcePublicKey (not a canonical 32-byte Ed25519 key)' }
-          if ($target.publicKey -and $target.publicKey -eq $target.announcePublicKey) { $missing += 'deploy-target.json: update and announce keys must be distinct' }
           if ($env:RIKAZ_UPDATE_PUBLIC_KEY -and $target.publicKey -and $env:RIKAZ_UPDATE_PUBLIC_KEY -ne $target.publicKey) { $missing += 'RIKAZ_UPDATE_PUBLIC_KEY does not match deploy-target.json publicKey' }
-          if ($env:RIKAZ_ANNOUNCE_PUBLIC_KEY -and $target.announcePublicKey -and $env:RIKAZ_ANNOUNCE_PUBLIC_KEY -ne $target.announcePublicKey) { $missing += 'RIKAZ_ANNOUNCE_PUBLIC_KEY does not match deploy-target.json announcePublicKey' }
-          foreach ($pair in @(@{Var='RIKAZ_UPDATE_FEED_URL';Hosts=$target.feedHosts},@{Var='RIKAZ_ANNOUNCE_URL';Hosts=$target.announceHosts})) {
+          foreach ($pair in @(@{Var='RIKAZ_UPDATE_FEED_URL';Hosts=$target.feedHosts})) {
             $u = [Environment]::GetEnvironmentVariable($pair.Var)
             if ($u -and @($pair.Hosts).Count) {
               try { $uh = ([Uri]$u).Host.ToLowerInvariant() } catch { $uh = '' }
@@ -814,7 +854,7 @@ jobs:
           if ('${{ steps.channel.outputs.mode }}' -eq 'release') {
             node copy-dist.js --release
           } else {
-            Write-Host '::warning title=Prechannel build::copy-dist بلا قناة — UPDATE_CONFIG فارغ، لا فحص تحديث ولا إعلانات في هذه النسخة'
+            Write-Host '::warning title=Prechannel build::copy-dist بلا قناة — UPDATE_CONFIG فارغ، لا فحص تحديث في هذه النسخة (تحديثات فقط)'
             node copy-dist.js
             $stamp = Get-Content dist/.rikaz-build.json -Raw | ConvertFrom-Json
             if ($stamp.mode -eq 'release' -or $stamp.feedHost) { Write-Error "نسخة prechannel تحمل قناة محقونة (mode=$($stamp.mode) feedHost=$($stamp.feedHost)) — توقف"; exit 1 }
@@ -866,7 +906,7 @@ jobs:
         if: steps.channel.outputs.mode != 'release'
         shell: pwsh
         run: |
-          Write-Host '::warning title=Prechannel MSI::هذا المثبّت بلا قناة تحديث/إعلانات (prechannel) — لإثبات البناء والتثبيت فقط. أكمل إعداد القناة مرة واحدة ثم أعد البناء للحصول على نسخة إصدار قابلة للتوزيع.'
+          Write-Host '::warning title=Prechannel MSI::هذا المثبّت بلا قناة تحديث (prechannel، تحديثات فقط) — لإثبات البناء والتثبيت فقط. أكمل إعداد القناة مرة واحدة ثم أعد البناء للحصول على نسخة إصدار قابلة للتوزيع.'
           $stamp = Get-Content dist/.rikaz-build.json -Raw | ConvertFrom-Json
           if ($stamp.mode -eq 'release' -or $stamp.feedHost) { Write-Error 'قناة محقونة في بناء prechannel — توقف قبل الرفع'; exit 1 }
       # Installer gate, before anything is uploaded: the exact MSI that would
