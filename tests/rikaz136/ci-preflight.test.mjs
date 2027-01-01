@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { builtinModules } from 'node:module';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
 
@@ -39,7 +40,7 @@ test('version is one number everywhere', () => {
   assert.match(read('ARCHIVE-IDENTITY.txt'), new RegExp('^version: ' + v.replace(/\./g, '\\.') + '$', 'm'));
 });
 
-test('root dotfiles exist in repo (.gitignore/.gitattributes, web-upload drop guard)', () => {
+test('root dotfiles exist in repo (.gitignore/.gitattributes, web-upload drop guard); unit gate imports nothing gitignored', () => {
   // 1.3.6 CI: Linux npm gate 516/517 — .gitignore/.gitattributes never
   // reached the repo (GitHub web upload drops root dotfiles from a ZIP),
   // and assistant-engine.test.mjs died with a bare ENOENT. Name it here.
@@ -51,6 +52,52 @@ test('root dotfiles exist in repo (.gitignore/.gitattributes, web-upload drop gu
     assert.ok(gi.split('\n').includes(line), '.gitignore must ignore ' + line);
   assert.ok(read('.gitattributes').includes('* text=auto eol=lf'),
     '.gitattributes must pin LF (CRLF broke integrity hashes before)');
+
+  // CI run #228 (commit 3f7c37f): rikaz201/202/203 guards imported JSDOM
+  // from tests/import-regression/node_modules/... — the unit gate runs
+  // `npm test` BEFORE `npm ci` there and node_modules/ is gitignored, so a
+  // clean tree died ERR_MODULE_NOT_FOUND while the local tree masked it.
+  // Root-class guard: every import specifier in the unit-gate surface
+  // (tests/**/*.mjs except import-regression/, which has its own
+  // package.json and is npm-ci'd before the cases lane) must be a node:
+  // builtin, a bare builtin, or a relative path that never enters
+  // node_modules/. Anything else cannot resolve in a clean CI tree.
+  const builtins = new Set(builtinModules.flatMap(m => [m, m.replace(/^node:/, '')]));
+  const SPEC = String.raw`([\w@][\w@./:-]*|\.{1,2}\/[\w@./:-]+)`;
+  const specifiers = src => [
+    ...src.matchAll(new RegExp(String.raw`^\s*import\b[^;]*?\bfrom\s*['"]${SPEC}['"]`, 'gm')),
+    ...src.matchAll(new RegExp(String.raw`^\s*import\s*['"]${SPEC}['"]`, 'gm')),
+    ...src.matchAll(new RegExp(String.raw`\b(?:import|require)\s*\(\s*['"]${SPEC}['"]\s*\)`, 'g')),
+  ].map(m => m[1]);
+  const importProblems = (rel, src) => specifiers(src).flatMap(spec =>
+    spec.split('/').includes('node_modules') ? [rel + ': gitignored ' + spec]
+    : spec.startsWith('node:') || spec.startsWith('./') || spec.startsWith('../') || builtins.has(spec) ? []
+    : [rel + ': bare ' + spec]);
+  // negative controls: the run-#228 shapes must be flagged, clean shapes not
+  assert.equal(importProblems('x.test.mjs',
+    "import { JSDOM } from '../import-regression/node_modules/jsdom/lib/api.js';").length, 1);
+  assert.equal(importProblems('x.test.mjs', "import { JSDOM } from 'jsdom';").length, 1);
+  // (concatenated: this file is itself scanned, a literal would self-flag)
+  assert.equal(importProblems('x.test.mjs', "const m = await imp" + "ort('left-pad');").length, 1);
+  assert.deepEqual(importProblems('x.test.mjs',
+    "import fs from 'node:fs';\nimport { MiniDOM } from '../mini-dom.mjs';\nimport path from 'path';"), []);
+  const bad = [];
+  let scanned = 0;
+  const walk = dir => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (!['node_modules', 'results', 'import-regression'].includes(e.name)) walk(p);
+      } else if (e.name.endsWith('.mjs')) {
+        scanned++;
+        bad.push(...importProblems(path.relative(ROOT, p), fs.readFileSync(p, 'utf8')));
+      }
+    }
+  };
+  walk(path.join(ROOT, 'tests'));
+  assert.ok(scanned >= 100, 'class scan actually covered the test tree: ' + scanned);
+  assert.deepEqual(bad, [],
+    'unit gate must resolve in a clean tree (no node_modules, no bare packages):\n' + bad.join('\n'));
 });
 
 test('Rust string continuations never fuse tokens (NULLOR guard)', () => {

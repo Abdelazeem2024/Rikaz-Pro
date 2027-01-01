@@ -1,6 +1,8 @@
 // Uiverse SPACE button (rubyreapergaming, owner 2027-01-01) — behavioral guard.
 // Exactly TWO applications in the whole program: Clients «آخر فاتورة للعميل»
 // (#clLastInvBtn, act 19) and Financiers «إضافة ممول» (#finAddBtn, act 76).
+// Behavioral DOM: tests/mini-dom.mjs (zero-dependency: CI unit gate runs
+// before npm ci, node_modules is gitignored — jsdom import broke run #228).
 // Simulation first (real Chromium press/hover/active/focus/reduced-motion,
 // screenshots in your_files/rikaz-space-btn-2027-01-01). This guard clicks the
 // SHIPPED button markup through the SHIPPED _ACT_FNS + _actDispatchInner.
@@ -8,7 +10,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from '../import-regression/node_modules/jsdom/lib/api.js';
+import { MiniDOM } from '../mini-dom.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -53,9 +55,8 @@ function check(doc) {
   const actEnd = doc.indexOf('\n];', actStart) + 3;
   const dispStart = doc.indexOf('function _actDispatchInner');
   const dispEnd = doc.indexOf('function _installDelegation', dispStart);
-  const dom = new JSDOM(`<!doctype html><html dir="rtl"><body>
-    <button id="sb-clients"></button>${bCl}${bFin}</body></html>`,
-    { runScripts: 'dangerously', url: 'http://localhost/' });
+  const dom = new MiniDOM(`<!doctype html><html dir="rtl"><body>
+    <button id="sb-clients"></button>${bCl}${bFin}</body></html>`);
   const { window } = dom;
   const calls = [];
   window.go = (name, btn) => calls.push('go:' + name + ':' + (btn && btn.id));

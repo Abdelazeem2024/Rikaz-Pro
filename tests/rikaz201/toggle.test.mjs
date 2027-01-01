@@ -2,13 +2,15 @@
 // Simulation first (real Chromium screenshots): as supplied, in RTL the knob
 // starts right and translateX(+) pushed it OUTSIDE the track; direction:ltr
 // on .toggle-cont fixes it. This guard runs the shipped enhancement code in
-// jsdom: wrap, click on/off, handler/id preservation, dynamic toggle,
+// tests/mini-dom.mjs (zero-dependency: CI unit gate runs before npm ci,
+// node_modules is gitignored — jsdom import broke run #228): wrap, click
+// on/off, handler/id preservation, dynamic toggle,
 // report-column checkboxes untouched. Negative control: without the
 // direction:ltr rule the RTL defect returns (asserted on shipped CSS).
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from '../import-regression/node_modules/jsdom/lib/api.js';
+import { MiniDOM } from '../mini-dom.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -39,11 +41,11 @@ test('every activation toggle in shipped markup is .ab-check (7 static + dynamic
 });
 
 test('behavior: wrap preserves node/id/checked, click toggles, change fires, dynamic enhanced, chk-month untouched', async () => {
-  const dom = new JSDOM(`<!doctype html><html dir="rtl"><body>
+  const dom = new MiniDOM(`<!doctype html><html dir="rtl"><body>
     <label class="ab-check"><input type="checkbox" id="setAutoUpdate" data-fn-change="autoUpdateToggle"> التحديث التلقائي</label>
     <label class="ab-check"><input type="checkbox" id="abEnabled" checked> تصدير تلقائي يومي</label>
     <label class="chk-month"><input type="checkbox" class="repCol" value="route"> خط السير</label>
-    <div id="dyn"></div></body></html>`, { runScripts: 'dangerously', url: 'http://localhost/' });
+    <div id="dyn"></div></body></html>`);
   const { window } = dom; const { document } = window;
   const before = document.getElementById('setAutoUpdate');
   const events = [];
@@ -73,7 +75,7 @@ test('behavior: wrap preserves node/id/checked, click toggles, change fires, dyn
   assert.match(html, /rkEnhanceToggles\(d\)/, 'render enhances print iframe document');
   const prCssAt = html.indexOf('function prCss');
   assert.ok(html.indexOf('.toggle-cont{', prCssAt) > prCssAt, 'toggle CSS inside prCss');
-  const frame = new JSDOM('<!doctype html><html dir="rtl"><body><div class="ptoolbar"><label class="ab-check"><input type="checkbox" id="ptBw"> أبيض وأسود</label></div></body></html>', { url: 'http://localhost/' });
+  const frame = new MiniDOM('<!doctype html><html dir="rtl"><body><div class="ptoolbar"><label class="ab-check"><input type="checkbox" id="ptBw"> أبيض وأسود</label></div></body></html>');
   window.rkEnhanceToggles(frame.window.document);
   assert.equal(frame.window.document.querySelectorAll('.toggle-cont').length, 1, 'ptBw wrapped in iframe doc');
   frame.window.document.getElementById('ptBw').closest('label').click();

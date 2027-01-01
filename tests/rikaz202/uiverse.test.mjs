@@ -3,12 +3,14 @@
 // your_files/rikaz-uiverse-2027-01-01): lock opens purple + shackle, two
 // instances independent; loading SVG animates (translate changes); search
 // heart as supplied was black #010201, owner ordered WHITE and clear.
-// This guard runs the shipped lock enhancement in jsdom and asserts the
+// This guard runs the shipped lock enhancement in tests/mini-dom.mjs
+// (zero-dependency: CI unit gate runs before npm ci, node_modules is
+// gitignored — jsdom import broke run #228) and asserts the
 // shipped search/loading markup+CSS. Negative controls included.
 import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { JSDOM } from '../import-regression/node_modules/jsdom/lib/api.js';
+import { MiniDOM } from '../mini-dom.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -24,10 +26,10 @@ function lockScript() {
 }
 
 test('lock behavior: show/hide password, unique ids, node preserved, reset on reopen', async () => {
-  const dom = new JSDOM(`<!doctype html><html dir="rtl"><body>
+  const dom = new MiniDOM(`<!doctype html><html dir="rtl"><body>
     <div id="loginScreen"><input type="password" id="loginPass" data-act-keydown="0"></div>
     <div class="modal-overlay" id="pwGateModal"><input class="fc" type="password" id="pwGate1"></div>
-    </body></html>`, { runScripts: 'dangerously', url: 'http://localhost/' });
+    </body></html>`);
   const { window } = dom; const { document } = window;
   const login = document.getElementById('loginPass');
   login.value = '1234';
@@ -127,10 +129,10 @@ test('verifier round: shipped markup anchors + viewBox + animation classes (muta
 });
 
 test('verifier round: reopen-while-open resets synchronously (no mutation needed)', async () => {
-  const dom = new JSDOM(`<!doctype html><html dir="rtl"><body>
+  const dom = new MiniDOM(`<!doctype html><html dir="rtl"><body>
     <div id="loginScreen"><input type="password" id="loginPass"></div>
     <div class="modal-overlay open" id="pwGateModal"><input type="password" id="pwGate1"></div>
-    </body></html>`, { runScripts: 'dangerously', url: 'http://localhost/' });
+    </body></html>`);
   const { window } = dom; const { document } = window;
   const calls = [];
   window.pwGateOpen = mode => calls.push('open:' + mode);
