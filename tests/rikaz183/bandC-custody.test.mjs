@@ -96,12 +96,11 @@ test('edit/delete invoice or return recalculates (derived, nothing stored)', () 
   assert.equal(c.loadedToday.length, 0);
 });
 
-test('negative custody warning is named (item + delegate)', () => {
+test('owner: negative custody never created/displayed (load 5, sell 10 => custody 0)', () => {
   const c = calc([load(5, '2026-12-22')], [inv(10, '2026-12-22')], []);
-  assert.equal(c.rows[0].qty, -5);
-  assert.equal(c.rows[0].negative, true);
-  assert.ok(c.warnings.some(w => w.includes('عهدة سالبة') && w.includes('كالسيوم') && w.includes('أحمد')),
-    c.warnings.join(' | '));
+  assert.equal(c.rows[0].qty, 0);
+  assert.equal(c.rows[0].negative, false);
+  assert.ok(!c.warnings.some(w => w.includes('عهدة سالبة')), c.warnings.join(' | '));
 });
 
 test('moves ledger: unload/damage/loss/correction/transfer signs + validation', () => {
@@ -205,7 +204,7 @@ test('manual + auto + encrypted all build from the one BACKUP_STORES list incl c
 test('wiring: page, big report button, CSP data-fn only, guidance-only', () => {
   assert.ok(html.includes('id="page-custody"') && html.includes('id="sb-custody"'));
   assert.match(html, /data-fn-click="custodyOpenReport"[^>]*>📋 تقرير العهد</, 'big top report button');
-  assert.ok(html.includes('إرشادية فقط')); // 1.1.97 owner policy
+  assert.ok(!html.includes('>إرشادية فقط<')); // owner 2026-12-28: no filler
   const page = html.slice(html.indexOf('id="page-custody"'), html.indexOf('id="page-expenses"'));
   assert.ok(!/ on(click|input|change|focus|blur|mousedown)=/.test(page), 'no inline handlers (CSP)');
   for (const fn of ['custodyGo', 'custodySave', 'custodyGenReport', 'custodyPrintReport', 'custodyWaReport'])

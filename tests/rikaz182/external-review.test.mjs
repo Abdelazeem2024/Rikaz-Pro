@@ -44,7 +44,7 @@ test('EXT182 legacy import shapes normalize with warnings, caps still judge',()=
     finTransactions:[{id:1,finId:'F1',date:'2026-01-01',type:'in',amount:10000},{id:2,finId:'F1',date:'2026-01-02',type:'out',amount:2500},{id:3,finId:'F1',date:'2026-01-03',type:'profit',amount:750.25}],
     finSettlements:[{id:1,finId:'F1',amount:1000}]};
   const w=B1.b1NormalizeLegacy(data);
-  assert.equal(data.adjustments[0].kind,'deduct');
+  assert.equal(data.adjustments[0].kind,undefined); assert.equal(data.adjustments[0].legacyKindUnknown,true); // RK06 unknown preserved, never invented deduct
   assert.deepEqual(data.finTransactions.map(t=>t.type),['deposit','withdraw','profit_paid']);
   assert.equal(data.finSettlements[0].profitDue,1000);
   assert.equal(data.returns[0].legacyReturn,true);

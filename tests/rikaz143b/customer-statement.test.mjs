@@ -173,7 +173,7 @@ test('return + payment: two rows, payment بيان سداد, manual number only'
   assert.deepEqual([rows[0][1], rows[0][2], rows[0][8], rows[0][9]],
     ['—', 'فاتورة مرتجع', '300.00', '-300.00']);
   assert.deepEqual([rows[1][1], rows[1][2], rows[1][8], rows[1][9]],
-    ['—', 'سداد', '200.00', '-500.00']);
+    ['—', 'فاتورة سداد', '200.00', '-500.00']);
   assert.ok(!out.includes('سند'), 'no voucher label/number');
   assert.ok(out.includes('id="stmClose">-500.00<'));
 });
@@ -227,7 +227,7 @@ test('return with cash refund: one return row, deducted credit only, balance pre
   assert.equal(rows.length, 1);
   assert.deepEqual([rows[0][1], rows[0][2], rows[0][8], rows[0][9]],
     ['88', 'فاتورة مرتجع', '400.00', '-400.00']);
-  assert.equal((out.match(/مسترد نقدًا/g)||[]).length,1,'cash named once on return row, no extra row');
+  assert.equal((out.match(/مسترد نقدًا/g)||[]).length,0,'U8 return row no extras');
   assert.ok(out.includes('id="stmClose">-400.00<'));
 });
 
@@ -244,7 +244,7 @@ test('no-item documents keep the exact labels; adjustment/سداد doc = manual 
   const rows = rowsOf(out);
   assert.equal(rows.length, 4);
   assert.deepEqual(rows.map(r => r[2]),
-    ['فاتورة بيع', 'فاتورة مرتجع', 'تسوية/خصم عميل — خصم', 'سداد']);
+    ['فاتورة بيع', 'فاتورة مرتجع', 'خصم — خصم', 'فاتورة سداد']);
   assert.deepEqual(rows.map(r => r[1]), ['31', '—', 'A-1', 'C-2']);
   assert.deepEqual([rows[0][7], rows[0][8], rows[0][9]], ['500.00', '500.00', '0.00']);
   assert.equal(rows[3][9], '-250.00', 'closing = 0 -100 -50 -100');

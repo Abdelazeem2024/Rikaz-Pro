@@ -45,7 +45,7 @@ test('external#5 cash refunded carried separately for net-sales label',()=>{
  const t=led(b).total; assert.equal(t.netSales,800); assert.equal(t.cashRefunded,50);});
 
 test('external#6/#8/#10 closed banner, no-sales, sg grid, no -0.00 in source',()=>{
- assert.match(html,/الفترة تشمل أيامًا مقفلة حتى/);
+ assert.match(html,/أيام مقفلة حتى/);
  assert.match(html,/لا مبيعات في هذه الفترة/);
  assert.match(html,/\.sg\{display:grid;grid-template-columns:repeat\(auto-fit,minmax\(200px,1fr\)\);gap:10px\}/);
  assert.match(html,/never -0\.00/);});

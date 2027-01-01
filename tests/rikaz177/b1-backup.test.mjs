@@ -52,7 +52,7 @@ function seeded() {
       drafts: [{ id: 'current', clName: 'مسودة بذرة', items: [{ prodName: 'x' }] }],
       priceHistory: [{ id: 'ph-seed', prodId: 9, price: 123.45 }],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }],
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }],
     },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'SEED-LICENCE-CODE', installId: 'A'.repeat(32) }),
@@ -171,7 +171,8 @@ test('retention pools are separate (N-25/R-058/R-060)', () => {
   for (let i = 1; i <= 20; i++) names.push('rikaz_auto_backup_2026-12-' + String(i).padStart(2, '0') + '.json');
   for (let i = 1; i <= 8; i++) names.push('rikaz_before_import_2026-12-0' + i + '_000000000.json');
   const plan = core.b1Retention(names, 15, 5);
-  assert.equal(plan.deleteAuto.length, 5);
+  // PDF18 policy: last15 + daily base 30d + monthly 12 — 20 daily bases all kept
+  assert.equal(plan.deleteAuto.length, 0);
   assert.equal(plan.deletePre.length, 3);
   assert.ok(plan.deleteAuto.every(n => n.includes('auto')));
   assert.ok(plan.deletePre.every(n => n.includes('before')));

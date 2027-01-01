@@ -85,15 +85,17 @@ test('NEW184-A5 edit guard: worsening a quarantined breakage is named, improving
     purchases:[],purchaseReturns:[],openings:[],expenses:[],supplierPayments:[],
     commissionPayments:[],financiers:[],finTransactions:[],finSettlements:[]});
   assert.ok(C.acctBookProblems(mk(5),{}).some(m=>m.includes('مخزون سالب')));
-  assert.ok(C.acctEditGuardProblems(mk(5),mk(50),{}).some(m=>m.includes('مخزون سالب')),
-    'worsening -5 -> -50 named (was hidden by number-stripping)');
+  // RK12/D-04 superseded: edit unified with creation (negative stock
+  // allowed, named in book problems -50 below), not edit-only blocked.
+  assert.ok(C.acctBookProblems(mk(50),{}).some(m=>m.includes('-50')),'worsening -5 -> -50 named in book check');
+  assert.deepEqual(C.acctEditGuardProblems(mk(5),mk(50),{}),[],'edit into negative stock allowed like creation');
   assert.deepEqual(C.acctEditGuardProblems(mk(50),mk(5),{}),[],'improving -50 -> -5 allowed');
   assert.deepEqual(C.acctEditGuardProblems(mk(5),clone(mk(5)),{}),[],'unrelated/no-op allowed');
   // a NEW negative product beside an old one is new breakage, not the same template
   const two=mk(5); two.products.push({id:10,name:'Q',stock:0});
   two.invoices.push(inv(2,7,'2026-01-01',[line(10,3,10)]));
-  assert.ok(C.acctEditGuardProblems(mk(5),two,{}).some(m=>m.includes('10')),
-    'second product going negative named');
+  assert.deepEqual(C.acctEditGuardProblems(mk(5),two,{}),[],'second product negative also warning-only (RK12)');
+  assert.ok(C.acctBookProblems(two,{}).some(m=>m.includes('10')),'second product going negative named in book check');
   // commission overpaid excess 10 -> 1000 worsens; 1000 -> 10 improves
   const comm=paid=>({products:[],clients:[{id:7}],delegates:[{id:5,name:'مندوب',commRate:10}],
     invoices:[inv(1,7,'2026-01-01',[line(9,10,100)],1000)],returns:[],collections:[],adjustments:[],

@@ -89,7 +89,7 @@ test('every generator stamps its filename subject from its own locals', () => {
   // delegate-filtered reports name the delegate; «الكل» adds nothing
   assert.match(html, /function repDelegateSubject\(dlId\)\{/);
   assert.match(html, /مندوب يتيم \(/);
-  assert.equal((html.match(/fileDelegateId:dlId[,}]/g) || []).length, 13);
+  assert.equal((html.match(/fileDelegateId:dlId[,}]/g) || []).length, 12); // monthly summary+detail share _waMonthlySnap (Muse13)
   assert.equal((html.match(/fileDelegateId:dlId,fileSubject:route\?\[route\]:\[\]/g) || []).length, 3);
   // customer surfaces name the customer; split falls back to the delegate
   assert.match(html, /fileDelegateId:cl\?null:dlId,fileSubject:cl\?cl\.name:\[\]/);

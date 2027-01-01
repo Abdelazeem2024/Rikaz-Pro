@@ -35,7 +35,7 @@ test('PBKDF2 via WebCrypto, same iterations and fallback', () => {
   assert.match(html, /iterations:iters,hash:'SHA-256'/);
   assert.match(html, /await pwVerifyAsync\(p\)/);
   assert.match(html, /return pwDerive\(pw,salt,iters\)/);
-  assert.match(html, /const PW_ITER=120000/);
+  assert.match(html, /const PW_ITER=600000/); // Band E RK21 async WebCrypto
   assert.match(html, /const PW_ITER_FLOOR=60000/);
 });
 

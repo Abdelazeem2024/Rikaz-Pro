@@ -57,9 +57,9 @@ const uiSrc=[
 ].join('\n');
 const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','jsStr','jsNum','dTxt','periodTxt',
   'document','C','BAL','acctLoadBook','idbAll','idbGet','idbDel','idb','prOpen','openPrintWin',
-  'showToast','confirm','td','defaultPeriod','_rangeRefusal','coName','coHeadSubHtml','waSnapSet','waLedgerLines',
+  'showToast','appConfirm','td','defaultPeriod','_rangeRefusal','coName','coHeadSubHtml','waSnapSet','waLedgerLines',
   'waPeriodLabel','_repVal','_repPeriod','remLabel','remCls','rebuildClientBAL','renderInvoices',
-  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window','scheduleAutoBackup','_repCols',
+  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window','scheduleAutoBackup','_repCols','idbAtomicSingle',
   'let _lastSavedInv=null;\n'+core+'\n'+uiSrc+
   ';return{rebuildAllBalances,sumLedger,groupLedgerBy,totalDebt,totalCredit,printDelegates,'+
   'renderDelegates,loadDlStats,genDlRep,genOverdue,acctRenderSummary,deleteInvoice};')(
@@ -81,7 +81,8 @@ const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','js
   v=>v>0?'مدين':v<0?'دائن (له)':'مسدد',()=>'red',
   async()=>{},()=>{},()=>{},async()=>{},()=>{},()=>{},
   cid=>{const b=BAL.get(cid==null?cid:Number(cid));return b?n2((b.opening||0)+b.sales-b.paid-(b.returns||0)-(b.adjustments||0)):0;},
-  ()=> '',{},()=>{},()=>new Set(['route','lastActivity']));
+  ()=> '',{},()=>{},()=>new Set(['route','lastActivity']),
+  async ops=>{for(const o of ops) if(o.op==='delete') deleted.push([o.store,o.key]);}); // Band E trash move
 const setVal=(id,v)=>{documentStub.getElementById(id).value=v;};
 
 test('ACCT184-1 standalone other income is treasury, never a receivable (210, not 600)',async()=>{
@@ -200,7 +201,7 @@ test('ACCT184-10 deleting a frozen client invoice is refused until unfreeze',asy
   // a live client invoice still deletes (confirm stubbed true)
   book.invoices=[{id:6,num:6,clientId:1,delegateId:7,date:'2026-01-05',net:400,paid:0,items:[line(100,1,400)]}];
   await app.deleteInvoice('6');
-  assert.deepEqual(deleted,[['invoices','6']]);
+  assert.deepEqual(deleted,[['invoices','6']],'live invoice moves to trash (atomic delete op)');
 });
 
 test('NEW184-A15 treasury is cash only; bank/non-cash separate and named',async()=>{

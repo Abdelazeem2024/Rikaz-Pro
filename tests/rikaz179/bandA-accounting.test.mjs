@@ -173,7 +173,7 @@ test('workday: client/delegate/product/aging/cash/expenses surfaces agree', () =
   assert.equal(C.acctSupplierLedger(20, book, null, null).balance, 1050);
   assert.equal(C.acctSupplierLedger(999, book, null, null).balance, 400, 'orphan supplier debt named');
   const invState = C.acctInventory(book, null);
-  assert.equal(invState.byProduct.get('100').qty, 20 - 2 - 12); // sound return to car, not warehouse
+  assert.equal(invState.byProduct.get('100').qty, 20 - 2 - 12 + 2); // no custody load: sound return to warehouse (owner)
   assert.equal('value' in invState.byProduct.get('100'), false);
 });
 

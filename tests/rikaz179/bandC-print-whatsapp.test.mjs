@@ -152,7 +152,7 @@ test('WhatsApp text: totals identity, balance wording, no profit', () => {
   assert.ok(text.includes('مبيعات الفترة: 5000.00 جنيه'));
   assert.ok(text.includes('الرصيد الختامي: 600.00 جنيه (مدين)'));
   assert.ok(!text.includes('ربح'), 'no profit in WhatsApp text');
-  assert.equal(wa.waBalanceText('الرصيد', -250, fmt), 'الرصيد: 250.00 جنيه (دائن — لكم)');
+  assert.equal(wa.waBalanceText('الرصيد', -250, fmt), 'الرصيد: 250.00 جنيه (دائن)');
   assert.equal(wa.waBalanceText('الرصيد', 0, fmt), 'الرصيد: مسدد');
   // Snapshot wiring: every report output + statement set from generator locals.
   for (const out of ['rDailyOut', 'rMonthOut', 'rClOut', 'rDlOut', 'rRtOut', 'rLiOut',

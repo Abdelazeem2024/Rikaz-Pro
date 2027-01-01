@@ -248,7 +248,7 @@ test('B9 full-workday simulation: linked numbers across every page', () => {
   const sup = C.acctSupplierLedger(7, book, null, null);
   eq('supplier balance 2400-0-900-700', sup.balance, 800);
   const invState = C.acctInventory(book, null);
-  eq('P9 qty 20-7-1, return to car', invState.byProduct.get('9').qty, 12);
+  eq('P9 qty 20-7+2-1, no load return to warehouse (owner custody)', invState.byProduct.get('9').qty, 14);
   eq('P9 no value field', 'value' in invState.byProduct.get('9'), false);
   eq('P8 qty 10-4', invState.byProduct.get('8').qty, 6);
   const per = C.acctPeriodLedger(book, '2026-03-01', '2026-03-31');
@@ -367,7 +367,7 @@ function seededBackup() {
       drafts: [{ id: 'current', clName: 'مسودة B9', items: [{ prodName: 'x' }] }],
       priceHistory: [{ id: 'ph-b9', prodId: 9, price: 300 }],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [] }] },
+      revocations: [{ id: 'main', entries: [] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }] },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'B9-LICENCE-CODE', installId: 'A'.repeat(32) }),
       rikazNotify_v1: JSON.stringify([{ key: 'b9-notify', title: 'تنبيه B9' }]),

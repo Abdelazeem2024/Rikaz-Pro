@@ -146,7 +146,7 @@ test('R-072 Rust gate wiring: every write command gate-checked', () => {
   }
   // kv_put/kv_delete/kv_atomic all route through lic_prepare_writes.
   assert.ok((rust.match(/lic_prepare_writes\(&conn, &cache/g) || []).length >= 3);
-  assert.match(rust, /"revocations"\]/, 'revocations store allowlisted for reads');
+  assert.match(rust, /"revocations","quarantineReview","trashInvoices"\]/, 'revocations + Band E trash stores allowlisted');
   assert.match(rust, /قائمة الإلغاء لا تُكتب من الواجهة/);
   assert.match(rust, /سجل الترخيص لا يُحذف/);
   assert.match(rust, /backup_delete\(state: State<BackupDir>, db: State<DbState>, gate: State<LicGateState>/);

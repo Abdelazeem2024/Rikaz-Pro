@@ -101,7 +101,7 @@ test('SIM inventory: opening+purchase-sale+sound return-damaged-purchaseReturn; 
             {id:2,clientId:1,date:'2026-01-06',total:300,items:[{prodId:100,qty:1,price:300,total:300,condition:'damaged'}]}];
  b.purchaseReturns=[{id:1,supplierId:9,date:'2026-01-07',total:400,items:[{prodId:100,qty:2,price:200,total:400}]}];
  const invn=C.acctInventory(b,null);
- assert.equal(invn.byProduct.get('100').qty,13); // warehouse 10+10-5-2; sound return 2 to car
+ assert.equal(invn.byProduct.get('100').qty,15); // warehouse 10+10-5+2-2; no load, sound return to warehouse (owner)
  const neg=C.acctInventory({...book0(),invoices:[inv(1)]},null);
  assert.equal(neg.byProduct.get('100').qty,-5); assert.ok(neg.problems.length>0);
 });

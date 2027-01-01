@@ -31,9 +31,9 @@ const acct = new Function('n2', 'isoDate', 'retNet', 'adjNet',
   + ';return {acctClientLedger,acctDelegateLedger};')(n2, isoDate, retNet, adjNet);
 const wa = new Function(seg('/*WA-CORE-START*/', '/*WA-CORE-END*/')
   + ';return {custDisplayName,waReportText,waBalanceText};')();
-const B = new Function('n2', seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/')
+const B = new Function('n2', 'isoDate', seg('/*BAND183B-CORE-START*/', '/*BAND183B-CORE-END*/')
   + ';return {stmBreakdown,stmWaLines,settlePeriod,invMatchesFilter,'
-  + 'invBatchPlan,INV_BATCH_CAP,REPORT_PRINT_INVENTORY};')(n2);
+  + 'invBatchPlan,INV_BATCH_CAP,REPORT_PRINT_INVENTORY};')(n2, isoDate); // RK14 ISO date compare
 
 // Full book: opening before period, period opening, sales, paid on invoices,
 // collection vouchers, returns split deducted/cash, settlement increase +
@@ -114,7 +114,7 @@ test('items 3/14: WhatsApp same breakdown, «م /» name once, period labelled',
   assert.ok(!text.includes('م/ أحمد'), 'no old unspaced format');
   for (const frag of ['الفترة: من 2026-01-01 إلى 2026-01-31',
     '+ فواتير بيع (عدد 2): 5000.00 جنيه', '− سندات تحصيل (عدد 2): 1000.00 جنيه',
-    'مرتجعات إجمالية (عدد 1) (توضيحي): 600.00 جنيه',
+    'مرتجعات إجمالية (عدد 1): 600.00 جنيه',
     'منها مسترد نقدًا: 200.00 جنيه',
     'الرصيد الختامي: 4800.00 جنيه (مدين)']) assert.ok(text.includes(frag), frag + '\n' + text);
   assert.ok(!/ربح|تكلفة/.test(text), 'no cost/profit in WhatsApp');

@@ -30,18 +30,19 @@ test('import/write/read limit unified at 4GB',()=>{
 });
 test('monthly summary totals only, detail keeps client names',()=>{
  const monthly=seg('async function genMonthly()','function printMonthlyRep');
- assert.match(monthly,/_monthlyTotalsTable\(led\.total\)/);
+ assert.match(monthly,/_monthlyTotalsTable\(led\.total,led\.nonFrozen,dlId\)/);
  assert.match(monthly,/type==='detail'[\s\S]*_clientRowsTable/);
- assert.doesNotMatch(monthly.split("type==='detail'")[1].split('waSnapLedger')[1],/_clientRowsTable|_frozenNamed|_orphanNamed/);
+ assert.doesNotMatch(monthly.split("type==='detail'")[1].split('_waMonthlySnap')[1],/_clientRowsTable|_frozenNamed|_orphanNamed/);
  // worked example labels/values are totals, no client row in helper
  const helper=seg('function _monthlyTotalsTable','async function genMonthly');
- for(const x of ['إجمالي المبيعات','صافي المبيعات','التحصيلات','الرصيد الختامي']) assert.ok(helper.includes(x));
+ for(const x of ['repFiveHtml','افتتاحي','ختامي بدون مجمّد','مجمّد']) assert.ok(helper.includes(x));
+ assert.ok(html.includes('إجمالي المبيعات')&&html.includes('القائم'));
  assert.doesNotMatch(helper,/العميل|name/);
 });
 test('returns blacklist marked and frozen total is period returns included in total',()=>{
  const ret=seg('async function genReturnsRep()','function printReturnsRep');
  assert.match(ret,/🚫 قائمة سوداء/);
- assert.match(ret,/_frozenRetTotal=n2\(rets\.filter/);
+ assert.match(ret,/acctReturnAllocations/); // PDF3 allocated rows
  assert.match(ret,/منها مرتجعات عملاء مجمّدين:.*محسوبة في الإجمالي/);
  assert.doesNotMatch(ret,/_frozenNamed\(led,'مرتجعاته في الفترة'\)/);
 });
@@ -49,8 +50,9 @@ test('statement items ordered summary final = mg after discount + hs',()=>{
  const split=seg('async function genSplitRep()','function printSplitRep');
  const order=['إجمالي المغذي:','نسبة الخصم على المغذي:','إجمالي المغذي بعد الخصم:','الحشري والفطري:','الإجمالي النهائي:'];
  let at=-1; for(const x of order){ const i=split.indexOf(x); assert.ok(i>at,x); at=i; }
- assert.match(split,/الإجمالي النهائي:.*mgAfterDisc\+split\.hs\.net/);
- assert.match(split,/خارج الإجمالي النهائي أعلاه: بلا نوع/);
+ assert.match(split,/hypothetical=n2\(mgAfterDisc\+split\.hs\.net\+split\.untyped\.net/); // PDF11 one total
+ assert.match(split,/الإجمالي النهائي:.*hypothetical/);
+ assert.match(split,/بلا نوع/); assert.doesNotMatch(split,/خارج الإجمالي النهائي أعلاه/);
  assert.match(split,/text-align:center;font-size:1\.7rem;font-weight:900.*custDisplayName\(cl\.name\)/);
  assert.ok(split.indexOf('custDisplayName(cl.name)')<split.indexOf('إجمالي المغذي:'),'customer name first');
  assert.match(split,/mgDiscAmt=n2\(split\.mg\.net-mgAfterDisc\)/);

@@ -25,7 +25,13 @@ const isoDate = v => { if (!v) return null; const s = String(v).trim();
   const d = new Date(+m[1], +m[2] - 1, +m[3]);
   return (d.getFullYear() === +m[1] && d.getMonth() === +m[2] - 1 && d.getDate() === +m[3])
     ? s.slice(0, 10) : null; };
-const grabFn = name => html.match(new RegExp('function ' + name + '\\([^)]*\\)\\{[^\\n]*\\}'))[0];
+const grabFn = name => { const st = html.indexOf('function ' + name + '(');
+  let i = html.indexOf('{', st), d = 0, inS = null, esc = false;
+  for (; i < html.length; i++) { const ch = html[i];
+    if (inS) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === inS) inS = null; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') { inS = ch; continue; }
+    if (ch === '{') d++; else if (ch === '}' && --d === 0) return html.slice(st, i + 1); }
+  throw new Error(name); };
 const helpers = new Function('n2', grabFn('retNet') + grabFn('adjNet') + ';return{retNet,adjNet};')(n2);
 const core = (start, end, returns, args = [], vals = []) =>
   new Function(...args, html.split(start)[1].split(end)[0] + ';return{' + returns + '};')(...vals);
@@ -231,9 +237,12 @@ test('BREAK: operation gate — second external entry cannot nest into a suspend
   release();
   assert.equal(await p1, 'first');
   assert.equal(gate.holder(), null);
-  // Self-gate external entries never nest (static wiring).
+  // Self-gate external entries never nest (static wiring). Clear is the
+  // exception by shape: wipePwSubmit is itself gateWrap('clear'), so the
+  // inner wipe must nest on that held token or it refuses itself (61-cases
+  // H1/H2/W1); a rapid second external press still refuses above.
   for (const site of ["opBegin('backup',{nestedOf:null})", "opBegin('import',{nestedOf:null})",
-      "opBegin('clear',{nestedOf:null})", 'nestedOf:fromScheduler?null:_opContext',
+      "opBegin('clear',{nestedOf:_opContext})", 'nestedOf:fromScheduler?null:_opContext',
       '_externalEntry(()=>_actDispatchInner', '_externalEntry(()=>notifyDelegateInner'])
     assert.ok(html.includes(site), 'gate wiring: ' + site);
 });
