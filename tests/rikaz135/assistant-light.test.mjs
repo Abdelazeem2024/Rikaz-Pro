@@ -102,7 +102,7 @@ test('debt, commission, last invoice by name; duplicate similar listed', () => {
     products: [], delegates: [{ name: 'عبدالعظيم' }], custody: [] };
   assert.match(A.asstAnswerCtx('مديونية محمد', d, {}).text, /750\.00/);
   assert.match(A.asstAnswerCtx('محمد عليه كام', d, {}).text, /750\.00/);
-  assert.match(A.asstAnswerCtx('عمولة عبدالعظيم', d, {}).text, /عمولة المندوب عبدالعظيم: 450\.00 جنيه، المتبقي 150\.00/);
+  assert.match(A.asstAnswerCtx('عمولة عبدالعظيم', d, {}).text, /عمولة المندوب عبدالعظيم: 450\.00 جنيه، متبقي العمولة 150\.00/);
   assert.match(A.asstAnswerCtx('عمولة المندوب عبدالعظيم', d, {}).text, /450\.00/);
   assert.match(A.asstAnswerCtx('آخر فاتورة ل محمد', d, {}).text, /2026-12-20، 2,500\.00 جنيه، رقم الفاتورة 25/);
   const dup = A.asstAnswerCtx('مديونية أحمد', d, {}).text;

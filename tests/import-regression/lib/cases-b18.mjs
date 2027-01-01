@@ -244,7 +244,7 @@ export function printAndMoneyCases() {
           document.getElementById('retRows').innerHTML = '<div class="inv-row">' +
             '<input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="1"><input class="rr-price" value="40"></div>';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const stored = _lastSavedRet;
           const atSave = clRemain(clId);
           // the balance must move after the return is saved: otherwise a live balance and a
@@ -641,7 +641,7 @@ export function printAndMoneyCases() {
           document.getElementById('retCash').value = '400';
           updateRetBalance();
           const previewAfter = document.getElementById('retClAfter').textContent;
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const after = clRemain(cl.id);
           const stored = await idbAll('returns');
           const last = stored.filter(x=>x.reason==='مرتجع بجزء نقدي').sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0] || {};
@@ -684,7 +684,7 @@ export function printAndMoneyCases() {
             '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="1"><input class="rr-price" value="100"></div>';
           document.getElementById('retCash').value = '5000';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           return { beforeCount, afterCount: (await idbAll('returns')).length,
                    alert: (document.getElementById('retAlert')||{}).textContent || '' };
         `);
@@ -777,7 +777,7 @@ export function printAndMoneyCases() {
             '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="4"><input class="rr-price" value="100"></div>';
           document.getElementById('retCash').value = '150';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const savedId = _lastSavedRet.id;
           const afterSave = clRemain(cl.id);
           // the boot health check rebuilds every balance and writes it into BAL
@@ -789,7 +789,7 @@ export function printAndMoneyCases() {
           document.getElementById('retRows').innerHTML = '';
           await editReturn(savedId);
           const fieldAfterOpen = (document.getElementById('retCash')||{}).value;
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const row = await idbGet('returns', savedId);
           return { afterSave, afterBoot, afterEdit: clRemain(cl.id),
                    fieldAfterOpen, cash: row.cashRefunded, total: row.total, balAfter: row.clientBalanceAfter };
@@ -847,7 +847,7 @@ export function printAndMoneyCases() {
             '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="4"><input class="rr-price" value="100"></div>';
           document.getElementById('retCash').value = '150';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const expect = clRemain(cl.id);
           const sel = document.getElementById('stmType');
           const other = [...sel.options].map(o=>o.value).find(v=>v!=='summary');
@@ -1059,7 +1059,7 @@ export function printAndMoneyCases() {
             '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي">' +
             '<input class="rr-qty" value="2"><input class="rr-price" value="100"></div>';
           document.getElementById('retCash').value='50';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const retId = _lastSavedRet ? _lastSavedRet.id : null;
           const retAlert = (document.getElementById('retAlert')||{}).textContent||'';
           const afterRet = clRemain(98805);
@@ -1458,8 +1458,8 @@ export function printAndMoneyCases() {
           files.sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
           const rows = parseCsv(fs.readFileSync(path.join(dir, files[0]), 'utf8').replace(/\r\n/g,'\n'));
           const head = rows[0].map(h => h.trim());
-          const iNum = head.indexOf('رقم الفاتورة'), iRem = head.indexOf('المتبقي');
-          if (iNum < 0 || iRem < 0) throw new Error('the exported header carries no ' + (iNum < 0 ? 'رقم الفاتورة' : 'المتبقي') + ': ' + head.join(' | '));
+          const iNum = head.indexOf('رقم الفاتورة'), iRem = head.indexOf('صافي − مدفوع عليها'); // B3 CSV label
+          if (iNum < 0 || iRem < 0) throw new Error('the exported header carries no ' + (iNum < 0 ? 'رقم الفاتورة' : 'صافي − مدفوع عليها') + ': ' + head.join(' | '));
           const line = rows.slice(1).find(x => String(x[iNum]).trim() === 'INV-9110');
           if (!line) throw new Error('no INV-9110 row in the export (' + (rows.length - 1) + ' rows)');
           csv = { ok: true, file: files[0], rows: rows.length - 1, remain: parseNum(line[iRem]), toast: r.csvToast };
@@ -1520,7 +1520,7 @@ export function printAndMoneyCases() {
           document.getElementById('retReason').value='مرتجع للحذف';
           document.getElementById('retRows').innerHTML = '<div class="inv-row"><input class="rr-pid" value="901"><input class="rr-pname" value="صنف حالي 1"><input class="rr-itype" value="مغذي"><input class="rr-qty" value="1"><input class="rr-price" value="50"></div>';
           document.getElementById('retCash').value='0';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const madeRet = _lastSavedRet ? _lastSavedRet.id : null;
           const withRet = clRemain(98805);
           await deleteReturn(madeRet);
@@ -1599,13 +1599,13 @@ export function printAndMoneyCases() {
         const remainReads = (src.match(/\.remain\b/g) || []).length;
         const remainBy = {
           ledger: (src.match(/\b(?:m|mv)\.remain\b/g) || []).length + (src.match(/sumLedger\(.*\)\.remain\b/g) || []).length,
-          assistant: (src.match(/\b(?:cl|topDebtor)\.remain\b/g) || []).length,
+          assistant: (src.match(/\b(?:cl|topDebtor|c)\.remain\b/g) || []).length,
           invoice: (src.match(/\b(?:i|inv)\.remain\b/g) || []).length + (src.match(/\b_lr\.remain\b/g) || []).length + (src.match(/\bo\.remain\b/g) || []).length,
         };
-        ctx.check('the stored-remain read count is unchanged (20, classified ledger 6 / assistant 8 / invoice 6)',
-          remainReads === 20 && remainBy.ledger === 6 && remainBy.assistant === 8 && remainBy.invoice === 6 && // invoice incl o.remain 3 + live _lr 2 + comment 1
+        ctx.check('the stored-remain read count is unchanged (25, classified ledger 6 / assistant 12 / invoice 7)',
+          remainReads === 25 && remainBy.ledger === 6 && remainBy.assistant === 12 && remainBy.invoice === 7 && // invoice incl o.remain 3 + live _lr 3 + comment 1; assistant incl c.remain 4
             remainBy.ledger + remainBy.assistant + remainBy.invoice === remainReads,
-          `found ${remainReads} reads of .remain, classified ${JSON.stringify(remainBy)}, inventory says 20 = 6+8+6 (PDF6 live remain)`);
+          `found ${remainReads} reads of .remain, classified ${JSON.stringify(remainBy)}, inventory says 25 = 6+12+7 (PDF6 live remain + B4 list)`);
         return { truth: r.truth, covered: r.out.length, file_readers: FILE_READERS, readers: r.out.map(o => o.name).join(','),
                  tiles: r.tiles, footChecks: r.footChecks, csv, sequence: gotSeq, not_covered: NOT_COVERED };
       },
@@ -1815,7 +1815,7 @@ export function printAndMoneyCases() {
           const reason='مرتجع لفحص الرقم';
           ${fill}
           _retEditId=null;
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const rows=await idbAll('returns');
           const nums=rows.map(x=>Number(x.num));
           return { seed:top+1, got:_lastSavedRet.num, dup:nums.length!==new Set(nums).size, nums:nums.slice(-4) };
@@ -1832,7 +1832,7 @@ export function printAndMoneyCases() {
           const reason='مرتجع لفحص الذرية';
           ${fill}
           _retEditId=null;
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const n1=(await idbAll('returns')).length;
           const s1=await counterGet('nextRetNum');
           const alert=(document.getElementById('retAlert')||{}).textContent||'';
@@ -2148,7 +2148,7 @@ export function printAndMoneyCases() {
           ${seed}
           const n0=(await idbAll('returns')).length;
           ${fill('4')}
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const alert=(document.getElementById('retAlert')||{}).textContent||'';
           const n1=(await idbAll('returns')).length;
           return { n0, n1, alert };
@@ -2156,7 +2156,7 @@ export function printAndMoneyCases() {
         const b = await ctx.app.run(`
           const n0=(await idbAll('returns')).length;
           ${fill('3')}
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const n1=(await idbAll('returns')).length;
           return { n0, n1 };
         `);
@@ -2722,7 +2722,7 @@ export function printAndMoneyCases() {
                       invid:row.querySelector('.rr-invid').value, itemidx:row.querySelector('.rr-itemidx').value };
           document.getElementById('retReason').value='E48';
           document.getElementById('retDate').value='2026-12-14';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const saved=(await idbAll('returns')).filter(x=>x.reason==='E48').pop()||{};
           out.savedInvoiceId=saved.invoiceId||'';
           out.savedItemIdx=(saved.items&&saved.items[0])?saved.items[0].itemIndex:null;
@@ -2924,12 +2924,12 @@ export function printAndMoneyCases() {
           document.getElementById('retReason').value='E48b';
           document.getElementById('retDate').value='2026-12-14';
           const rc=window.confirm;
-          window.confirm=()=>false; await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          window.confirm=()=>false; await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const afterNo=(await idbAll('returns')).filter(x=>x.reason==='E48b').length;
           window.confirm=()=>true;
           // R-002: a price above the invoice also needs a written reason, stored and printed
           window.__promptQueue.length=0; window.__promptQueue.push('اتفقنا على سعر أعلى عند الإرجاع');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           window.confirm=rc;
           const saved=(await idbAll('returns')).filter(x=>x.reason==='E48b').pop()||{};
           return { before, after, warnText, afterNo, reason:saved.priceExceptionReason||'',
@@ -3357,8 +3357,8 @@ export function printAndMoneyCases() {
             .replace(/[\\u0660-\\u0669]/g, ch => String('\\u0660\\u0661\\u0662\\u0663\\u0664\\u0665\\u0666\\u0667\\u0668\\u0669'.indexOf(ch)))
             .replace(/\\u066b/g,'.').replace(/[^0-9.\\-]/g,''); const v=Number(t); return isFinite(v)?v:null; };
           const noteCredit = numTxt((noteText.match(/([0-9\\u0660-\\u0669][0-9\\u0660-\\u0669\\u066b.,]*)/)||[])[1]);
-          const docCreditNum = numTxt((doc.match(/المتبقي بعد الفاتورة[^<]*<\\/div><div[^>]*>([^<]+)/)||[])[1]);
-          return { noteText, shown, docHasCredit: doc.indexOf('دائن له')>=0 && doc.indexOf('الرصيد السابق')>=0 && doc.indexOf('الإجمالي الكلي')>=0, noteCredit, docCreditNum,
+          const docCreditNum = numTxt((doc.match(/صافي − مدفوع عليها[^<]*<\\/div><div[^>]*>([^<]+)/)||[])[1]); // B3/B11 shipped label
+          return { noteText, shown, docHasCredit: doc.indexOf('صافي − مدفوع عليها')>=0 && doc.indexOf('الرصيد السابق')>=0 && doc.indexOf('الإجمالي الكلي')>=0, noteCredit, docCreditNum,
                    docText: d.textContent.replace(/\\s+/g,' ').slice(0,400) };
         `);
         ctx.check('the form note no longer says the overpayment is not carried',
@@ -3576,7 +3576,7 @@ export function printAndMoneyCases() {
                    datePrinted:(block.match(/(\d{4}-\d{2}-\d{2})/)||[])[1]||'', block:block.replace(/\s+/g,' ').slice(0,160) };
         `);
         const claim=/على هذه الفاتورة/.test(r.boxLbl) || /على هذه الفاتورة فقط/.test(r.toasts) || /محتفظ/.test(r.boxLbl) || /محتفظ/.test(r.toasts);
-        ctx.check('the totals box is the five lines in order', /إجمالي الفاتورة.*الرصيد السابق.*الإجمالي الكلي.*المسدَّد.*المتبقي بعد الفاتورة/.test(r.boxLbl) && !claim, JSON.stringify({ label: r.boxLbl, toasts: r.toasts }));
+        ctx.check('the totals box is the five lines in order', /إجمالي الفاتورة.*الرصيد السابق.*الإجمالي الكلي.*المسدَّد.*صافي − مدفوع عليها/.test(r.boxLbl) && !claim, JSON.stringify({ label: r.boxLbl, toasts: r.toasts }));
         ctx.check('the save confirmation names the excess entering the client balance and does not claim it stays on the invoice',
           /دخلت رصيد العميل/.test(r.toasts + ' ' + r.ok) && !/على هذه الفاتورة/.test(r.toasts + ' ' + r.ok) && !/محتفظ/.test(r.toasts + ' ' + r.ok),
           JSON.stringify({ toasts: r.toasts, ok: r.ok }));
@@ -4306,7 +4306,7 @@ export function printAndMoneyCases() {
           addRetRow(9912,'صنف بلا تكلفة','1','50','مغذي');
           // R-001: صنف لم يُبع لهذا العميل صار استثناءً مكتوبًا — السبب يُكتب ويُحفظ ويُطبع
           window.__promptQueue.length=0; window.__promptQueue.push('رجع من العميل بعد الجرد');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const rets=await idbAll('returns');
           const mine=rets.filter(r=>r.clientId===cl.id).pop()||{};
           const lineCosted=(mine.items||[])[0]||{}, lineUnknown=(mine.items||[])[1]||{};
@@ -4471,7 +4471,7 @@ export function printAndMoneyCases() {
           document.getElementById('retReason').value='تالف';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(9921,'صنف مرتجع مرتين','1','100','مغذي');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const mine=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const line=(mine.items||[])[0]||{};
           go('reports');
@@ -4534,7 +4534,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const all=await idbAll('returns');
           const saved=all.filter(x=>x.clientId===cl.id&&x.date==='2026-12-10').pop()||{};
           const line=(saved.items||[])[0]||{};
@@ -4599,7 +4599,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const linkedNote=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
           const all=await idbAll('returns');
           const linked=all.filter(x=>x.clientId===cl.id&&x.date==='2026-12-10').pop()||{};
@@ -4614,7 +4614,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(prod.id,prod.name,'1','100','مغذي','','');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const noLinkNote=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
           const all2=await idbAll('returns');
           const free=all2.filter(x=>x.clientId===cl.id&&x.date==='2026-12-11').pop()||{};
@@ -4629,7 +4629,7 @@ export function printAndMoneyCases() {
         ctx.check('a linked line with no cost keeps no cost and is not repriced from another sale', r.linkedCost == null, JSON.stringify({ cost: r.linkedCost }));
         ctx.check('the row says the cost is unknown and that this line\'s profit will not be deducted',
           /تكلفة غير معروفة/.test(String(r.linkedNote)), JSON.stringify({ note: r.linkedNote }));
-        ctx.check('a return with no link uses the search and says so on the row', r.freeCost === 70 && new RegExp('بلا فاتورة مختارة — التكلفة من أحدث بيع مطابق INV-' + r.num2).test(String(r.freeNote)), JSON.stringify({ cost: r.freeCost, src: r.freeSrc, note: r.freeNote }));
+        ctx.check('RN-01 owner rule: unlinked return manual value, cost unknown, no search', r.freeCost == null, JSON.stringify({ cost: r.freeCost, src: r.freeSrc, note: r.freeNote }));
         return r;
       },
     },
@@ -4672,7 +4672,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const all=await idbAll('returns');
           const row=(all.filter(x=>x.clientId===cl.id&&x.date==='2026-12-10').pop()||{}).items[0]||{};
           const note=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
@@ -4733,14 +4733,14 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const before=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           // المستخدم يفتح المرتجع للتعديل ولا يغيّر شيئًا
           await editReturn(before.id);
           const rowInv=(document.querySelector('#retRows .rr-invid')||{}).value;
           const rowIdx=(document.querySelector('#retRows .rr-itemidx')||{}).value;
           const rowNote=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const after=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const bl=(before.items||[])[0]||{}, al=(after.items||[])[0]||{};
           go('reports');
@@ -4805,7 +4805,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const before=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           // فاتورة أحدث بتكلفة 90 تُدخل بعد حفظ المرتجع
           await setProdCost(90);
@@ -4818,7 +4818,7 @@ export function printAndMoneyCases() {
           const _m1=_o1.match(/إجمالي الربح بعد المرتجعات:\\s*([^\\s]+)/);
           const profitBefore=_m1?numTxt(_m1[1]):null;
           await editReturn(before.id);
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const after=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const bl=(before.items||[])[0]||{}, al=(after.items||[])[0]||{};
           const note=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
@@ -4876,7 +4876,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const before=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const noteBefore=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
           go('reports');
@@ -4887,7 +4887,7 @@ export function printAndMoneyCases() {
           const deductBefore=_d1?numTxt(_d1[1]):null;
           await setProdCost(90);                       // تكلفة الصنف الحالية بقت 90
           await editReturn(before.id);
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const after=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const bl=(before.items||[])[0]||{}, al=(after.items||[])[0]||{};
           const noteAfter=(document.querySelector('#retRows .rr-srcnote')||{}).textContent||'';
@@ -4991,7 +4991,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           go('reports');
           document.getElementById('rProfitFrom').value='2026-12-01'; document.getElementById('rProfitTo').value='2026-12-15';
           await genProfitRep();
@@ -5052,7 +5052,7 @@ export function printAndMoneyCases() {
             document.getElementById('retDate').value=date;
             document.getElementById('retDl').value='';
             document.getElementById('retReason').value='تالف';
-            await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+            await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           };
           await ret(invA,'2026-12-10');
           newRetForm();                       // التاجر يبدأ مرتجعًا جديدًا بدل تعديل المحفوظ
@@ -5150,7 +5150,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(B.id,B.name,'1','100','مغذي','','');   // مرتجع بلا فاتورة مختارة
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           go('reports');
           document.getElementById('rProfitFrom').value='2026-12-01'; document.getElementById('rProfitTo').value='2026-12-15';
           await genProfitRep();
@@ -5197,7 +5197,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(P.id,P.name,'1','100','مغذي','','');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           go('reports');
           document.getElementById('rProfitFrom').value='2026-12-01'; document.getElementById('rProfitTo').value='2026-12-15';
           await genProfitRep();
@@ -5250,7 +5250,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(P.id,P.name,'1','100','مغذي','','');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const before=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const bl=(before.items||[])[0]||{};
           await setCost(90);
@@ -5260,7 +5260,7 @@ export function printAndMoneyCases() {
           await editReturn(before.id);
           let q=document.querySelector('#retRows .rr-qty'); if(q){ q.value='2'; calcRetTotals(); }
           window.__confirmQueue.push(false);
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const kept=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const kl=(kept.items||[])[0]||{};
           const asked=(window.__dialogs||[]).filter(d=>d.type==='confirm').map(d=>d.msg).join(' | ');
@@ -5268,7 +5268,7 @@ export function printAndMoneyCases() {
           await editReturn(kept.id);
           q=document.querySelector('#retRows .rr-qty'); if(q){ q.value='3'; calcRetTotals(); }
           window.__confirmQueue.push(true);
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const rep=(await idbAll('returns')).filter(x=>x.clientId===cl.id).pop()||{};
           const rl=(rep.items||[])[0]||{};
           return { beforeCost:bl.cost, beforeSrc:bl.costSource,
@@ -5320,7 +5320,7 @@ export function printAndMoneyCases() {
           document.getElementById('retDate').value='2026-12-09';
           document.getElementById('retDl').value='';
           document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const rep=async (from,to)=>{
             go('reports');
             document.getElementById('rProfitFrom').value=from; document.getElementById('rProfitTo').value=to;
@@ -5478,7 +5478,7 @@ export function printAndMoneyCases() {
             document.getElementById('retInvPick').value='';
             document.getElementById('retRows').innerHTML=''; retRowCnt=0;
             addRetRow(P.id,P.name,'1','100','مغذي','','');
-            await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+            await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
             newRetForm();
           };
           await ret('2026-12-10');
@@ -5544,7 +5544,7 @@ export function printAndMoneyCases() {
             document.getElementById('retDate').value=date;
             document.getElementById('retDl').value='';
             document.getElementById('retReason').value='تالف';
-            await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+            await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
             newRetForm();
           };
           await ret(oct,'2026-12-09');
@@ -5611,7 +5611,7 @@ export function printAndMoneyCases() {
           const q=document.querySelector('#retRows .rr-qty'); if(q){ q.value='1'; calcRetTotals(); }
           document.getElementById('retDate').value='2026-12-10';
           document.getElementById('retDl').value=''; document.getElementById('retReason').value='تالف';
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           go('reports');
           document.getElementById('rProfitFrom').value='2026-12-01'; document.getElementById('rProfitTo').value='2026-12-31';
           await genProfitRep();
@@ -5770,7 +5770,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(P.id,P.name,'1','100','مغذي','','');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           go('reports');
           document.getElementById('rProfitFrom').value='2026-12-01'; document.getElementById('rProfitTo').value='2026-12-31';
           await genProfitRep();
@@ -5877,7 +5877,7 @@ export function printAndMoneyCases() {
           document.getElementById('retInvPick').value='';
           document.getElementById('retRows').innerHTML=''; retRowCnt=0;
           addRetRow(9971,'صنف T111','1','100','مغذي','','');
-          await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})();
+          await saveReturn(); // RN-23 retCostModal removed; no dead conditional click
           const AD='٠١٢٣٤٥٦٧٨٩';
           const numTxt=x=>{ const t=String(x||'').replace(/[٠-٩]/g,d=>String(AD.indexOf(d))).replace(/٫/g,'.').replace(/[^0-9.\-]/g,''); const v=Number(t); return isFinite(v)?v:null; };
           const asText=id=>{ const el=document.getElementById(id); el.type='text'; return el; };
@@ -5949,7 +5949,7 @@ export function printAndMoneyCases() {
             document.getElementById('retInvPick').value='';
             document.getElementById('retRows').innerHTML=''; retRowCnt=0;
             addRetRow(P.id,P.name,'1','100','مغذي','','');
-            await (async()=>{const _p=saveReturn();await new Promise(r=>setTimeout(r,30));const _m=document.getElementById('retCostModal');if(_m)_m.querySelector('#retCostSkip').click();await _p;})(); newRetForm();
+            await saveReturn(); // RN-23 retCostModal removed; no dead conditional click newRetForm();
           };
           await ret('2026-12-10'); await ret('2026-12-11');
           go('reports');

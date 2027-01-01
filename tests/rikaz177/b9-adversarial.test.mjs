@@ -367,7 +367,7 @@ function seededBackup() {
       drafts: [{ id: 'current', clName: 'مسودة B9', items: [{ prodName: 'x' }] }],
       priceHistory: [{ id: 'ph-b9', prodId: 9, price: 300 }],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }] },
+      revocations: [{ id: 'main', entries: [] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, clientId: 7, date: '2026-12-29', net: 10, paid: 0, items: [{ prodId: 9, qty: 1, price: 10, total: 10 }] } }] },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'B9-LICENCE-CODE', installId: 'A'.repeat(32) }),
       rikazNotify_v1: JSON.stringify([{ key: 'b9-notify', title: 'تنبيه B9' }]),

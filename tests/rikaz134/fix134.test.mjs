@@ -48,7 +48,7 @@ function completeData() {
       license: [{ id: 'main', installId: 'A'.repeat(32), code: 'LIC-134' }],
       drafts: [{ id: 'current', clName: 'مسودة 134' }], priceHistory: [],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }] },
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, clientId: 7, date: '2026-12-29', net: 10, paid: 0, items: [{ prodId: 9, qty: 1, price: 10, total: 10 }] } }] },
     localState: { rikazLic_v1: '{"code":"LIC-134"}', rikazNotify_v1: '[]',
       rosettaHCLog_v3: '[]', rosettaDraft: '{}', anyFutureKey: 'plain-text-value' },
     quarantine: { rows: [], stores: {} },
@@ -128,14 +128,15 @@ test('plain JSON complete: secrets/license/settings/local keys travel, validate,
 });
 
 test('wiring: encrypted+auto use program password, no separate prompt, no-pw plain-complete (PDF19 owner), plain warned', () => {
-  assert.ok(html.includes('saveDialogStreamed(filename,data,(encrypted&&!_plainNoPw)?_pwRecord:null)'), 'manual encrypted = program password, streamed; no-pw plain-complete (owner 2027-01-01)');
+  assert.ok(html.includes('saveDialogMetaStreamed(filename,meta,(encrypted&&!_plainNoPw)?_pwRecord:null)'), 'manual encrypted = program password, B9 meta-streamed; no-pw plain-complete (owner 2027-01-01)');
+  assert.ok(html.includes('prepareBackupMeta({includeSecrets:true,'), 'manual prepares complete meta');
   assert.ok(!html.includes("encPwOpen('export')"), 'no separate export-password prompt');
   assert.ok(html.includes('_plainNoPw'), 'no program password: message + save normally plain (owner 2027-01-01)');
   assert.ok(html.includes('اضبطها من الإعدادات'), 'refusal names where to set it');
   const auto = html.slice(html.indexOf('async function autoBackupRun'),
     html.indexOf('async function autoBackupKickoff'));
-  assert.ok(auto.includes('buildBackupData({includeSecrets:true})'), 'auto builds complete');
-  assert.ok(auto.includes('backupDirStreamed(dir,filename,data,_pwRecord||null)'), 'auto encrypted with program password, streamed');
+  assert.ok(auto.includes('prepareBackupMeta({includeSecrets:true})'), 'auto builds complete meta (B9 streamed)');
+  assert.ok(auto.includes('backupDirMetaStreamed(dir,filename,meta,_pwRecord||null)'), 'auto encrypted with program password, meta-streamed');
   assert.ok(auto.includes('b1NoPwBackupPlan'), 'PDF19: no password = plain-complete daily + one-time notice, never no backup');
   assert.ok(auto.includes('b1DecryptBackupProgramHash(rbEnv,_pwRecord)'),
     'auto read-back decrypts + verifies before any old copy is deleted');

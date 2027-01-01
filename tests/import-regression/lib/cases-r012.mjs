@@ -877,7 +877,7 @@ export function returnDateCases() {
           out.storedPaid=stored.paid;
           const after=shot();
           out.afterPaid=num((after.match(/المسدَّد<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
-          out.afterRemain=num((after.match(/المتبقي بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.afterRemain=num((after.match(/رصيد العميل بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           const rc=window.confirm; window.confirm=()=>true;
           await deleteInvoice(inv.id);
           window.confirm=rc;
@@ -1077,7 +1077,7 @@ export function returnDateCases() {
     },
     {
       id: 'ST6', group: 'ST',
-      title: 'R-040: an overpaid invoice stores a signed remainder, prints «المتبقي بعد الفاتورة (دائن له)» signed, badges «زيادة عن الفاتورة» and never enters the overdue alert',
+      title: 'R-040: an overpaid invoice stores a signed remainder, prints «رصيد العميل بعد الفاتورة (دائن له)» signed, badges «زيادة عن الفاتورة» and never enters the overdue alert',
       run: async ctx => {
         const r = await ctx.app.run(`
           const out={};
@@ -1102,8 +1102,8 @@ export function returnDateCases() {
           const ro=window.prOpen;
           const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printInvoice(); window.prOpen=ro;
           const plain=String(cap.join(' ').replace(/<[^>]*>/g,' ')).replace(/\\s+/g,' ');
-          out.printCredit=/المتبقي بعد الفاتورة \\(دائن له\\)/.test(plain);
-          out.printFig=num((plain.match(/المتبقي بعد الفاتورة \\(دائن له\\)[^٠-٩-]*(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.printCredit=/رصيد العميل بعد الفاتورة \\(دائن له\\)/.test(plain);
+          out.printFig=num((plain.match(/رصيد العميل بعد الفاتورة \\(دائن له\\)[^٠-٩-]*(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           await renderInvoices();
           const listText=String(document.getElementById('invTbody')?document.getElementById('invTbody').textContent:'(no invTbody)');
           out.listBadge=/زيادة عن الفاتورة/.test(listText);
@@ -1402,7 +1402,9 @@ export function returnDateCases() {
           const head=[...box.querySelectorAll('thead th')].map(th=>th.textContent.trim());
           const foot=[...box.querySelectorAll('tfoot td')].map(c=>String(c.textContent||'').trim());
           const fcell=n=>{const i=head.indexOf(n); return i<0?null:num(foot[i]||'');};
-          out.net=fcell('المتبقي'); out.sales=fcell('إجمالي المبيعات'); out.paid=fcell('إجمالي المسدد الصافي'); /* net paid 200-0=200 */ out.head=head; out.debit=fcell('مدين'); out.credit=fcell('دائن');
+          out.net=fcell('رصيد العميل الختامي'); // B3 closing label
+          out.sales=fcell('إجمالي المبيعات'); out.paid=fcell('إجمالي المسدد الصافي'); /* net paid 200-0=200 */
+          out.head=head; out.debit=fcell('مدين'); out.credit=fcell('دائن');
           out.frozenNamed=/عميل مجمّد: عميل ST11 مجمد/.test(t);
           out.frozenFig=num((t.match(/عميل مجمّد: عميل ST11 مجمد — رصيده المستثنى ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
           out.rows=[...box.querySelectorAll('tbody tr')].filter(tr=>/عميل ST11/.test(tr.textContent)&&!/مجمد/.test(tr.textContent)).length;

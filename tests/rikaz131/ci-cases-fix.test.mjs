@@ -48,29 +48,31 @@ test('licence restore plan: canonical row, device marker only, code identity', (
 
 test('fresh balances: invoice 1000 + collection 400 + opening 500 - return net 200 - adjustment 50 = 850', async () => {
   const stores = {
-    invoices: [{ clientId: '07', net: 1000, paid: 0, num: 5 }],
-    returns: [{ clientId: 7, total: 300, cashRefunded: 100 }],
+    invoices: [{ clientId: '07', net: 1000, paid: 0, num: 5, date: '2026-01-05' }],
+    returns: [{ clientId: 7, total: 300, cashRefunded: 100, date: '2026-01-06' }],
     adjustments: [
-      { clientId: 7, amount: 50, kind: 'deduct' },
-      { clientId: null, amount: 999, kind: 'increase' }, // standalone: never a receivable
+      { clientId: 7, amount: 50, kind: 'deduct', date: '2026-01-07' },
+      { clientId: null, amount: 999, kind: 'increase', date: '2026-01-07' }, // standalone: never a receivable
     ],
-    collections: [{ clientId: '7', amount: 400 }],
+    collections: [{ clientId: '7', amount: 400, date: '2026-01-08' }],
     openings: [
-      { clientId: 7, openingType: 'client', amount: 500 },
-      { clientId: 7, openingType: 'supplier', amount: 777 },
+      { clientId: 7, openingType: 'client', amount: 500, date: '2026-01-01' },
+      { clientId: 7, openingType: 'supplier', amount: 777, date: '2026-01-01' },
     ],
   };
   const BAL = new Map([[7, { sales: 1000, paid: 0, returns: 0, adjustments: 0, cashRefunded: 0, opening: 0 }],
     [99, { sales: 10, paid: 0, returns: 0, adjustments: 5, cashRefunded: 0, opening: 5 }]]);
   const code = seg('let _balCheckChain', 'function runLightCheck()');
-  const api = new Function('BAL', 'acctId', 'n2', 'retNet', 'adjNet', 'idbCursorAggregate',
+  const api = new Function('BAL', 'acctId', 'n2', 'retNet', 'adjNet', 'idbCursorAggregate', 'localDayStr', 'isoDate',
     code + ';return {_freshBalances,_applyFreshBalances,_balCheckQueued};')(
     BAL,
     v => { const n = Number(v); return Number.isFinite(n) ? n : v; },
     v => Math.round((Number(v) || 0) * 100) / 100,
     r => Math.round((r.total - Math.min(Math.max(r.cashRefunded || 0, 0), r.total)) * 100) / 100,
     a => a.kind === 'increase' ? -a.amount : a.amount,
-    async (store, fn, init) => (stores[store] || []).reduce((acc, rec) => fn(rec, acc), init));
+    async (store, fn, init) => (stores[store] || []).reduce((acc, rec) => fn(rec, acc), init),
+    () => '2026-12-31',
+    v => { const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m?m[0]:null; });
   const { freshBAL, counts, maxNum } = await api._freshBalances(null);
   assert.equal(maxNum, 5);
   assert.deepEqual(counts, { invoices: 1, returns: 1, adjustments: 2, collections: 1, openings: 2 });

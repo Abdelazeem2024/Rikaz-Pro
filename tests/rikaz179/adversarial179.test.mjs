@@ -242,7 +242,7 @@ test('BREAK: operation gate — second external entry cannot nest into a suspend
   // inner wipe must nest on that held token or it refuses itself (61-cases
   // H1/H2/W1); a rapid second external press still refuses above.
   for (const site of ["opBegin('backup',{nestedOf:null})", "opBegin('import',{nestedOf:null})",
-      "opBegin('clear',{nestedOf:_opContext})", 'nestedOf:fromScheduler?null:_opContext',
+      "opBegin('clear',{nestedOf:_opContext})", "fromScheduler?'ab-bg'", // rikaz215 scheduled backup never holds save gate
       '_externalEntry(()=>_actDispatchInner', '_externalEntry(()=>notifyDelegateInner'])
     assert.ok(html.includes(site), 'gate wiring: ' + site);
 });

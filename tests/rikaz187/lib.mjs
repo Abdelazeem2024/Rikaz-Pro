@@ -46,7 +46,8 @@ export const C = new Function('n2', 'isoDate', 'retNet', 'adjNet',
   + 'acctConsumptionProblems,acctCommission,acctCollectionAllocationProblems,acctPeriodLedger,'
   + 'acctExpensesReport,acctSupplierLedger,acctInventory,acctCashLedger,acctClientLedger,'
   + 'acctDelegateLedger,acctProductLedger,acctAging,acctFifoOpen,acctReversalDoc,acctSplitExact,'
-  + 'acctCsvSafe,acctCollectionReceiptBalances,acctBookProblems,acctValidateDoc,acctFreezeLegacyCommRates};')
+  + 'acctCsvSafe,acctCollectionReceiptBalances,acctBookProblems,acctValidateDoc,acctFreezeLegacyCommRates,'
+  + 'acctDocDelegate,acctDelegateLabel};')
   (n2, isoDate, retNet, adjNet);
 export const WA = new Function(seg('/*WA-CORE-START*/', '/*WA-CORE-END*/')
   + ';return {waNormalizePhone,waBuildUrl,waBalanceText,waReportText,custDisplayName};')();

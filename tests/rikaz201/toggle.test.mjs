@@ -35,9 +35,9 @@ test('css: direction:ltr present (RTL knob-outside-track defect cannot return)',
   assert.match(html, /\.toggle-cont:has\(\.toggle-input:checked\) \.toggle-label \.cont-icon\{[^}]*translateX/);
 });
 
-test('every activation toggle in shipped markup is .ab-check (7 static + dynamic ptBw = 8)', () => {
+test('every activation toggle in shipped markup is .ab-check (9 static + dynamic ptBw = 10, incl. email-daily + WhatsApp-after-save)', () => {
   const ids = [...html.matchAll(/<label class="ab-check"[^>]*><input type="checkbox" id="([A-Za-z]+)"/g)].map(m => m[1]);
-  assert.deepEqual(ids.sort(), ['abEnabled', 'prLogo', 'prWatermark', 'profEstimateLegacy', 'ptBw', 'setAutoUpdate', 'setSalawat', 'setSalawatSound'].sort());
+  assert.deepEqual(ids.sort(), ['abEnabled', 'prLogo', 'prWatermark', 'profEstimateLegacy', 'ptBw', 'setAutoUpdate', 'setEmailDaily', 'setSalawat', 'setSalawatSound','setWaAfterSave'].sort());
 });
 
 test('behavior: wrap preserves node/id/checked, click toggles, change fires, dynamic enhanced, chk-month untouched', async () => {

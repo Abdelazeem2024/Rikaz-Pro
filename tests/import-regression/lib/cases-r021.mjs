@@ -328,7 +328,7 @@ export function profitReachCases() {
           addRow(9721,'صنف R-040','10','100','مغذي');
           calcTotals();
           const shown=document.getElementById('invRemain').textContent;
-          const label=[...document.querySelectorAll('.iti')].map(d=>d.textContent).find(t=>t.indexOf('المتبقي')>=0)||'';
+          const label=[...document.querySelectorAll('.iti')].map(d=>d.textContent).find(t=>t.indexOf('رصيد العميل بعد الفاتورة')>=0||t.indexOf('صافي − مدفوع عليها')>=0)||''; // B3
           // N-03 (16 Dec): the same subject, the other route - opening the STORED overpaid invoice for editing.
           // A fresh form with the amount typed in was the only route covered; the edit screen is the one the
           // shopkeeper opens from the list, and it recalculates through the same function.

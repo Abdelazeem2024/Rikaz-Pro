@@ -140,7 +140,7 @@ test('PDF17 exception gate: marked+trusted accepted named, foreign/structural ne
     'الملف يحمل رقم مستند مكرر (1203) في invoices — تم رفض الملف ولم يتغيّر شيء',
     'مفتاح خطير في الملف: $.x'];
   const g=B.b1ExceptionGate(probs,probs,true);
-  assert.equal(g.accepted.length,2); assert.equal(g.hard.length,1,'structural never accepted');
+  assert.equal(g.accepted.length,0); assert.equal(g.hard.length,3,'rikaz215 hard integrity never exception-accepted');
   assert.equal(B.b1ExceptionGate(probs,probs,false).accepted.length,0,'foreign marked file not self-authorizing');
   assert.equal(B.b1ExceptionGate(probs,[],true).accepted.length,0,'unmarked own problem still hard');
   assert.ok(html.includes('ownExportProblems(data)'),'pre-export book check');
@@ -172,8 +172,9 @@ test('Muse27 localStateSkipped known; U19 inventory; RK33 notify reload; composi
 
 test('RK31 corrupt encrypted named vs wrong password; Claude v8-10; RK08/RK32 texts',async()=>{
   const env=await B.b1EncryptBackup({app:'Rikaz Pro',version:13,hello:'عالم'},'1234');
-  const back=await B.b1DecryptBackup(env,'1234'); assert.equal(back.hello,'عالم');
-  await assert.rejects(()=>B.b1DecryptBackup(env,'9999'),/كلمة المرور غير صحيحة أو الملف تالف/);
+  const back=await B.b1DecryptBackup(structuredClone(env),'1234'); assert.equal(back.hello,'عالم');
+  // B9: successful decrypt clears ciphertext to release memory; each attempt needs a fresh envelope
+  await assert.rejects(()=>B.b1DecryptBackup(structuredClone(env),'9999'),/كلمة المرور غير صحيحة أو الملف تالف/);
   const trunc=Object.assign({},env,{ciphertext:env.ciphertext.split('.').slice(0,-1).join('.')||'AAAA'});
   await assert.rejects(()=>B.b1DecryptBackup(trunc,'1234'),/تالف أو مقطوع|كلمة المرور غير صحيحة أو الملف تالف/);
   const structural=Object.assign({},env,{ciphertext:'!!!'});

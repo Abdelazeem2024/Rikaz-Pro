@@ -30,13 +30,17 @@ test('external#2 cost:null line is estimable like legacy when estimate on, exclu
  const e=led(b,{estimateLegacyCost:true}).total;
  assert.equal(e.cost,600); assert.equal(e.estimatedLines,1); assert.equal(e.grossProfit,400);});
 
-test('external#3 invoice with no delegate goes to بلا مندوب, moving client does not move old profit',()=>{
+test('external#3/item14 unstamped follows client delegate; frozen-none stays بلا مندوب after move',()=>{
  const b=base(); b.invoices=[inv([line(100,10,100,60)],1000,{delegateId:null})];
  let l=led(b);
- assert.equal(l.delegates.find(r=>r.name==='بلا مندوب').grossProfit,400);
- assert.equal(l.delegates.find(r=>r.delegateId===10).grossProfit,0);
+ assert.equal(l.delegates.find(r=>r.delegateId===10).grossProfit,400,'unstamped in-memory: one attribution = client delegate');
  b.clients[0].delegateId=11; l=led(b);
+ assert.equal(l.delegates.find(r=>r.delegateId===11).grossProfit,400,'unstamped follows current client delegate until import stamps it');
+ const f=base(); f.invoices=[inv([line(100,10,100,60)],1000,{delegateId:null,delegateFrozenNone:true})];
+ l=led(f);
  assert.equal(l.delegates.find(r=>r.name==='بلا مندوب').grossProfit,400);
+ f.clients[0].delegateId=11; l=led(f);
+ assert.equal(l.delegates.find(r=>r.name==='بلا مندوب').grossProfit,400,'frozen-none never moves');
  assert.equal(l.delegates.find(r=>r.delegateId===11).grossProfit,0);});
 
 test('external#5 cash refunded carried separately for net-sales label',()=>{

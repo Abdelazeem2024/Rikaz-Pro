@@ -362,7 +362,7 @@ test('static wiring: matrix surfaces, triple naming, standalone expenses, no bar
     assert.ok(html.includes('function ' + gen) || html.includes('async function ' + gen), gen);
   assert.match(html, /id="page-expenses"/);
   assert.match(html, /id="sb-expenses"/);
-  assert.match(html, /expenses:\(\)=>\{ acctRenderPage\(\); \}/);
+  assert.match(html, /expenses:\(\)=>acctRenderPage\(\),/);
   assert.match(html, /id="rpanel-expensesrep"/);
   assert.match(html, />إضافة صنف<\/button>/);
   assert.ok(html.includes('مرتجعات إجمالية'));

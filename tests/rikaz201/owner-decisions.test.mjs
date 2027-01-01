@@ -40,8 +40,8 @@ test('export/backup filename = date + time everywhere',()=>{
   const {localDateTimeStr}=new Function(seg('const localDateStr','// يجمع كل بيانات')
     +';return{localDateTimeStr};')();
   assert.equal(localDateTimeStr(new Date(2027,0,1,7,44,26)),'2027-01-01_074426');
-  assert.ok(html.includes("const filename=((encrypted&&!_plainNoPw)?'rikaz_encrypted_backup_':'rikaz_backup_')+localDateTimeStr()+'.json'"));
-  assert.ok(html.includes("let filename='rikaz_auto_backup_'+localDateTimeStr()+'.json'"));
+  assert.ok(html.includes("const filename=((encrypted&&!_plainNoPw)?'rikaz_encrypted_backup_':'rikaz_backup_')+localDateTimeStr()+(_plainNoPw?'_plain':'')+'.json'"));
+  assert.ok(html.includes("let filename='rikaz_auto_backup_'+localDateTimeStr()+(_plan.mode==='plain-complete'?'_plain':'')+'.json'"),'auto name date+time, plain copy named _plain');
   assert.ok(html.includes("'rikaz_corrupt_rows_'+localDateTimeStr()"));
   assert.ok(html.includes("'rikaz_good_rows_'+localDateTimeStr()"));
   assert.ok(!html.includes("rikaz_backup_'+localDateStr()"),'no date-only export name remains');
@@ -51,7 +51,7 @@ test('no program password: message, then save/export proceed normally plain',()=
   const exp=seg('async function _exportData(encrypted)','function preImportBackupName');
   assert.ok(exp.includes('_plainNoPw=true'),'plain fallback set');
   assert.ok(exp.includes('لا كلمة مرور للبرنامج — التصدير المشفّر يحتاج كلمة مرور'),'message shown');
-  assert.ok(exp.includes("saveDialogStreamed(filename,data,(encrypted&&!_plainNoPw)?_pwRecord:null)"),'file written');
+  assert.ok(exp.includes("saveDialogMetaStreamed(filename,meta,(encrypted&&!_plainNoPw)?_pwRecord:null)"),'file written (B9 streamed)');
   assert.ok(exp.includes('JSON كامل غير مشفّر — لا كلمة مرور للبرنامج'),'success names plain honestly');
   assert.ok(!exp.includes("showToast('❌ '+NO_PROGRAM_PW_MSG)"),'no hard refusal remains');
   // daily backup + import already normal without password
@@ -111,7 +111,7 @@ test('WhatsApp invoice ON: buttons, stored record, PNG+PDF, stale refused, no co
   assert.ok(html.includes('id="waPreview"')&&html.includes('id="waChatBtn"')&&html.includes('id="waImgBtn"'));
   const share=seg('async function waShareInvoice(','async function printFilteredInvoices');
   assert.ok(share.includes("idbGet('invoices'"),'stored record only');
-  assert.ok(share.includes('إجمالي الفاتورة')&&share.includes('المسدَّد')&&share.includes('المتبقي'));
+  assert.ok(share.includes('إجمالي الفاتورة')&&share.includes('المسدَّد')&&share.includes('رصيد العميل بعد الفاتورة')&&share.includes('صافي − مدفوع عليها'));
   assert.ok(!/cost|profit|تكلفة|ربح/i.test(share),'never cost/profit');
   assert.ok(html.includes('الفاتورة تغيّرت — أغلق وأعد فتح واتساب'),'stale invoice refused');
   assert.ok(html.includes('لا رقم صالح للعميل — أرسل الصورة واختر المستلم'));

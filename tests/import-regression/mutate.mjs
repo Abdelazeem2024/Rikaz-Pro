@@ -17,7 +17,10 @@ const args = Object.fromEntries(process.argv.slice(2).map(a => {
 }));
 const APP_DIR = args.app || process.env.APP_DIR || path.resolve(HERE, '..', '..');
 const OUT = args.out || path.join(HERE, 'results');
-const WORK = path.join(OUT, 'tmp-mutations');
+// Case work dirs are named by case id only, so two mutate processes sharing
+// one WORK tree delete each other's live case dirs (rmSync in tmpDirFor) and
+// corrupt verdicts. Isolate per shard (and per process when unsharded).
+const WORK = path.join(OUT, 'tmp-mutations' + (args.shard ? '-shard-' + String(args.shard).split('/')[0] : '-' + process.pid));
 fs.mkdirSync(WORK, { recursive: true });
 
 const indexText = fs.readFileSync(path.join(APP_DIR, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
@@ -282,7 +285,7 @@ const MUTATIONS = [
     id: 'M19', name: 'the pre-import copy overwrites the daily auto-backup again',
     target: 'D5', guard: 'the pre-import copy is a separate, uniquely named file',
     transform: replaceOnce(
-      "  const filename=preImportBackupName();",
+      "  const filename=preImportBackupName(new Date(),!_pwRecord);",
       "  const filename='rikaz_auto_backup_'+localDateStr()+'.json';"),
   },
   {
@@ -295,13 +298,21 @@ const MUTATIONS = [
   {
     id: 'M21', name: 'the backup stops checking store counts before writing',
     target: 'L1', guard: 'no backup is written from a store read that does not match the database',
-    // The count check now lives in buildBackupData (shared by the manual export), so the defect has to
-    // remove it where it actually runs, otherwise the mutation only disables a redundant second copy.
+    // Three layers check counts now: buildBackupData's readStore cross-check
+    // (kv_count vs rows actually read), the streaming writer's recount
+    // (seen vs expectCount), and autoBackupRun's badCounts. The defect must
+    // remove all of them, where they actually run, or a surviving layer
+    // refuses the backup and the guard passes (M21 survived three times:
+    // stale anchor, then defense in depth twice).
     transform: (html) => replaceOnce(
-      "      if(n>0 && got===0) missing.push(st+' (قراءة فاضية — '+n+' صف في القاعدة)');",
-      "      if(false) missing.push(st+' (mutation: empty-read check removed)');")(replaceOnce(
+      "  if(expectCount!==undefined&&seen!==expectCount)",
+      "  if(false) /* mutation: streaming recount removed */")(replaceOnce(
+      "      if(typeof n==='number'&&n!==rawCount)",
+      "      if(false) /* mutation: buildBackupData count cross-check removed */")(replaceOnce(
+      "      if(raw>0 && counts[st]===0) badCounts.push(st+' (قراءة فاضية — '+raw+' صف في القاعدة)');",
+      "      if(false) badCounts.push(st+' (mutation: empty-read check removed)');")(replaceOnce(
       "    if(badCounts.length) throw new Error('لم تُكتب النسخة: قراءة المخازن غير متطابقة — '+badCounts.join('، ')\n      +'\\nلو السبب سجلات تالفة، استخدم «إصلاح السجلات التالفة» في تنبيه «بيانات تحتاج مراجعة» (يصدّرها ثم يحذفها) ثم أعد المحاولة');",
-      "    /* mutation: count check removed */")(html)),
+      "    /* mutation: count check removed */")(html)))),
   },
   {
     id: 'M22', name: 'the user message names the project file again',
@@ -325,10 +336,10 @@ const MUTATIONS = [
     // it would appear if the whole fix were reverted needs both edits.
     transform: compose(
       replaceOnce(
-        "    let filename='rikaz_auto_backup_'+localDateTimeStr()+'.json';",
+        "    let filename='rikaz_auto_backup_'+localDateTimeStr()+(_plan.mode==='plain-complete'?'_plain':'')+'.json'; // Claude 1.3.48 #5: plain auto copy says so in its name",
         "    let filename='rikaz_auto_backup_'+today+'.json';"),
       replaceOnce(
-        "        let n=0;\n        do{\n          n++;\n          const d2=new Date(Date.now()+n*1000);\n          const q2=x=>String(x).padStart(2,'0');\n          filename='rikaz_auto_backup_'+today+'_'+q2(d2.getHours())+q2(d2.getMinutes())+q2(d2.getSeconds())+'.json';\n        }while(existing.includes(filename));",
+        "        let n=0;\n        do{\n          n++;\n          const d2=new Date(Date.now()+n*1000);\n          const q2=x=>String(x).padStart(2,'0');\n          filename='rikaz_auto_backup_'+today+'_'+q2(d2.getHours())+q2(d2.getMinutes())+q2(d2.getSeconds())+(_plan.mode==='plain-complete'?'_plain':'')+'.json';\n        }while(existing.includes(filename));",
         "        let n=0;\n        /* mutation: the taken name is kept instead of getting a timed one */")),
   },
   {
@@ -795,8 +806,8 @@ const MUTATIONS = [
     id: 'M93', name: 'the shared fresh-balance aggregation rebuilds with the full return total and writes it into the balances',
     target: 'T21', guard: 'the boot health check does not change the balance',
     transform: replaceOnce(
-      "counts.returns++;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+retNet(ret));",
-      "counts.returns++;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+n2(ret.total));"),
+      "counts.returns++;\n    if(!_dated(ret)) return _;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+retNet(ret));",
+      "counts.returns++;\n    if(!_dated(ret)) return _;\n    const b=ensure(ret.clientId);\n    b.returns=n2(b.returns+n2(ret.total));"),
   },
   {
     id: 'M94', name: 'opening a return leaves the cash field empty, so re-saving zeroes the refund',
@@ -1446,18 +1457,20 @@ const MUTATIONS = [
     id: 'M191', name: 'the save confirmation claims the excess is held on this invoice again',
     target: 'T71', guard: 'the save confirmation names the excess entering the client balance',
     transform: replaceOnce(
-      "const excessMsg=paidOnNew>net?` | زيادة عن الفاتورة دخلت رصيد العميل: ${fmt(n2(paidOnNew-net))} | المتبقي بعد الفاتورة: ${fmt(n2(_prevBal+net-paidOnNew))}`:'';",
+      "const excessMsg=paidOnNew>net?` | زيادة عن الفاتورة دخلت رصيد العميل: ${fmt(n2(paidOnNew-net))} | رصيد العميل بعد الفاتورة: ${fmt(n2(_prevBal+net-paidOnNew))}`:'';",
       "const excessMsg=paidOnNew>net?` | زيادة محتفظ بها على هذه الفاتورة فقط: ${fmt(n2(paidOnNew-net))}`:'';"),
   },
   {
     id: 'M192', name: 'the statement prints a dd-mm-yyyy settlement date as stored instead of normalising it',
     target: 'T71', guard: 'a settlement stored with a dd-mm-yyyy date prints as yyyy-mm-dd',
-    // rewritten 2026-12-17: the old transform deleted the period end date from periodTxt, which is the period
-    // header, not the settlement date. T71 asserts the settlement date and never the period range, so the
-    // mutation applied and the case passed. This one prints the stored date where the normalised one belongs.
+    // Printing ${st.date} raw no longer breaks anything: finSummary ->
+    // acctFinancierLedger normalises settlement dates in place before the
+    // statement is built, so the raw print is already ISO (M192 survived).
+    // Break the normaliser every printed date goes through instead: dTxt
+    // stops converting dd-mm-yyyy, so the settlement block prints it raw.
     transform: replaceOnce(
-      "<b>\u{1F3C1} \u062A\u0635\u0641\u064A\u0629 \u0628\u062A\u0627\u0631\u064A\u062E ${dTxt(st.date)}</b>",
-      "<b>\u{1F3C1} \u062A\u0635\u0641\u064A\u0629 \u0628\u062A\u0627\u0631\u064A\u062E ${st.date}</b>"),
+      "  const iso=date.replace(/^(\\d{2})-(\\d{2})-(\\d{4})$/, '$3-$2-$1');",
+      "  const iso=date; /* mutation: dd-mm-yyyy no longer normalised for print */"),
   },
   {
     id: 'M194', name: 'the mandatory adjustment reason is skipped',
@@ -2564,7 +2577,7 @@ const MUTATIONS = [
     id: 'MR95', name: 'the audit stops naming the records whose date cannot be read',
     target: 'ST19', guard: 'the audit names the one unreadable date',
     transform: replaceOnce(
-      "    for(const r of await idbAll(st)) if(!isoDate(r.date)) out.push({store:st, id:r.id, num:r.num, date:r.date});",
+      "    for(const r of await idbAll(st)) if(!isoDate(r.date)) out.push({store:st, id:r.id, num:r.num, date:r.date, clientId:r.clientId});",
       "    for(const r of await idbAll(st)) void r;"),
   },
   {
@@ -3722,10 +3735,10 @@ const REPOINTED_123 = {
   "M97": { transform: compose(
       replaceOnce("      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),label,'—','—','—','—',n2(-adjNet(d)));", "      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),label,'—','—','—','—',n2(-n2(d.amount)));"),
       replaceOnce("        +(inc?'زيادة':(d.kind==='discount'?'خصم (قديم)':'خصم'))", "        +('خصم') /* mutation: increase labelled as deduction */")) },
-  "M98": { transform: replaceOnce("      }else rows+=saleLine(dTxt(d.date),billNo,'فاتورة بيع','—','—','—','—',n2(d.net),true);", "      }else rows+=saleLine(dTxt(d.date),billNo,'فاتورة بيع','—','—','—','—',0,true);") },
+  "M98": { transform: replaceOnce("      }else rows+=saleLine(dTxt(d.date),billNo,_stmDocLabel('invoice',d),'—','—','—','—',n2(d.net),true);", "      }else rows+=saleLine(dTxt(d.date),billNo,_stmDocLabel('invoice',d),'—','—','—','—',0,true);") },
   "M99": { transform: replaceOnce("        const splits=acctSplitExact(cash,items.map(it=>n2(it.total)));", "        const splits=items.map(()=>0); /* mutation: gross in the credit column */") },
   "M100": { transform: replaceOnce("          cash?'مسترد نقدًا '+fmt(cash):'—','—','—','—',n2(-retNet(d)));", "          cash?'مسترد نقدًا '+fmt(cash):'—','—','—','—',0);") },
-  "M101": { transform: replaceOnce("          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),\n          n2(it.total),ix===items.length-1); });", "          ix===0?'فاتورة بيع':'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),\n          n2(n2(it.total)+1),ix===items.length-1); });") },
+  "M101": { transform: replaceOnce("          ix===0?_stmDocLabel('invoice',d):'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),\n          n2(it.total),ix===items.length-1); });", "          ix===0?_stmDocLabel('invoice',d):'',esc(it.prodName||'—'),fmtQty(it.qty),fmt(it.price),fmt(it.total),\n          n2(n2(it.total)+1),ix===items.length-1); });") },
   "M102": { transform: replaceOnce("      +'</tbody><tfoot><tr><td>الرصيد الختامي كما في نهاية الفترة</td><td colspan=\"2\"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'", "      +'</tbody><tfoot><tr><td>الرصيد الختامي كما في نهاية الفترة</td><td colspan=\"2\"><b>'+fmt(row.netSales)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'") },
   "M103": { transform: replaceOnce("    const rem=clRemain(cl.id), dl=C.delegates.find(d=>acctSameId(d.id,cl.delegateId));", "    const rem=n2(-clRemain(cl.id)), dl=C.delegates.find(d=>acctSameId(d.id,cl.delegateId));") },
   "M104": { transform: replaceOnce("    if(cl&&cl.blacklisted){ if(r>0)frozenDebit=n2(frozenDebit+r); else frozenCredit=n2(frozenCredit-r); }", "    if(cl&&cl.blacklisted){ if(r>0){frozenDebit=n2(frozenDebit+r);debt=n2(debt+r);} else {frozenCredit=n2(frozenCredit-r);credit=n2(credit-r);} }") },
@@ -3739,10 +3752,10 @@ const REPOINTED_123 = {
       replaceOnce("  live.forEach(r=>Object.keys(buckets).forEach(k=>buckets[k]=n2(buckets[k]+r.buckets[k])));", "  live.forEach(r=>Object.keys(buckets).forEach(k=>buckets[k]=n2(buckets[k]+r.buckets[k]))); buckets.d0_30=n2(Math.max(0,n2(buckets.d0_30+live.reduce((s,r)=>s+Math.min(0,r.balance),0))));")) },
   "M114": { name: "the invoice export carries the stored remain instead of recomputing net minus paid", guard: "the CSV remain column carries net minus paid (recomputed in export)", transform: replaceOnce("      const _rem=n2(n2(i.net)-n2(i.paid));", "      const _rem=n2(i.remain);") },
   "M115": { transform: replaceOnce("  document.getElementById('adjAfterBal').value = fmt(clRemain(acctId(document.getElementById('adjClId').value)||0) - ((document.getElementById('adjKind')||{}).value==='increase' ? -n2(parseFloat(document.getElementById('adjAmount').value)||0) : n2(parseFloat(document.getElementById('adjAmount').value)||0)));", "  document.getElementById('adjAfterBal').value = fmt(clRemain(acctId(document.getElementById('adjClId').value)||0) - n2(parseFloat(document.getElementById('adjAmount').value)||0));") },
-  "M117": { transform: replaceOnce("return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',dl?dl.name:(r.delegateId?'مندوب يتيم ('+r.delegateId+')':'بلا مندوب'),r.total,retNet(r),", "return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',dl?dl.name:(r.delegateId?'مندوب يتيم ('+r.delegateId+')':'بلا مندوب'),n2(r.total+1),retNet(r),") },
+  "M117": { transform: replaceOnce("return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',acctDelegateLabel(r,cl,C.delegates),r.total,retNet(r),", "return [(r.prefix||'RET')+'-'+r.num,r.manualInvoiceRef||'',r.date,cl?cl.name:('عميل يتيم ('+r.clientId+')'),r.route||'—',acctDelegateLabel(r,cl,C.delegates),n2(r.total+1),retNet(r),") },
   "M118": { transform: replaceOnce("    +'<td>'+fmt(shown.comm)+'</td><td>'+fmt(shown.payable)+'</td></tr></tfoot></table>'\n    +'<div>النسبة بلقطة المستند", "    +'<td>'+fmt(n2(shown.comm+1))+'</td><td>'+fmt(shown.payable)+'</td></tr></tfoot></table>'\n    +'<div>النسبة بلقطة المستند") },
   "M119": { transform: replaceOnce("    +'<div>مرتجعات إجمالية <b>'+fmt(led.total.returnsGross)+'</b> = مرتجعات مخصومة من الرصيد <b>'+fmt(led.total.retDeducted)", "    +'<div>مرتجعات إجمالية <b>'+fmt(n2(led.total.returnsGross+1))+'</b> = مرتجعات مخصومة من الرصيد <b>'+fmt(led.total.retDeducted) /* mutation: report total one pound high */") },
-  "M120": { transform: replaceOnce("  await idbDel('adjustments', id);\n  await rebuildClientBAL(rec.clientId);", "  await idbDel('adjustments', id);\n  /* mutation: balance not rebuilt */") },
+  "M120": { transform: replaceOnce("  await idbAtomicSingle([_trashPutOp('adjustment',rec),\n    {op:'delete',store:'adjustments',key:String(rec.id)}],'حذف تسوية لسلة المحذوفات');\n  await rebuildClientBAL(rec.clientId);", "  await idbAtomicSingle([_trashPutOp('adjustment',rec),\n    {op:'delete',store:'adjustments',key:String(rec.id)}],'حذف تسوية لسلة المحذوفات');\n  /* mutation: balance not rebuilt */") },
   "M121": { transform: replaceOnce("  await rebuildClientBAL(ret.clientId);\n  showToast('✅ تم حذف المرتجع — تم استعادة الرصيد');", "  /* mutation: balance not rebuilt */\n  showToast('✅ تم حذف المرتجع — تم استعادة الرصيد');") },
   "M123": { transform: replaceOnce("  BAL.forEach((b,cid)=>{\n    if(cid===null||cid===undefined||cid==='') return; // ACCT184-1 standalone other income", "  BAL.forEach((b,cid)=>{\n    if(!(n2(b.sales)>0)) return; /* mutation: card walks invoices */\n    if(cid===null||cid===undefined||cid==='') return; // ACCT184-1 standalone other income") },
   "M124": { transform: replaceOnce("  const bucketOf=age=>age<=30?'d0_30':age<=60?'d31_60':age<=90?'d61_90':'d90p';", "  const bucketOf=age=>age<=29?'d0_30':age<=60?'d31_60':age<=90?'d61_90':'d90p';") },
@@ -3769,7 +3782,7 @@ const REPOINTED_123 = {
   "M161": { transform: replaceOnce("    const _san=b1SanitizeSettings(data.settings||{},C.settings,_completeFile,{applySecrets:_applySecrets,applyDeviceSettings:_applySecrets});\n    const newSettings=_san.settings;", "    const _san=b1SanitizeSettings(data.settings||{},C.settings,_completeFile,{applySecrets:_applySecrets,applyDeviceSettings:_applySecrets});\n    const newSettings=_san.settings;\n    if(_fileHash) newSettings.adminPassHash=_fileHash; /* mutation: legacy file hash adopted */") },
   "M162": { transform: replaceOnce("    addRetRow(it.prodId, it.prodName||it.name||'', (left>0?left:0), n2(it.price||0), it.itemType||'', inv.id, ix, '', 'ok', it.lineId||('L'+inv.id+'-'+(ix+1)));", "    addRetRow(it.prodId, it.prodName||it.name||'', (left>0?left:0), n2((C.products.find(p=>acctSameId(p.id,it.prodId))||{}).price||0), it.itemType||'', inv.id, ix, '', 'ok', it.lineId||('L'+inv.id+'-'+(ix+1)));") },
   "M164": { transform: compose(
-      replaceOnce("function esc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }", "function esc(v){ return String(v==null?'':v); } /* mutation: escaping removed */"),
+      replaceOnce("function esc(v){ return String(v==null?'':v).replace(/[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u180E\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFEFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }", "function esc(v){ return String(v==null?'':v); } /* mutation: escaping removed */"),
       replaceOnce("    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+esc(pr.name)+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'", "    return '<tr><td>'+esc(pr.id)+'</td><td><b>'+pr.name+'</b></td><td>'+esc(pr.itemType||'—')+'</td><td>'+esc(pr.unit||'—')+'</td>'")) },
   "M165": { transform: replaceOnce("    return`<tr><td style=\"color:var(--td);font-size:.78rem\">${esc(dl.id)}</td><td><b>${esc(dl.name)}</b>", "    return`<tr><td style=\"color:var(--td);font-size:.78rem\">${esc(dl.id)}</td><td><b>${dl.name}</b>") },
   "M166": { transform: replaceOnce("<td class=\"pr-hide-narrow\">${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}</td>", "<td class=\"pr-hide-narrow\">${it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—'}</td>") },
@@ -3900,7 +3913,7 @@ const REPOINTED_123 = {
   "M355": { transform: replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')") },
   "M356": { transform: replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')") },
   "M360": { transform: replaceOnce("  document.getElementById('s1').innerHTML=fmt(led.total.sales)+'<span> جنيه</span>'+_blNote;", "  document.getElementById('s1').innerHTML=fmt(led.total.paid)+'<span> جنيه</span>'+_blNote;") },
-  "M362": { transform: replaceOnce("    if(el) el.textContent='فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;", "    if(el) el.textContent='فواتير: '+(ic-1)+' | مرتجعات: '+(rc-1)+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;") },
+  "M362": { transform: replaceOnce("    const txt='فواتير: '+ic+' | مرتجعات: '+rc+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;", "    const txt='فواتير: '+(ic-1)+' | مرتجعات: '+(rc-1)+' | عملاء: '+C.clients.length+' | أصناف: '+C.products.length;") },
   "M364": { transform: replaceOnce("  const count=aging.overdueRows.length;", "  const count=aging.overdueRows.length+aging.frozenRows.filter(r=>r.balance>0&&r.overdueAge>90).length;") },
   "M367": { transform: replaceOnce("async function pwNoteFail(){\n  try{\n    const next=await settingsPatch(latest=>{", "async function pwNoteFail(){\n  window.__pwFails=(window.__pwFails||0)+1; return window.__pwFails;\n  try{\n    const next=await settingsPatch(latest=>{") },
   "M368": { transform: replaceOnce("      }else _stampState = !_sig ? 'unsigned'\n        : (_sig===backupSignStamp(data.integrity) ? 'own' : 'foreign');", "      }else _stampState = 'own';") },
@@ -3927,7 +3940,7 @@ const REPOINTED_123 = {
   "M396": { transform: replaceOnce("  const settingsForBackup=Object.assign({},savedSettings);", "  const settingsForBackup=Object.assign({},C.settings);") },
   "M397": { transform: replaceOnce("      data.localState[k]=v; }", "      if(v.length<=200000) data.localState[k]=v; } /* mutation: large local key dropped silently */") },
   "M401": { transform: replaceOnce("      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>days,", "      overdue:!frozen&&balance>0&&overdueAge!==null&&overdueAge>=days,") },
-  "M405": { transform: replaceOnce("      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(pfx)}-${esc(i.num)}</td>", "      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(C.settings.invPrefix||'INV')}-${esc(i.num)}</td>") },
+  "M405": { transform: replaceOnce("      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(pfx)}-${esc(i.num)}${_edited}</td>", "      return`<tr><td style=\"font-weight:700;color:var(--gb)\">${esc(C.settings.invPrefix||'INV')}-${esc(i.num)}${_edited}</td>") },
   "M406": { transform: replaceOnce("      itemType:row.querySelector('.ir-itype')?.value||'',\n      unit,", "      itemType:row.querySelector('.ir-itype')?.value||'',\n      unit:'', /* mutation: unit not frozen on line */") },
   "M407": { transform: replaceOnce("    _editInvId=null; _invEditBase=null; _invEditStamp=null;\n    showAlert('invOk','as','✅ تم تحديث الفاتورة بنجاح');", "    showAlert('invOk','as','✅ تم تحديث الفاتورة بنجاح');") },
   "M1": { transform: compose(
@@ -3977,13 +3990,13 @@ const REPOINTED_123 = {
       replaceOnce("    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }\n    _retEditId=null;", "    if(btn){ btn.textContent='💾 حفظ المرتجع'; btn.dataset.actClick='53'; btn.onclick=null; }\n    _retEditId=retObj.id;"),
       replaceOnce("    _lastSavedRet=retObj;", "    _lastSavedRet=retObj; _retEditId=retObj.id;")) },
   "M312": { transform: compose(
-      replaceOnce("              cell(a.balanceBefore),cell(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>cell(a[k]))];", "              String(a.balanceBefore),String(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>cell(a[k]))];")) },
+      replaceOnce("              cell(a.balanceBefore),cell(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>extraCell(a,k))];", "              String(a.balanceBefore),String(a.balanceAfter),isoTime(a.createdAt),cell(a.id),cell(a.clientId),cell(a.delegateId),...extra.map(k=>cell(a[k]))];")) },
   "M315": { fileBreak: ["version.mjs", "  const bad = found.filter(([, v]) => v !== version);\n  for (const [rel, v] of found) console.log((v === version ? '✅ ' : '❌ ') + rel + ': ' + v + (v === version ? '' : ' ≠ ' + version));\n  if (bad.length) {", "  const bad = [];\n  for (const [rel, v] of found) console.log((v === version ? '✅ ' : '❌ ') + rel + ': ' + v + (v === version ? '' : ' ≠ ' + version));\n  if (false) {"] },
   "M357": { transform: compose(
       replaceOnce("    if(fileVer>BACKUP_FORMAT_VERSION) throw new Error('الملف من إصدار أحدث من البرنامج (version: '+fileVer+') — حدّث البرنامج ثم أعد المحاولة');", "    if(false) throw new Error('الملف من إصدار أحدث من البرنامج');"),
       replaceOnce("      if(data.version>BACKUP_FORMAT_VERSION) throw new Error('الملف من إصدار أحدث — حدّث البرنامج أولًا');", "      if(false) throw new Error('الملف من إصدار أحدث');"),
-      replaceOnce("    const _completeFile=fileVer>=11;", "    const _completeFile=fileVer>=11&&fileVer<=BACKUP_FORMAT_VERSION;"),
-      replaceOnce("    if(typeof data.integrity==='string'){", "    if(fileVer>BACKUP_FORMAT_VERSION){ data.version=BACKUP_FORMAT_VERSION; }\n    if(typeof data.integrity==='string'){")) },
+      replaceOnce("    const _completeFile=fileVer>=11&&!_rawRepair; // rikaz216 forensic: absent stores/localState keep device rows, never wiped", "    const _completeFile=fileVer>=11&&!_rawRepair&&fileVer<=BACKUP_FORMAT_VERSION;"),
+      replaceOnce("    else if(typeof data.integrity==='string'){", "    else if(fileVer>BACKUP_FORMAT_VERSION){ data.version=BACKUP_FORMAT_VERSION; }\n    else if(typeof data.integrity==='string'){")) },
   "M373": { transform: compose(
       replaceOnce("  for(const cn of counters)\n    ops.push({store:'counters',op:'put',key:cn,data:{id:cn,value:cn==='nextInvNum'?1001:1}});", "  /* mutation: counter rows not restored after wipe */"),
       replaceOnce("async function counterGet(name){\n  try{ const row=await idbGet('counters',name); if(row && Number.isFinite(Number(row.value))) return Number(row.value); }catch(e){}\n  return Number(C.settings[name])||1;\n}", "async function counterGet(name){ return 1; }")) },
@@ -4001,7 +4014,7 @@ const REPOINTED_123 = {
       replaceOnce("    if(cash>n2(ret.total)+0.004) problems.push(label+': النقد المردود أكبر من إجمالي المرتجع');", "    /* mutation: consumption cash cap removed */"),
       replaceOnce("    if(n2(outBefore+cash)>n2(paidCap)+0.004)", "    if(false)")) },
   "MR23": { transform: compose(
-      replaceOnce("function esc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }", "function esc(v){ return String(v==null?'':v); } /* mutation: company name unescaped */")) },
+      replaceOnce("function esc(v){ return String(v==null?'':v).replace(/[\\u0000-\\u001F\\u007F-\\u009F\\u00AD\\u061C\\u180E\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFEFF]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;'); }", "function esc(v){ return String(v==null?'':v); } /* mutation: company name unescaped */")) },
   "MR53": { transform: compose(
       replaceOnce("  if(_cl&&_cl.blacklisted) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');", "  /* mutation: frozen guard removed */"),
       replaceOnce("  if(!confirm(_msg)) return;", "  if(false) return;")) },
@@ -4085,7 +4098,7 @@ for (const r of RETIRED_123) {
 // equivalent guard (exactly one occurrence, script-verified) or strengthened
 // by composing removal of the second validation layer. No mutation removed.
 const REPOINTED_136 = {
-  "M3": { transform: replaceOnce("(curRaw[st]||[]).forEach(r=>{ if(!keep.has(String(r.id))&&!_knownCounter(r)) ops.push({op:'delete',store:st,key:r.id}); });", "/* mutation: deletes dropped */") },
+  "M3": { transform: replaceOnce("        for(const r of (curRaw[st]||[]))\n          if(!keep.has(String(r.id))&&!_knownCounter(r))\n            await _pushOp({op:'delete',store:st,key:r.id});", "        /* mutation: deletes dropped */") },
   "M4": { name: "the staged atomic write is replaced by row-by-row writes (the naive backend mode no longer reaches the import path)", guard: "every data store is byte-identical to before the import", transform: replaceOnce("  const token=await invoke('kv_atomic_begin',{});", "  for(const o of ops){ if(o.op==='put') await invoke('kv_put',{store:o.store,id:String(o.key!==undefined?o.key:o.data.id),data:JSON.stringify(o.data)}); else await invoke('kv_delete',{store:o.store,id:String(o.key)}); } _bumpData(ops.map(o=>o.store)); _bookCachePatch(ops); return; /* mutation: row-by-row, no transaction */\n  const token=await invoke('kv_atomic_begin',{});") },
   "M5": { name: "balance rebuild ignores customer adjustments (SQL aggregate path and the fallback alike)", transform: compose(
       replaceOnce("BAL.set(k,{sales:n2(r.sales),paid:n2(r.paid),returns:n2(r.returns),\n          adjustments:n2(r.adjustments),cashRefunded:n2(r.cashRefunded)", "BAL.set(k,{sales:n2(r.sales),paid:n2(r.paid),returns:n2(r.returns),\n          adjustments:0,cashRefunded:n2(r.cashRefunded)"),
@@ -4111,7 +4124,11 @@ const REPOINTED_136 = {
       replaceOnce("      if(revCount.get(k)>1)\n        out.push(label+': مستند عكسي مكرر لنفس الأصل ('+String(r.reversalOf)+') — الأصل أُلغي أكثر من مرة، احذف التكرار يدويًا من النسخة');", "      /* mutation: duplicate reversals not named (book check) */"),
       replaceOnce("async function idbAtomic(ops) {\n  _dbWritable();", "async function idbAtomic(ops) {\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the transaction trusted, last wins */\n  _dbWritable();"),
       replaceOnce("async function idbAtomicSingle(ops,label){\n  if(!ops.length) return;", "async function idbAtomicSingle(ops,label){\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the staged write trusted, last wins */\n  if(!ops.length) return;")) },
-  "M10": { name: "both atomic writes stop being atomic (row-by-row instead of one transaction, incl. the staged import path)", transform: compose(
+  // The staged import (idbStage*) bypasses both app transforms below: its
+  // ops live in the Rust stage, so row-by-row there is the backend's naive
+  // commit (no transaction). Without it H3's failure hook still rolls back
+  // and M10 survives (1.3.49).
+  "M10": { name: "both atomic writes stop being atomic (row-by-row instead of one transaction, incl. the staged import path)", backendOpts: { atomicMode: 'naive' }, transform: compose(
       replaceOnce("  await invoke('kv_atomic', { ops: rustOps });", "  for (const o of rustOps) { if (o.op === 'put') await invoke('kv_put', { store: o.store, id: o.id, data: o.data }); else await invoke('kv_delete', { store: o.store, id: o.id }); }"),
       replaceOnce("  const token=await invoke('kv_atomic_begin',{});", "  for(const o of ops){ if(o.op==='put') await invoke('kv_put',{store:o.store,id:String(o.key!==undefined?o.key:o.data.id),data:JSON.stringify(o.data)}); else await invoke('kv_delete',{store:o.store,id:String(o.key)}); } _bumpData(ops.map(o=>o.store)); _bookCachePatch(ops); return; /* mutation: row-by-row, no transaction */\n  const token=await invoke('kv_atomic_begin',{});")) },
   "M18": { transform: compose(
@@ -4232,8 +4249,11 @@ const REPOINTED_148 = {
       replaceOnce("function foldBalanceTotals(rows){\n  const out=new Map();\n  const fields=['sales','paid','returns','adjustments','cashRefunded','opening'];", "function foldBalanceTotals(rows){\n  const out=new Map();\n  const fields=['sales','paid','returns','cashRefunded','opening']; /* mutation: adjustments dropped from the fold */"),
       replaceOnce("    b.adjustments=n2(b.adjustments+adjNet(a)); });", "    /* mutation: adjustments ignored (fallback) */ });")) },
   "M6": { transform: _dupAllLayers148() },
-  // paged raw read: rawCount replaces raw.length
+  // paged raw read: rawCount replaces raw.length; the streaming writer's
+  // recount (seen vs expectCount) is a third layer and must go too, or it
+  // refuses the backup and M21 survives (1.3.49)
   "M21": { transform: compose(
+      replaceOnce("  if(expectCount!==undefined&&seen!==expectCount)", "  if(false) /* mutation: streaming recount removed */"),
       replaceOnce("      if(typeof n==='number'&&n!==rawCount)\n        throw new Error('مخزن «'+st+'» فيه '+n+' صف لكن القراءة رجّعت '+rawCount+' — أُوقف بناء النسخة بدل نسخة ناقصة');", "      if(false) throw new Error('mutation: store count cross-check removed');"),
       replaceOnce("      if(raw>0 && counts[st]===0) badCounts.push(st+' (قراءة فاضية — '+raw+' صف في القاعدة)');", "      if(false) badCounts.push(st+' (mutation: empty-read check removed)');"),
       replaceOnce("    if(badCounts.length) throw new Error('لم تُكتب النسخة: قراءة المخازن غير متطابقة — '+badCounts.join('، ')", "    if(false) throw new Error('mutation: count check removed — '+badCounts.join('، ')")) },
@@ -4255,7 +4275,7 @@ const REPOINTED_148 = {
   // neither deduct nor increase. T22 now asserts that; the defect is
   // inventing an increase for it.
   "M95": { name: "a missing/unknown direction reads as an increase again (RK06 unknown invented)", guard: "an old row with no direction moves no balance until classified", transform: replaceOnce("  if(a.legacyKindUnknown||!['deduct','increase','discount','reversal'].includes(String(a.kind||''))) return 0;", "  if(a.legacyKindUnknown||!['deduct','increase','discount','reversal'].includes(String(a.kind||''))) return n2(-v); /* mutation: unknown kind invented as increase */") },
-  "M100": { transform: replaceOnce("      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',\n          '—','—','—','—',n2(-retNet(d)));", "      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',\n          '—','—','—','—',0); /* mutation: no-line return posts nothing */") },
+  "M100": { transform: replaceOnce("      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),_stmDocLabel('return',d),\n          '—','—','—','—',n2(-retNet(d)));", "      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),_stmDocLabel('return',d),\n          '—','—','—','—',0); /* mutation: no-line return posts nothing */") },
   "M102": { transform: replaceOnce("      +'</tbody><tfoot><tr><td>الرصيد الختامي'+(stmDid!==null?' (منسوب للمندوب)':'')+'</td><td colspan=\"2\"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'", "      +'</tbody><tfoot><tr><td>الرصيد الختامي'+(stmDid!==null?' (منسوب للمندوب)':'')+'</td><td colspan=\"2\"><b>'+fmt(row.netSales)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'") },
   "M118": { transform: replaceOnce("    +'<td>'+fmt(shown.paidNet)+'</td><td></td><td><b>'+fmt(shown.comm)+'</b></td></tr></tfoot></table>'", "    +'<td>'+fmt(shown.paidNet)+'</td><td></td><td><b>'+fmt(n2(shown.comm+1))+'</b></td></tr></tfoot></table>'") },
   // client-ledger apply() gained isFrozen; M133 counts in-period too,
@@ -4278,7 +4298,7 @@ const REPOINTED_148 = {
   // the other standing, so both copies are broken
   "M375": { transform: replaceAll("function localDayStr(d){ const x=d||new Date(); const p=n=>String(n).padStart(2,'0'); return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate()); }", "function localDayStr(d){ const x=d||new Date(); return x.toISOString().slice(0,10); } /* mutation: UTC day key */") },
   "M377": { transform: _dupAllLayers148() },
-  "M402": { transform: replaceOnce("<td style=\"color:${remCls(_rem)}\" title=\"متبقي هذه الفاتورة الآن (FIFO)\">${fmt(_rem)}</td>", "<td style=\"color:${remCls(clRemain(i.clientId))}\" title=\"الرصيد التراكمي\">${fmt(clRemain(i.clientId))}</td>") },
+  "M402": { transform: replaceOnce("<td style=\"color:${remCls(_rem)}\" title=\"متبقي الفاتورة الآن: التحصيلات والمرتجعات والتسويات تُخصَّص على الأقدم أولًا (FIFO)\">${fmt(_rem)}</td>", "<td style=\"color:${remCls(clRemain(i.clientId))}\" title=\"الرصيد التراكمي\">${fmt(clRemain(i.clientId))}</td>") },
   "MR2": { transform: compose(
       replaceOnce("        else if(!String(ret.exceptionReason||'').trim())\n          problems.push(label+': صنف '+pid+' لم يُبع لهذا العميل بلا سبب استثناء مكتوب');", "        else if(false)\n          problems.push(label+': صنف '+pid+' لم يُبع لهذا العميل بلا سبب استثناء مكتوب');"),
       replaceOnce("  if(_neverSold.length&&!_excReason){", "  if(false){ /* mutation: never-sold needs no reason */")) },
@@ -4299,7 +4319,10 @@ const REPOINTED_148 = {
   // CI230/M354-M356: the picker path parses chunked (importData -> b1ParseBackupChunked);
   // breaking only b1ParseBackupText left the real path refusing correctly, so the mutation
   // survived. Break BOTH parse paths: a corrupt file falls back to an empty valid backup.
+  // C2 is the empty file now: importData refuses size 0 by name before any
+  // parse, so that guard must break too or M354 survives (1.3.49)
   "M354": { transform: compose(
+      replaceOnce("  const file=event.target.files[0]; if(!file)return; if(file.size===0){ showToast('❌ الملف فارغ — لا توجد بيانات لاستيرادها، ولم يتغيّر شيء'); event.target.value=''; return; }", "  const file=event.target.files[0]; if(!file)return; /* mutation: empty file no longer refused at the picker */"),
       replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')"),
       replaceOnce("  }catch(e){ throw b1ChunkedParseError(e); }", "  }catch(e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; } /* mutation: corrupt file falls back to an empty backup (chunked path) */")) },
   "M355": { transform: compose(

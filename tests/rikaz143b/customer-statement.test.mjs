@@ -79,6 +79,15 @@ Object.entries({ stmType: 'detail', stmClId: '1', stmFrom: '2026-01-01',
   stmTo: '2026-12-31', stmDl: '' })
   .forEach(([id, v]) => { documentStub.getElementById(id).value = v; });
 
+// rikaz213: detailed statement mine() keys invoices/clients with acctKey
+// and attributes via acctDocDelegate/acctReturnAllocations (allocation
+// source, frozen-none respected) — extract the shipped core, no stubs.
+const isoDate = v => { if (!v) return null; const s = String(v).trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null; };
+const core213 = new Function('n2', 'isoDate', 'retNet', 'adjNet',
+  seg('/*B25-CORE-START*/', '/*B25-CORE-END*/')
+  + ';return {acctKey,acctDocDelegate,acctReturnAllocations};')(n2, isoDate, retNet, adjNet);
+
 const src = [
   seg('function custDisplayName(name){', 'function waReportText'),
   seg('function stmBreakdown(row){', '// note18'),
@@ -90,6 +99,7 @@ const app = new Function(
   'acctClientLedger', 'acctSplitExact', 'acctCondition', 'retNet', 'adjNet',
   'coName', 'coHeadSubHtml', 'repDlLabel', 'remLabel', 'defaultPeriod',
   '_rangeRefusal', 'showToast', 'waSnapSet', 'waPeriodLabel',
+  'acctKey', 'acctDocDelegate', 'acctReturnAllocations',
   src + ';return {showStatement};')(
   n2, esc, fmt, v => String(v), v => esc(String(v || '—')),
   (f, t) => f && t ? `من ${f} إلى ${t}` : 'كل الفترات',
@@ -109,7 +119,8 @@ const app = new Function(
   () => 'شركة الاختبار', () => '', () => '',
   v => v > 0 ? 'مدين' : v < 0 ? 'دائن (له)' : 'مسدد',
   () => ({ from: '2026-01-01', to: '2026-12-31' }), () => false,
-  () => {}, () => {}, (f, t) => `من ${f} إلى ${t}`);
+  () => {}, () => {}, (f, t) => `من ${f} إلى ${t}`,
+  core213.acctKey, core213.acctDocDelegate, core213.acctReturnAllocations);
 
 async function render(type = 'detail') {
   documentStub.getElementById('stmType').value = type;

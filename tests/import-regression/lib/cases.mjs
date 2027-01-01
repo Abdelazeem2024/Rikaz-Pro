@@ -386,7 +386,7 @@ function invalidCases() {
         return { unchanged: true, adopted };
       },
     },
-    mk('C2', 'empty file (0 bytes)', () => '', ['مقطوع وغير مكتمل','لم يتغيّر شيء']), // empty = truncated, named in Arabic like C3
+    mk('C2', 'empty file (0 bytes)', () => '', ['الملف فارغ','لم يتغيّر شيء']), // empty named as empty (held import review), not truncated
     mk('C3', 'truncated JSON', () => JSON.stringify(cur).slice(0, Math.floor(JSON.stringify(cur).length / 2)), ['مقطوع وغير مكتمل','لم يتغيّر شيء']), // named in Arabic, stronger than bare 'JSON'
     mk('C4', 'valid JSON that is not a backup object', () => '[]', 'ملف غير صالح'),
     mk('C5', 'a store present but not an array', () => JSON.stringify(seal({ ...cur, clients: { nope: true } })), 'ليست قائمة'),
@@ -967,6 +967,12 @@ function staticRustCases() {
           let armed=false, finThrows=0, countThrows=0;
           const _realAtomic=window.idbAtomic;
           window.idbAtomic=(...a)=>{ const p=_realAtomic(...a); p.then(()=>{armed=true;}); return p; };
+          // B9 staged import commits via idbStageCommit, not idbAtomic: arm on it too
+          if(typeof window.idbStageCommit==='function'){
+            const _realStageCommit=window.idbStageCommit;
+            window.idbStageCommit=(...a)=>{ const p=_realStageCommit(...a); p.then(()=>{armed=true;}); return p; };
+            window.__r061RestoreStage=()=>{ window.idbStageCommit=_realStageCommit; };
+          }
           if(typeof window.idbAtomicSingle==='function'){
             const _realSingle=window.idbAtomicSingle;
             window.idbAtomicSingle=(...a)=>{ const p=_realSingle(...a); p.then(()=>{armed=true;}); return p; };
@@ -984,6 +990,7 @@ function staticRustCases() {
           try{ await importText(JSON.stringify(file)); }catch(e){ err=String(e&&e.message||e); }
           window.idbAtomic=_realAtomic; window.idbCount=_realCount; window.finLoadAll=_realFinLoad;
           if(window.__r061RestoreSingle) window.__r061RestoreSingle();
+          if(window.__r061RestoreStage) window.__r061RestoreStage();
           window.notifyPush=_realNotify; window.confirm=rc;
           const after=(await idbAll('clients')).length;
           return { before, after, landed:after>before, err, finThrows, countThrows, notices:notices.join(' | ').slice(0,240),
@@ -1342,7 +1349,7 @@ function staticRustCases() {
     },
     {
       id: 'D1L', group: 'R',
-      title: 'D1: the invoice list column headed «المتبقي» shows the invoice own remainder, not the client cumulative balance',
+      title: 'D1: the invoice list column headed «متبقي الفاتورة الآن» shows the invoice own FIFO remainder, not the client cumulative balance',
       run: async ctx => {
         const r = await ctx.app.run(`
           const cl=(C.clients||[])[0], pr=C.products[0];
@@ -1376,7 +1383,7 @@ function staticRustCases() {
           return { num:first.num, remain:Number(first.remain), paid:Number(first.paid), clBal, cell, cellNum };`);
         ctx.check('a paid invoice was written for a client who still owes on another, so the two numbers really differ',
           r.cell !== null && Number(r.clBal) !== 0 && Number(r.remain) === 0, JSON.stringify(r));
-        ctx.check('the cell under «المتبقي» reads the invoice own remainder - zero - and not the client balance',
+        ctx.check('the cell under «متبقي الفاتورة الآن» reads the invoice own remainder - zero - and not the client balance',
           r.cellNum === 0 && Number(r.clBal) !== 0, JSON.stringify(r));
         return r;
       },
@@ -2839,8 +2846,8 @@ function staticRustCases() {
         const dir = ctx.appDir || APP_DIR_FOR_CASES;
         const main = fs.readFileSync(process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g,'\n');
         const page = fs.readFileSync(process.env.INDEX_HTML || path.join(dir, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
-        ctx.check('a backup_read command exists and returns content, size and digest', /fn backup_read\(state: State<BackupDir>/.test(main) && /struct FileReadResult/.test(main) && /sha256: String/.test(main), '');
-        ctx.check('it accepts only the same names and folders as the writer', /fn backup_read[\s\S]{0,700}is_auto_backup_name/.test(main) && /fn backup_read[\s\S]{0,900}allowed_backup_dir/.test(main), '');
+        ctx.check('a backup_read command exists and returns content, size and digest', /async fn backup_read\(state: State<'_, BackupDir>/.test(main) && /struct FileReadResult/.test(main) && /sha256: String/.test(main), '');
+        ctx.check('it accepts only the same names and folders as the writer', /async fn backup_read[\s\S]{0,300}backup_file_checked/.test(main) && /fn backup_file_checked[\s\S]{0,400}is_auto_backup_name/.test(main) && /fn backup_file_checked[\s\S]{0,600}allowed_backup_dir/.test(main), '');
         ctx.check('it is registered with the other backup commands', /backup_write, backup_read, backup_list/.test(main), '');
         ctx.check('the page reads the new copy back before deleting anything', /verifiedNew/.test(page) && /if\(!verifiedNew\)/.test(page), '');
         ctx.check('the restore path goes through the same import function', /async function importText\(fileText, sourceLabel, preParsed\)/.test(page) && /await importText\(null, 'استعادة النسخة التلقائية: '\+filename, r\.data\)/.test(page), '');
@@ -2865,8 +2872,10 @@ function staticRustCases() {
           const b = main.indexOf(to, a + 1);
           return a >= 0 && b > a ? main.slice(a, b) : '';
         };
-        const auto = between('fn is_auto_backup_name', 'fn is_pre_import_name');
-        const pre = between('fn is_pre_import_name', 'fn default_backup_dir');
+        // strip // comments: the word stamp/date in prose is not a variable use
+        const noComments = t => t.split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
+        const auto = noComments(between('fn is_auto_backup_name', 'fn is_email_backup_name'));
+        const pre = noComments(between('fn is_pre_import_name', 'fn default_backup_dir'));
         ctx.check('is_auto_backup_name does not use the other function\'s variable', auto.length > 0 && !/\bstamp\b/.test(auto), '');
         ctx.check('is_pre_import_name does not use the other function\'s variable', pre.length > 0 && !/\bdate\b/.test(pre), '');
         ctx.check('both name guards validate the calendar date', /valid_date_parts\(date\)/.test(auto) && /valid_date_parts\(stamp\)/.test(pre), '');
@@ -3426,7 +3435,7 @@ function moneyPathCases() {
             commShown: col('عمولة المندوب'),
             frozenExcludedShown: warn?num(warn[1]):null,
             accruedShown: col('عمولة المندوب'),
-            payableShown: num((document.getElementById('rDlOut').textContent||'').match(/المتبقي:\\s*([0-9.,٠-٩٫٬-]+)/)?.[1]||'')
+            payableShown: num((document.getElementById('rDlOut').textContent||'').match(/متبقي العمولة[^:0-9٠-٩]*:\\s*([0-9.,٠-٩٫٬-]+)/)?.[1]||'') // delegate report shipped label (acct summary uses longer form)
           };`);
         const html = String((res && res.html) || '');
         ctx.check('the commission shown is zero when every debt is frozen',

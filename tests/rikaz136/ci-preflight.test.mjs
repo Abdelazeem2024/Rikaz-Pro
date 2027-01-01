@@ -396,7 +396,7 @@ test('1.3.34: case anchors track product wording + range-guard list (CI 1.3.33 l
   const cases = read('tests/import-regression/lib/cases.mjs');
   for (const [label, anchor] of [
     ['invoice badge excess wording', 'زيادة عن الفاتورة'],
-    ['printed remaining credit label', 'المتبقي بعد الفاتورة (دائن له)'],
+    ['printed remaining credit label', 'رصيد العميل بعد الفاتورة (دائن له)'],
     ['printed paid label', 'المسدَّد'],
   ]) assert.ok(page.includes(anchor), label + ' missing from index.html: ' + anchor);
   assert.ok(b18.includes('زيادة عن الفاتورة'), 'T5 case must expect the shipped badge wording');
@@ -581,6 +581,6 @@ test('1.3.45: owner-rule surfaces stay aligned with cases (CI shard control FAIL
   // 1.3.47 owner: liquidation report shows only clients whose settlement
   // month is inside the selected period; columns sales/paid/remaining/month.
   assert.match(page,/periodMonths\.has\(m\)/,'settlement month period filter');
-  for (const label of ['إجمالي المبيعات','إجمالي المسدد الصافي','المتبقي','شهر التصفية'])
+  for (const label of ['إجمالي المبيعات','إجمالي المسدد الصافي','رصيد العميل الختامي','شهر التصفية'])
     assert.ok(page.includes('<th>'+label+'</th>'),'liquidation column '+label);
 });

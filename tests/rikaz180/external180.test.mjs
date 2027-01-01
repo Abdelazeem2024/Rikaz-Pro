@@ -50,7 +50,7 @@ test('S2-3 collections in client ledger closing 900',()=>{
   assert.equal(led.total.collections,600); assert.equal(led.total.closing,900);
 });
 test('S2-5 deleteProduct guarded; S2-6 renderProds exists derived stock',()=>{
-  assert.match(html,/async function deleteProduct[\s\S]{0,900}لا يُحذف صنف مرتبط/);
+  assert.match(html,/async function deleteProduct[\s\S]{0,1500}لا يُحذف صنف مرتبط/);
   assert.match(html,/async function renderProds\(\)/);
   assert.match(html,/let _stockDerived=null/);
 });

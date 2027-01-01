@@ -20,12 +20,18 @@ test('F1 truncated/corrupt plain JSON import: Arabic message, zero English raw',
 });
 
 test('F2 five-line totals: previous 920 + invoice 500 = grand 1420 - paid 100 = 1320', () => {
-  for (const label of ['إجمالي الفاتورة', 'الرصيد السابق', 'الإجمالي الكلي', 'المسدَّد', 'المتبقي بعد الفاتورة'])
+  for (const label of ['إجمالي الفاتورة', 'الرصيد السابق', 'الإجمالي الكلي', 'المسدَّد', 'رصيد العميل بعد الفاتورة'])
     assert.ok(html.includes(label), label);
   assert.ok(html.includes('clientBalanceBefore:_prevBal'), 'stamped at save');
   assert.ok(html.includes("acctClientBalanceAsOf(await acctLoadBook(),clId,date,'invoices',invId)"),
     'edit changing client/date excludes itself');
-  assert.ok(!html.includes('رصيد دائن للعميل'), 'false overpaid-credit box removed');
+  // rikaz213: «رصيد دائن للعميل» is now the NAMED perf overpay-credit line
+  // (clamped, «لا تُحسب مسددًا»); the F2 defect was that box on the invoice
+  // paper ignoring previous debt, so ban it there, not globally.
+  const printSeg = seg('function invoicePrintHtml', 'function printInvoice()');
+  assert.ok(!printSeg.includes('رصيد دائن للعميل'), 'false overpaid-credit box removed from invoice paper');
+  assert.ok(html.includes('زيادة مدفوعة على فواتير الفترة (رصيد دائن للعميل، لا تُحسب مسددًا)'),
+    'perf overpay credit named, never counted paid');
   // worked ledger through the shipped core
   const n2 = v => { const x = Number(v); return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0; };
   const isoDate = v => /^\d{4}-\d{2}-\d{2}/.test(String(v || '')) ? String(v).slice(0, 10) : null;
@@ -70,11 +76,17 @@ test('F3 quantities Arabic-Indic like money, inputs/CSV untouched', () => {
 });
 
 test('F4 import memory: Arabic preflight warning + ids-only current rows + text released', () => {
-  const core = seg('function b1ImportMemoryWarning', '// L4: a BOM-prefixed');
-  const warn = new Function('const navigator={deviceMemory:4};' + core
-    + ';return b1ImportMemoryWarning;')();
-  assert.equal(warn(10 * 1024 * 1024), '');
-  assert.match(warn(512 * 1024 * 1024), /أكبر من قدرة هذا الجهاز.*هل تريد المتابعة/); // chunked parse: 12x factor (owner 2027-01-01)
+  const core = seg('function b1ImportMemoryGate', '// L4: a BOM-prefixed');
+  const F = new Function('const navigator={deviceMemory:4};' + core
+    + ';return {b1ImportMemoryGate,b1ImportMemoryWarning};')();
+  assert.equal(F.b1ImportMemoryWarning(10 * 1024 * 1024), '');
+  // B9: 512MB on 4GB is refused by name BEFORE reading, never warn-continue
+  const gate = F.b1ImportMemoryGate(512 * 1024 * 1024);
+  assert.equal(gate.reject, true);
+  assert.match(gate.msg, /أكبر من قدرة هذا الجهاز.*رُفض قبل قراءته/);
+  assert.ok(!gate.msg.includes('هل تريد المتابعة'));
+  // owner's 53MB/50k file is never refused on 4GB
+  assert.equal(F.b1ImportMemoryGate(53 * 1024 * 1024).reject, false);
   assert.ok(html.includes('fileText=null;'), 'whole-file text released after parse');
   // Band C (PDF26) superseded: ONE paged raw pass collects ids only
   // (parsed then discarded) instead of loading the store twice whole.
@@ -82,5 +94,5 @@ test('F4 import memory: Arabic preflight warning + ids-only current rows + text 
     'current rows kept as ids only, one paged pass');
   assert.ok(!html.includes('const _curRows=await idbAll(st); const _rawRows=await _rawRowsStrict(st);'),
     'no double whole-store load for delete counting');
-  assert.ok(html.includes('b1ImportMemoryWarning(file.size)'), 'preflight before reading file');
+  assert.ok(html.includes('b1ImportMemoryGate(file.size)'), 'preflight before reading file');
 });

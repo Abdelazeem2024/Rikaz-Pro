@@ -193,7 +193,7 @@ test('RK13 period commission from own base, no carried piastre repeat; RK19 spli
   assert.equal(jan.comm,0.01); assert.equal(feb.comm,0.01);
   assert.deepEqual(C.acctSplitExact(100,[1,1,1]).reduce((s,v)=>n2(s+v),0),100);
   assert.deepEqual(C.acctSplitExact(-100,[-1,-1,-1]).reduce((s,v)=>n2(s+v),0),-100);
-  assert.deepEqual(C.acctSplitExact(10,[0,0]),[0,0]);
+  assert.deepEqual(C.acctSplitExact(10,[0,0]),[5,5]); // RN-20: zero weights equal-split, foots to total (was [0,0] losing 10)
 });
 
 test('U1/U7/U10/U11 present',()=>{
@@ -207,7 +207,7 @@ test('U1/U7/U10/U11 present',()=>{
 test('negative controls: reintroducing defects changes results',()=>{
   const src=seg('/*B25-CORE-START*/','/*B25-CORE-END*/');
   // RK-01 mutation: linked unknown cost borrowed as 60
-  const mut1=src.replace('return costs[0]!==null?{cost:costs[0],estimated:false}:estimate();',
+  const mut1=src.replace('return costs[0]!==null?{cost:costs[0],estimated:false}:(own()||estimate());', // RN-04 anchor
     'return {cost:costs[0]!==null?costs[0]:60,estimated:false};');
   assert.notEqual(mut1,src);
   const b=book({invoices:[inv(1,{items:[{lineId:'L1',prodId:10,prodName:'x',qty:10,price:100,total:1000}]})],

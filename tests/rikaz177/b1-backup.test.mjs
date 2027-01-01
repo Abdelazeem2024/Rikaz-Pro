@@ -52,7 +52,7 @@ function seeded() {
       drafts: [{ id: 'current', clName: 'مسودة بذرة', items: [{ prodName: 'x' }] }],
       priceHistory: [{ id: 'ph-seed', prodId: 9, price: 123.45 }],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }],
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, clientId: 7, date: '2026-12-29', net: 10, paid: 0, items: [{ prodId: 9, qty: 1, price: 10, total: 10 }] } }],
     },
     localState: {
       rikazLic_v1: JSON.stringify({ code: 'SEED-LICENCE-CODE', installId: 'A'.repeat(32) }),

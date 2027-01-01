@@ -272,7 +272,7 @@ test('item 9 rendered: settlement-month filter, sales/paid/remaining/month, debi
   await app.genClientSettleRep();
   let out = documentStub.getElementById('rSettleOut').innerHTML;
   assert.ok(out.includes('تصفية العملاء — الفترة: من 2026-01-01 إلى 2026-02-15'));
-  for (const h of ['إجمالي المبيعات', 'إجمالي المسدد', 'المتبقي', 'شهر التصفية']) assert.ok(out.includes(h), h);
+  for (const h of ['إجمالي المبيعات', 'إجمالي المسدد الصافي', 'رصيد العميل الختامي', 'شهر التصفية']) assert.ok(out.includes(h), h);
   // note 50: debit/credit/settlement-months are optional left checkboxes,
   // hidden by default; the WhatsApp snapshot still carries debit/credit
   for (const h of ['<th>مدين</th>', '<th>دائن</th>']) assert.ok(!out.includes(h), 'optional hidden: ' + h);

@@ -676,7 +676,7 @@ test('period shortcuts: no duplicate 90-days vs 3-months, one kept (owner note 1
   assert.ok(!html.includes('آخر 90 يوم'), '90-day shortcut label gone everywhere');
   assert.ok(!html.includes(`data-args-click='["d90"]'`), '90-day button gone');
   assert.ok(!html.includes("case 'd90'"), '90-day logic gone');
-  assert.equal((html.match(/آخر 3 شهور/g) || []).length, 2, 'kept: button + label');
+  assert.equal((html.match(/آخر 3 شهور/g) || []).length, 3, 'kept: button + label + assistant period hint (B4)');
   assert.ok(html.includes(`data-fn-click="settleShortcut" data-args-click='["m3"]'>آخر 3 شهور</button>`));
   // every other shortcut untouched, in order
   const panel = html.slice(html.indexOf('id="rpanel-clientsettle"'), html.indexOf('id="rpanel-perf"'));
@@ -984,8 +984,8 @@ test('note 31: commissions page removed from main menu, delegates report enough'
   // delegates report still present as the commission source
   assert.ok(html.includes('id="sb-reports"'));
   assert.match(html, /async function genDlRep\(\)/);
-  assert.ok(html.includes('المستحق المتبقي يظهر في تقرير المندوبين'));
-  assert.ok(!html.includes('المستحق المتبقي يظهر في تقرير العمولات'));
+  assert.ok(html.includes('متبقي العمولة يظهر في تقرير المندوبين'));
+  assert.ok(!html.includes('متبقي العمولة يظهر في تقرير العمولات'));
 });
 
 test('note 32: delegates report bottom center large paid-out and remaining', async () => {
@@ -994,7 +994,9 @@ test('note 32: delegates report bottom center large paid-out and remaining', asy
   // bottom, centered, large type, from commission-payment entries
   assert.match(seg, /text-align:center;font-size:1\.6rem;font-weight:800/);
   assert.match(seg, /المصروف للمندوب: '\+fmt\(shown\.paidCommissionAll\)/);
-  assert.match(seg, /المتبقي: '\+fmt\(shown\.payable\)/);
+  // rikaz213 (ب3): payable is accrued-to-period-end minus ALL payments,
+  // so the label says cumulative-to-period-end, not bare «متبقي العمولة:».
+  assert.match(seg, /متبقي العمولة المتراكم حتى نهاية الفترة: '\+fmt\(shown\.payable\)/);
   assert.ok(seg.indexOf('</tfoot></table>') < seg.indexOf('المصروف للمندوب'),
     'paid/remaining must be below the table');
   // owner example: commission 100,000, paid out 70,000 -> remaining 30,000
@@ -1018,13 +1020,20 @@ test('note 32: delegates report bottom center large paid-out and remaining', asy
 test('note 33: performance report delegate+route+period, six columns only', async () => {
   const seg = html.slice(html.indexOf('async function genPerfRep()'),
     html.indexOf('function printBsRep()'));
-  for (const col of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','صافي المبيعات','إجمالي المسدد الصافي','المتبقي']) // PDF4 net
+  for (const col of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','صافي المبيعات','إجمالي المسدد الصافي','غير مسدد من مبيعات الفترة']) // PDF4 net
     assert.ok(seg.includes('<th>'+col+'</th>'), 'missing column '+col);
-  for (const gone of ['افتتاحي','مخصومة','مسترد','تسويات','ختامي','عمولة','حسب خط السير','بلا لقطة','مجمّد'])
+  // rikaz213: «الرصيد الافتتاحي» appears ONLY in the named allocation lines
+  // below the table (openingPaid/openingSettled), never as a column — the
+  // six-<th> count below pins that. Other extras stay banned everywhere.
+  for (const gone of ['مخصومة','مسترد','ختامي','عمولة','حسب خط السير','بلا لقطة','مجمّد']) // B2: تسويات مخصصة line below table only, never a column
     assert.ok(!seg.includes(gone), 'extra in performance report: '+gone);
+  assert.ok(!/<th>[^<]*افتتاحي/.test(seg), 'opening is never a performance column');
+  assert.match(seg, /تحصيل مخصص للرصيد الافتتاحي/, 'opening allocation named below table');
   assert.match(seg, /if\(route&&rt\.route!==route\) return;/);
   assert.match(seg, /a\.netSales=n2\(a\.sales-a\.returnsGross\);/);
-  assert.match(seg, /a\.remaining=n2\(a\.netSales-a\.paid\);/);
+  assert.match(seg, /a\.remaining=n2\(a\.netSales-a\.paid-a\.settled\);/); // B2 settled foots
+  assert.match(seg, /تسويات مخصصة لمبيعات الفترة/);
+  assert.equal((seg.match(/<th>/g) || []).length, 6, 'six columns only');
   // hand example on shipped ledger: route A sales 1000 returns 200 paid 300+100
   const { C } = await import('../rikaz188/lib.mjs');
   const book={delegates:[{id:7,name:'أ',commRate:10}],
@@ -1523,7 +1532,7 @@ test('note 50: every report checked one by one — optional columns rail on all 
   assert.match(html, /\(prod\.headerDiff\|\|prod\.noLineCount\)/);
   // owner-specified reports stay exactly as specified, no rail, no extra columns
   assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>إجمالي المسدد الصافي<\/th><th>نسبة العمولة<\/th><th>عمولة المندوب<\/th>/);
-  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>صافي المبيعات<\/th><th>إجمالي المسدد الصافي<\/th><th>المتبقي<\/th>/);
+  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>صافي المبيعات<\/th><th>إجمالي المسدد الصافي<\/th><th>غير مسدد من مبيعات الفترة<\/th>/);
 });
 
 test('note 51: customer statement verified — zero lines hidden, all-clients optional columns', () => {

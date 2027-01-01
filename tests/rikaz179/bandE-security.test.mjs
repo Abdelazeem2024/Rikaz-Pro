@@ -168,7 +168,7 @@ test('RK22 withGlobalTauri off + innerHTML audit inventory', async () => {
   assert.ok(sinks > 50 && sinks < 200, 'innerHTML sink inventory: ' + sinks);
   // new Band E sinks escape every user value
   const trash = html.split('async function trashOpen')[1].split('function trashClose')[0];
-  assert.match(trash, /esc\(cl\?cl\.name/);
+  assert.match(trash, /esc\(partyOf\(t\)\)/, 'every party name escaped (4 kinds)');
   assert.match(trash, /jsStr\(r\.id\)/);
 });
 
@@ -217,15 +217,15 @@ test('RK27/RK28 Rust update version check + wipe confirmation token', () => {
 });
 
 test('recycle bin: delete moves atomically, restore re-judges ledger', () => {
-  assert.match(html, /store:'trashInvoices',key:String\(id\),data:\{id:String\(id\),deletedAt:/);
+  assert.match(html, /store:'trashInvoices',key:_trashKey\('invoice',id\),data:\{id:_trashKey\('invoice',id\),deletedAt:/);
   assert.match(html, /async function trashRestoreInvoice/);
   assert.match(html, /acctEditGuardProblems\(book,after,\{today:td\(\)\}\)/);
   assert.match(html, /عميل مجمّد — لا تُسترجع فاتورته/);
   assert.match(rust, /"trashInvoices"/, 'Rust store allow-list');
   assert.match(html, /سلة المحذوفات/);
   // negative control: a plain delete (no trash put) must not satisfy the guard
-  const mut = html.replace("store:'trashInvoices',key:String(id)", "store:'invoices',key:String(id)");
-  assert.ok(!/store:'trashInvoices',key:String\(id\),data:\{id:String\(id\),deletedAt:/.test(mut));
+  const mut = html.replace("store:'trashInvoices',key:_trashKey('invoice',id)", "store:'invoices',key:String(id)");
+  assert.ok(!/store:'trashInvoices',key:_trashKey\('invoice',id\),data:\{id:_trashKey\('invoice',id\),deletedAt:/.test(mut));
 });
 
 test('chat comments accounting updated; Windows 7 unsupported named', () => {

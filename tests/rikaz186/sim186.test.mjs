@@ -115,10 +115,11 @@ test('SIM186-4 treasury commission line labels period vs cumulative',()=>{
   const s=seg('async function acctRenderSummary()','// EXT-180: native .xlsx');
   assert.match(s,/عمولة الفترة المستحقة/);
   assert.match(s,/مصروف عمولة داخل الفترة/);
-  assert.match(s,/متبقٍ مستحق متراكم حتى نهاية الفترة/);
+  assert.match(s,/متبقي العمولة المتراكم حتى نهاية الفترة/);
   assert.ok(!s.includes("' | مصروف: '"),'bare مصروف label gone');
   const calc=seg('async function genDlRep()','function printDlRep()');
-  assert.match(calc,/المتبقي: /,'delegate report remaining labelled'); assert.ok(!html.includes('page-commissions'));
+  // rikaz213 (ب3): same cumulative-to-period-end label as treasury line.
+  assert.match(calc,/متبقي العمولة المتراكم حتى نهاية الفترة: /,'delegate report remaining labelled cumulative'); assert.ok(!html.includes('page-commissions'));
 });
 
 test('SIM186-5 assumed-cash expense before period named; expenses report names assumed cash',()=>{
@@ -153,7 +154,7 @@ test('SIM186-6 __proto__ in business records rejected before normalization',()=>
   const dangerAt=imp.search(/b1FindDangerKeys\(data/);
   assert.ok(dangerAt>=0,'importText scans parsed data');
   assert.ok(dangerAt<imp.indexOf('b1NormalizeLegacy(data)'),'scan before legacy normalize');
-  assert.ok(dangerAt<imp.indexOf('acctNormRec(r)'),'scan before record normalization');
+  assert.ok(dangerAt<imp.indexOf('acctNormRecInPlace(r)'),'scan before record normalization');
   assert.match(imp.slice(dangerAt,dangerAt+400),/throw new Error/,'rejected, zero writes');
   // defense in depth: normalization itself never carries/pollutes dangerous keys
   const rec=JSON.parse('{"id":1,"__proto__":{"polluted":3},"constructor":{"x":1},"items":[{"prodId":100,"__proto__":{"polluted":4}}]}');

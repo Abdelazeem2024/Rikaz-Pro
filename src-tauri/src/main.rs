@@ -11,7 +11,7 @@ use serde::Deserialize;
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
-struct DbState(Mutex<Connection>);
+struct DbState(std::sync::Arc<Mutex<Connection>>); // rikaz216 Arc: heavy commands run on spawn_blocking, never the UI thread
 
 // B8/N-27 window-first: heavy startup runs on a worker thread; the loading
 // window paints immediately and a second click can show it. Timings are
@@ -94,7 +94,7 @@ struct BackupStat { bytes: u64, sha256: String }
 #[derive(Debug, serde::Serialize)]
 struct FileChunk { content: String, bytes: u64, total: u64, eof: bool }
 struct StreamSession { tmp: std::path::PathBuf, final_path: std::path::PathBuf, bytes: u64, hasher: Sha256, no_overwrite: bool }
-struct StreamWriteState(Mutex<std::collections::HashMap<String, StreamSession>>);
+struct StreamWriteState(std::sync::Arc<Mutex<std::collections::HashMap<String, StreamSession>>>); // rikaz216
 static STREAM_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn stream_token() -> String {
     let n = STREAM_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -138,7 +138,26 @@ fn publish_no_overwrite(tmp: &std::path::Path, final_path: &std::path::Path) -> 
             "يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}",
             final_path.display()
         )),
-        Err(e) => Err(format!("تعذّر حفظ الملف: {}", e)),
+        // RN-06: exFAT/FAT/network/cloud folders may not support hard
+        // links — fall back to create_new (still no overwrite) + copy +
+        // fsync, removing the partial file on any failure.
+        Err(_) => {
+            use std::io::Write;
+            let mut src = std::fs::File::open(tmp)
+                .map_err(|e| format!("تعذّر حفظ الملف: {}", e))?;
+            let mut dst = std::fs::OpenOptions::new().write(true).create_new(true)
+                .open(final_path)
+                .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    format!("يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}", final_path.display())
+                } else { format!("تعذّر حفظ الملف: {}", e) })?;
+            let copied = std::io::copy(&mut src, &mut dst)
+                .and_then(|_| dst.flush()).and_then(|_| dst.sync_all());
+            match copied {
+                Ok(()) => { let _ = std::fs::remove_file(tmp); Ok(()) }
+                Err(e) => { drop(dst); let _ = std::fs::remove_file(final_path);
+                    Err(format!("تعذّر حفظ الملف: {}", e)) }
+            }
+        }
     }
 }
 // Band C (RK30): an empty/malformed expected fingerprint is a refusal,
@@ -382,7 +401,7 @@ struct LicGateCache {
     locked: bool,
     reason: String,
 }
-struct LicGateState(Mutex<LicGateCache>);
+struct LicGateState(std::sync::Arc<Mutex<LicGateCache>>); // rikaz216
 
 fn lic_now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -1722,7 +1741,12 @@ fn kv_rows_ordered(conn: &Connection, store: &str) -> Result<Vec<String>, String
 }
 
 #[tauri::command]
-fn kv_get_all(state: State<DbState>, store: String) -> Result<Vec<String>, String> {
+async fn kv_get_all(state: State<'_, DbState>, store: String) -> Result<Vec<String>, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_get_all_blocking(db, store)).await.map_err(|e| e.to_string())?
+}
+fn kv_get_all_blocking(db: std::sync::Arc<Mutex<Connection>>, store: String) -> Result<Vec<String>, String> {
+    let state = DbState(db);
     check_store(&store)?;
     let conn = state
         .0
@@ -1839,6 +1863,11 @@ fn ensure_perf_indexes(conn: &Connection) -> Result<(), String> {
         ("doc_cash", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.cashRefunded') END) AS REAL) END"),
         ("doc_reason", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.reason') END) AS TEXT) END"),
         ("doc_manual_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.manualInvoiceRef') END) AS TEXT) END"),
+        ("doc_amount", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.amount') END) AS REAL) END"),
+        ("doc_kind", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT) END"),
+        ("doc_opening_type", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.openingType') END) AS TEXT) END"),
+        ("doc_legacy_unknown", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.legacyKindUnknown') END) AS TEXT) END"),
+        ("doc_reversal_kind", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.reversalOrigKind') END) AS TEXT) END"),
         ("doc_created", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.createdAt') END) AS REAL) END")
     ];
     for (name, ty, expr) in gen_cols {
@@ -1863,6 +1892,7 @@ fn ensure_perf_indexes(conn: &Connection) -> Result<(), String> {
         ("idx_doc_num3", "store, doc_valid, doc_num"),
         ("idx_doc_store_date3", "store, doc_valid, doc_date"),
         ("idx_doc_docnum3", "store, doc_valid, doc_docnum"),
+        ("idx_doc_balance215", "store, doc_valid, doc_date, doc_client, doc_net, doc_paid, doc_total, doc_cash, doc_amount, doc_kind"),
     ];
     for (name, cols) in idx {
         conn.execute(
@@ -1896,6 +1926,10 @@ struct DocPageReq {
     limit: i64,
     #[serde(default)]
     offset: i64,
+    // rikaz216: global search needs 3 rows, not the filtered total — counting
+    // a substring like "1" scanned/sorted most of the book (259ms at 50k).
+    #[serde(default)]
+    skip_count: bool,
 }
 fn doc_page_default_limit() -> i64 { 20 }
 
@@ -2013,6 +2047,10 @@ fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, Stri
     let indexed_by = if req.exact_ref.is_some() {
         " INDEXED BY idx_doc_inv_ref3"
     } else if !q.is_empty() {
+        // rikaz216 capped search (skip_count): measured on 53,571 invoices —
+        // ordering-index page 1ms dense '1' but 218ms rare (full scan);
+        // search-index page 63ms/23ms. Typing passes through rare
+        // prefixes: keep search index, only skip the COUNT scan.
         // substring search scans the covering search index, never the data
         if req.store == "invoices" { " INDEXED BY idx_doc_inv_search3" } else { " INDEXED BY idx_doc_ret_search3" }
     } else if req.client_ids.len() == 1 && req.store == "invoices" {
@@ -2039,11 +2077,14 @@ fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, Stri
         indexed_by,
         where_sql.join(" AND ")
     );
-    let (total, sum_total): (i64, f64) = conn
-        .query_row(&count_sql, rusqlite::params_from_iter(args.iter()), |r| {
+    let (total, sum_total): (i64, f64) = if req.skip_count {
+        (-1, 0.0) // rikaz216: total not counted; caller must not display it
+    } else {
+        conn.query_row(&count_sql, rusqlite::params_from_iter(args.iter()), |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+    };
     let order = if req.store == "invoices" {
         "doc_num DESC, id DESC"
     } else {
@@ -2083,7 +2124,12 @@ fn kv_doc_page_conn(conn: &Connection, req: &DocPageReq) -> Result<DocPage, Stri
 }
 
 #[tauri::command]
-fn kv_doc_page(state: State<DbState>, req: DocPageReq) -> Result<DocPage, String> {
+async fn kv_doc_page(state: State<'_, DbState>, req: DocPageReq) -> Result<DocPage, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_doc_page_blocking(db, req)).await.map_err(|e| e.to_string())?
+}
+fn kv_doc_page_blocking(db: std::sync::Arc<Mutex<Connection>>, req: DocPageReq) -> Result<DocPage, String> {
+    let state = DbState(db);
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_doc_page_conn(&conn, &req)
 }
@@ -2122,7 +2168,39 @@ struct BalanceRow {
 // rebuildAllBalances exactly (retNet clamp, adjNet sign, standalone
 // adjustments excluded, client openings only, per-record 2dp rounding);
 // a corrupt row is skipped by json_valid, exactly as idbAll skipped it.
+// B1 (rikaz207): every arm is bounded to a READABLE date <= today
+// (norm_date_str = isoDate mirror: real calendar date, DD-MM-YYYY and
+// Arabic digits read exactly, 2026-02-30 unreadable; the readable raw
+// dates are materialised in rikaz_ok_dates, see fill_ok_dates). A future-dated
+// settlement/collection is accepted with a warning at entry but must not
+// move today's balance until its date arrives, and an unreadable-date
+// document is named elsewhere, never silently counted here — the clients
+// screen and the as-of-today statement must show the same figure.
 fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> {
+    // Shop-local today, matching the frontend acctToday() (device calendar).
+    let today: String = conn
+        .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    kv_balance_totals_as_of(conn, &today)
+}
+fn kv_balance_totals_as_of(conn: &Connection, today: &str) -> Result<Vec<BalanceRow>, String> {
+    // A malformed "today" refuses to the frontend ledger, never guesses.
+    let today_ok: i64 = conn
+        .query_row(
+            "SELECT ?1 GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date(?1) = ?1",
+            params![today],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if today_ok == 0 {
+        return Err("تاريخ اليوم غير مقروء — الحساب الأصلي في الواجهة".to_string());
+    }
+    fill_ok_dates(
+        conn,
+        &["invoices", "returns", "adjustments", "collections", "openings"],
+        Some(today),
+    )?;
+    let dated = "EXISTS(SELECT 1 FROM rikaz_ok_dates WHERE raw =                  CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT))";
     // note57: CAST AS REAL reads a string amount "1,234.56" as 1 and Arabic
     // digits as 0, while the frontend n2 reads both exactly. Any amount
     // field that is present but not a JSON number refuses the aggregate;
@@ -2130,19 +2208,37 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     // speed never decides a balance.
     // Band C (PDF28): stop at the first bad row (EXISTS/LIMIT 1) instead of
     // counting every bad row in all five stores on every call.
-    let bad: i64 = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM kv_store WHERE json_valid(data) AND ( \
+    // B1: the refusal scan is bounded to the same readable-date window as
+    // the arms below — a future/unreadable document with a string amount
+    // does not move today's balance, so it must not force the fallback.
+    let bad_sql = format!(
+        "SELECT EXISTS(SELECT 1 FROM kv_store WHERE json_valid(data) AND {dated} AND ( \
            (store='invoices' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) IS NOT NULL \
                                OR (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) IS NOT NULL)) \
         OR (store='returns' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) IS NOT NULL \
                                OR (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) IS NOT NULL)) \
         OR (store IN ('adjustments','collections','openings') \
             AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) IS NOT NULL)))",
-        [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        dated = dated);
+    let bad: i64 = conn.query_row(&bad_sql, [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad > 0 {
+        clear_ok_dates(conn);
         return Err("مبالغ غير رقمية في سجل على الأقل — الحساب الأصلي في الواجهة".to_string());
     }
-    let money = |field: &str| format!("ROUND(COALESCE({},0),2)", jn(field));
+    // rikaz215: generated columns when present (same CAST semantics; bad
+    // non-numeric amounts already refused above), JSON extract fallback.
+    let has_gen: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('kv_store') WHERE name='doc_amount')",
+        [], |r| r.get::<_, i64>(0)).map(|v| v != 0).unwrap_or(false);
+    let money = |field: &str| -> String {
+        if has_gen {
+            let col = match field { "net" => "doc_net", "paid" => "doc_paid",
+                "total" => "doc_total", "cashRefunded" => "doc_cash",
+                "amount" => "doc_amount", _ => "" };
+            if !col.is_empty() { return format!("ROUND(COALESCE({},0),2)", col); }
+        }
+        format!("ROUND(COALESCE({},0),2)", jn(field))
+    };
     let ret_net = format!(
         "(CASE WHEN {t} >= 0 THEN {t} - MIN(MAX({c},0),{t}) ELSE {t} - MAX(MIN({c},0),{t}) END)",
         t = money("total"),
@@ -2163,19 +2259,19 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     let sql = format!(
         "SELECT client_id, SUM(sales), SUM(paid), SUM(returns), SUM(cash), SUM(adjustments), SUM(opening) FROM ( \
            SELECT {cid} AS client_id, SUM({net}) AS sales, SUM({paid}) AS paid, 0 AS returns, 0 AS cash, 0 AS adjustments, 0 AS opening \
-             FROM kv_store WHERE store='invoices' AND json_valid(data) GROUP BY {cid} \
+             FROM kv_store WHERE store='invoices' AND json_valid(data) AND {dated} GROUP BY {cid} \
            UNION ALL \
            SELECT {cid}, 0, 0, SUM(ROUND({ret_net},2)), SUM({cash}), 0, 0 \
-             FROM kv_store WHERE store='returns' AND json_valid(data) GROUP BY {cid} \
+             FROM kv_store WHERE store='returns' AND json_valid(data) AND {dated} GROUP BY {cid} \
            UNION ALL \
            SELECT {cid}, 0, 0, 0, 0, SUM(ROUND({adj_net},2)), 0 \
-             FROM kv_store WHERE store='adjustments' AND json_valid(data) AND {cid} IS NOT NULL AND {cid} <> '' GROUP BY {cid} \
+             FROM kv_store WHERE store='adjustments' AND json_valid(data) AND {dated} AND {cid} IS NOT NULL AND {cid} <> '' GROUP BY {cid} \
            UNION ALL \
            SELECT {cid}, 0, SUM({amount}), 0, 0, 0, 0 \
-             FROM kv_store WHERE store='collections' AND json_valid(data) GROUP BY {cid} \
+             FROM kv_store WHERE store='collections' AND json_valid(data) AND {dated} GROUP BY {cid} \
            UNION ALL \
            SELECT {cid}, 0, 0, 0, 0, 0, SUM({amount}) \
-             FROM kv_store WHERE store='openings' AND json_valid(data) AND {otype} = 'client' GROUP BY {cid} \
+             FROM kv_store WHERE store='openings' AND json_valid(data) AND {dated} AND {otype} = 'client' GROUP BY {cid} \
          ) GROUP BY client_id",
         cid = cid,
         net = money("net"),
@@ -2185,6 +2281,7 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
         otype = jt("openingType"),
         ret_net = ret_net,
         adj_net = adj_net,
+        dated = dated,
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let mut iter = stmt.query([]).map_err(|e| e.to_string())?;
@@ -2201,11 +2298,19 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
             opening: row.get::<_, Option<f64>>(6).map_err(|e| e.to_string())?.unwrap_or(0.0),
         });
     }
+    drop(iter);
+    drop(stmt);
+    clear_ok_dates(conn);
     Ok(out)
 }
 
 #[tauri::command]
-fn kv_balance_totals(state: State<DbState>) -> Result<Vec<BalanceRow>, String> {
+async fn kv_balance_totals(state: State<'_, DbState>) -> Result<Vec<BalanceRow>, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_balance_totals_blocking(db)).await.map_err(|e| e.to_string())?
+}
+fn kv_balance_totals_blocking(db: std::sync::Arc<Mutex<Connection>>) -> Result<Vec<BalanceRow>, String> {
+    let state = DbState(db);
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_balance_totals_conn(&conn)
 }
@@ -2219,17 +2324,101 @@ fn kv_balance_totals(state: State<DbState>) -> Result<Vec<BalanceRow>, String> {
 // back to the original frontend computation — whenever a value the SQL
 // cannot read exactly is present (string amounts, Arabic-digit ids, …).
 // Speed never decides a figure.
-fn sql_norm_date(field: &str) -> String {
-    // isoDate() mirror: YYYY-MM-DD (real calendar date) or DD-MM-YYYY.
-    let raw = format!("TRIM(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END) AS TEXT),''))", field);
-    format!(
-        "(CASE WHEN {r} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date({r}) = {r} THEN {r} \
-              WHEN {r} GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' \
-                   AND date(substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2)) \
-                       = substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2) \
-              THEN substr({r},7,4)||'-'||substr({r},4,2)||'-'||substr({r},1,2) END)",
-        r = raw
+// isoDate() mirror in Rust: trim, Arabic-Indic (٠-٩) and Extended
+// Arabic-Indic (۰-۹) digits read exactly, YYYY-MM-DD or DD-MM-YYYY with a
+// real calendar date (2026-02-30 unreadable; years below 0100 unreadable,
+// matching JS Date.UTC's 1900-offset rejection in isoDate).
+fn norm_date_str(raw: &str) -> Option<String> {
+    let t: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '٠'..='٩' => char::from_digit(c as u32 - 0x660, 10).unwrap_or(c),
+            '۰'..='۹' => char::from_digit(c as u32 - 0x6f0, 10).unwrap_or(c),
+            _ => c,
+        })
+        .collect();
+    let b = t.as_bytes();
+    if b.len() != 10 {
+        return None;
+    }
+    let digits = |idx: &[usize]| -> Option<u32> {
+        let mut v: u32 = 0;
+        for &i in idx {
+            if !b[i].is_ascii_digit() {
+                return None;
+            }
+            v = v * 10 + (b[i] - b'0') as u32;
+        }
+        Some(v)
+    };
+    let (y, m, d) = if b[4] == b'-' && b[7] == b'-' {
+        (digits(&[0, 1, 2, 3])?, digits(&[5, 6])?, digits(&[8, 9])?)
+    } else if b[2] == b'-' && b[5] == b'-' {
+        (digits(&[6, 7, 8, 9])?, digits(&[3, 4])?, digits(&[0, 1])?)
+    } else {
+        return None;
+    };
+    if y < 100 || !(1..=12).contains(&m) {
+        return None;
+    }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let dim = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+        [(m - 1) as usize];
+    if d < 1 || d > dim {
+        return None;
+    }
+    Some(format!("{:04}-{:02}-{:02}", y, m, d))
+}
+// Readable-date set for the aggregates, materialised once per call into a
+// connection-local temp table keyed by the RAW date text exactly as stored
+// (doc_date is the raw $.date text; padded/DD-MM-YYYY/Arabic forms keep
+// their raw form as the key, the normalised ISO beside it). Distinct raw
+// dates are bounded by calendar days, not by invoice count, so this stays
+// flat as the book grows — and it avoids a giant SQL normalisation
+// expression, which overflowed SQLite's parser stack when repeated across
+// the five balance arms (rikaz207, measured). Callers clear first, so a
+// leftover from an errored call can never leak into the next aggregate;
+// all callers run under the same connection lock.
+fn fill_ok_dates(conn: &Connection, stores: &[&str], max_norm: Option<&str>) -> Result<(), String> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS rikaz_ok_dates(raw TEXT PRIMARY KEY, norm TEXT NOT NULL); \
+         DELETE FROM rikaz_ok_dates;",
     )
+    .map_err(|e| e.to_string())?;
+    let marks = vec!["?"; stores.len()].join(",");
+    let sql = format!(
+        "SELECT DISTINCT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT) \
+         FROM kv_store WHERE store IN ({}) AND json_valid(data)",
+        marks
+    );
+    let raws: Vec<String> = {
+        let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+        let mut q = stmt
+            .query(rusqlite::params_from_iter(stores.iter()))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            if let Some(raw) = row.get::<_, Option<String>>(0).map_err(|e| e.to_string())? {
+                out.push(raw);
+            }
+        }
+        out
+    };
+    let mut stmt = conn
+        .prepare("INSERT OR IGNORE INTO rikaz_ok_dates(raw, norm) VALUES(?1, ?2)")
+        .map_err(|e| e.to_string())?;
+    for raw in &raws {
+        if let Some(norm) = norm_date_str(raw) {
+            if max_norm.map_or(true, |max| norm.as_str() <= max) {
+                stmt.execute(params![raw, norm]).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+fn clear_ok_dates(conn: &Connection) {
+    let _ = conn.execute_batch("DELETE FROM rikaz_ok_dates;");
 }
 fn sql_money(field: &str) -> String {
     format!("ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END) AS REAL),0),2)", field)
@@ -2364,25 +2553,48 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
     // which reads DD-MM-YYYY exactly.
     let from = req.days.first().cloned().unwrap_or_else(|| req.today.clone());
     let from = if req.month_start < from { req.month_start.clone() } else { from };
-    // Band C (PDF28): bounded refusal scan. The old COUNT walked every row
-    // of five stores on every dashboard open despite the window comment.
-    // A non-ISO date only matters here if the frontend isoDate() would
-    // place it inside the visible window (DD-MM-YYYY form), or it is not
-    // plain digits/dashes at all (Arabic digits etc., which isoDate reads
-    // but SQL cannot place). Garbage/old non-ISO dates are excluded by
-    // both sides identically, so they no longer force the slow fallback.
-    let bad_dates: i64 = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM kv_store \
-          WHERE store IN ('invoices','returns','collections','adjustments','openings') \
-            AND doc_valid=1 AND doc_date IS NOT NULL \
-            AND doc_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' \
-            AND (doc_date GLOB '*[^0-9-]*' \
-                 OR (doc_date GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' \
-                     AND substr(doc_date,7,4)||'-'||substr(doc_date,4,2)||'-'||substr(doc_date,1,2) >= ?1 \
-                     AND substr(doc_date,7,4)||'-'||substr(doc_date,4,2)||'-'||substr(doc_date,1,2) <= ?2)))",
-        params![from, req.today], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if bad_dates > 0 {
-        return Err("تواريخ قديمة الصيغة — الحساب الأصلي في الواجهة".to_string());
+    // Band C (PDF28) + Item28 (rikaz207): the odd-date refusal is bounded
+    // to the SAME window [from, today] as the non-numeric check below and
+    // names its store. Distinct (store, doc_date) pairs are judged in Rust
+    // by norm_date_str (the isoDate mirror) — distinct dates are bounded
+    // by calendar days, not invoice count, and GROUP BY rides
+    // idx_doc_store_date3 (store, doc_valid, doc_date). An odd date only
+    // refuses when it can change a figure in the visible window:
+    //  (a) raw doc_date text inside the window but not exactly a real ISO
+    //      date (2026-12-1x, padded, DD-MM-YYYY sorting in) — aggregates
+    //      compare doc_date text directly, isoDate() excludes/normalises; or
+    //  (b) isoDate()-readable (DD-MM-YYYY, Arabic digits, padded) whose
+    //      normalised date is inside the window while raw text differs —
+    //      the frontend counts it, doc_date equality would not.
+    // Ancient/future/unreadable odd dates are excluded by both sides
+    // identically and no longer refuse the Rust path for the whole book.
+    {
+        let mut stmt = conn
+            .prepare(
+                "SELECT store, doc_date FROM kv_store \
+                 WHERE store IN ('invoices','returns','collections','adjustments','openings') \
+                   AND doc_valid=1 AND doc_date IS NOT NULL \
+                 GROUP BY store, doc_date",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut q = stmt.query([]).map_err(|e| e.to_string())?;
+        while let Some(row) = q.next().map_err(|e| e.to_string())? {
+            let store: String = row.get(0).map_err(|e| e.to_string())?;
+            let raw: String = row.get(1).map_err(|e| e.to_string())?;
+            let norm = norm_date_str(&raw);
+            let raw_in_window = raw.as_str() >= from.as_str() && raw.as_str() <= req.today.as_str();
+            let norm_in_window = norm
+                .as_deref()
+                .map_or(false, |n| n >= from.as_str() && n <= req.today.as_str());
+            if (raw_in_window && norm.as_deref() != Some(raw.as_str()))
+                || (norm_in_window && norm.as_deref() != Some(raw.as_str()))
+            {
+                return Err(format!(
+                    "تواريخ قديمة الصيغة في {} — الحساب الأصلي في الواجهة",
+                    store
+                ));
+            }
+        }
     }
     for (store, fields) in [
         ("invoices", &["net", "paid"][..]),
@@ -2664,7 +2876,12 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
     })
 }
 #[tauri::command]
-fn kv_dashboard(state: State<DbState>, req: DashboardReq) -> Result<DashboardOut, String> {
+async fn kv_dashboard(state: State<'_, DbState>, req: DashboardReq) -> Result<DashboardOut, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_dashboard_blocking(db, req)).await.map_err(|e| e.to_string())?
+}
+fn kv_dashboard_blocking(db: std::sync::Arc<Mutex<Connection>>, req: DashboardReq) -> Result<DashboardOut, String> {
+    let state = DbState(db);
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_dashboard_conn(&conn, &req)
 }
@@ -2672,9 +2889,13 @@ fn kv_dashboard(state: State<DbState>, req: DashboardReq) -> Result<DashboardOut
 
 // Derived warehouse stock, computed in Rust over minimal event fields —
 // a line-for-line mirror of acctInventory (chronological custody model:
-// load deducts warehouse, sale beyond sound custody deducts warehouse,
-// sound return to car, damaged/sample never restocks, unload capped at
-// sound custody, intermediate-negative named). Refuses (frontend falls
+// load deducts warehouse and sources the delegate+item pair; a sale or
+// sound return for a pair with no custody source is a warehouse
+// movement, custody stays 0 and never goes negative; with a source, sale
+// beyond sound custody deducts warehouse and a sound return goes to the
+// car; damaged/sample never restocks and creates no custody without a
+// source; unload/dispose capped at custody actually present,
+// intermediate-negative named). Refuses (frontend falls
 // back to acctInventory over the full book) on any value SQL/Rust cannot
 // read exactly as the frontend would.
 #[derive(Debug, serde::Serialize)]
@@ -2684,6 +2905,74 @@ struct StockOut {
     total_qty: f64,
     problems: Vec<String>,
 }
+// Band B (rikaz212): acctId/acctKey mirror for stock ids. Literal import
+// ids stay in the DB ('0012'); grouping normalises exactly as JS does:
+// trim, Arabic-Indic digits, integer form [+-]?digits(.0+)? within the
+// JS safe-integer range collapses ('0012'->'12', '007'->'7', '+12'->'12',
+// '-0.00'->'0'); anything else is the trimmed, digit-normalised string.
+fn norm_stock_id(raw: &str) -> String {
+    let t: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '\u{660}'..='\u{669}' => char::from_digit(c as u32 - 0x660, 10).unwrap_or(c),
+            '\u{6f0}'..='\u{6f9}' => char::from_digit(c as u32 - 0x6f0, 10).unwrap_or(c),
+            _ => c,
+        })
+        .collect();
+    let (neg, rest) = match t.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, t.strip_prefix('+').unwrap_or(&t)),
+    };
+    let (int_part, frac_ok) = match rest.split_once('.') {
+        Some((i, f)) => (i, !f.is_empty() && f.bytes().all(|b| b == b'0')),
+        None => (rest, true),
+    };
+    if frac_ok && !int_part.is_empty() && int_part.bytes().all(|b| b.is_ascii_digit()) {
+        let digits = int_part.trim_start_matches('0');
+        if digits.is_empty() {
+            return "0".to_string();
+        }
+        if let Ok(n) = digits.parse::<i64>() {
+            if n <= 9_007_199_254_740_991 {
+                return if neg { format!("-{}", n) } else { n.to_string() };
+            }
+        }
+    }
+    t
+}
+// An id JS reads differently from CAST(... AS TEXT) refuses here and the
+// frontend falls back to acctInventory: bool/object/array (prodId:true
+// must never become product 1), and non-integer or unsafe-magnitude
+// numbers (JS String(1e21)='1e+21', SQLite CAST gives '1.0e+21').
+fn sql_bad_stock_id(type_expr: &str, val_expr: &str) -> String {
+    format!(
+        "({t} IS NOT NULL AND ({t} NOT IN ('text','integer','real','null') \
+          OR ({t} IN ('integer','real') AND (CAST({v} AS REAL)<>ROUND(CAST({v} AS REAL)) \
+              OR ABS(CAST({v} AS REAL))>9007199254740991))))",
+        t = type_expr, v = val_expr
+    )
+}
+fn stock_id_type_bad(ty: Option<&str>, raw: Option<&str>) -> bool {
+    match ty {
+        None | Some("null") | Some("text") => false,
+        Some("integer") => raw
+            .and_then(|v| v.parse::<i128>().ok())
+            .map(|n| n.abs() > 9_007_199_254_740_991)
+            .unwrap_or(true),
+        Some("real") => raw
+            .and_then(|v| v.parse::<f64>().ok())
+            .map(|n| !n.is_finite() || n.fract() != 0.0 || n.abs() > 9_007_199_254_740_991.0)
+            .unwrap_or(true),
+        _ => true,
+    }
+}
+fn sql_qty_over_2dp(type_expr: &str, val_expr: &str) -> String {
+    format!(
+        "({t} IN ('integer','real') AND ABS(CAST({v} AS REAL)-ROUND(CAST({v} AS REAL),2))>0.000000001)",
+        t = type_expr, v = val_expr
+    )
+}
 fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, String> {
     // client -> delegate map (acctDocDelegate fallback)
     let mut client_dl: std::collections::HashMap<String, Option<String>> =
@@ -2692,7 +2981,10 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
         let mut stmt = conn
             .prepare(
                 "SELECT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.id') END) AS TEXT), \
-                        CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.delegateId') END) AS TEXT) \
+                        CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.delegateId') END) AS TEXT), \
+                        json_type(data), \
+                        (CASE WHEN json_valid(data) THEN json_type(data,'$.id') END), \
+                        (CASE WHEN json_valid(data) THEN json_type(data,'$.delegateId') END) \
                  FROM kv_store WHERE store='clients' AND json_valid(data)",
             )
             .map_err(|e| e.to_string())?;
@@ -2700,15 +2992,76 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
         while let Some(row) = q.next().map_err(|e| e.to_string())? {
             let id: Option<String> = row.get(0).map_err(|e| e.to_string())?;
             let dl: Option<String> = row.get(1).map_err(|e| e.to_string())?;
-            if let Some(id) = id {
-                client_dl.insert(id, dl.filter(|s| !s.is_empty()));
+            let data_ty: Option<String> = row.get(2).map_err(|e| e.to_string())?;
+            let id_ty: Option<String> = row.get(3).map_err(|e| e.to_string())?;
+            let dl_ty: Option<String> = row.get(4).map_err(|e| e.to_string())?;
+            if data_ty.as_deref() != Some("object")
+                || stock_id_type_bad(id_ty.as_deref(), id.as_deref())
+                || stock_id_type_bad(dl_ty.as_deref(), dl.as_deref())
+            {
+                return Err("قيم مخزون غير رقمية — الحساب الأصلي في الواجهة".to_string());
             }
+            // acctKey mirror: client '001' is client 1, delegate '007' is 7;
+            // a missing/blank id keys '' exactly as the JS Map does.
+            let key = norm_stock_id(id.as_deref().unwrap_or(""));
+            let dl = match dl {
+                Some(v) if !v.is_empty() => Some(norm_stock_id(&v)),
+                _ => None,
+            };
+            client_dl.insert(key, dl);
         }
     }
-    let d = sql_norm_date("date");
-    // (date, seq, createdAt, srcOrder, rowid, itemIdx, kind, prodId, qty,
+    // Readable dates materialised once (norm_date_str = isoDate mirror,
+    // Arabic digits included); {d} is the normalised ISO date or NULL.
+    fill_ok_dates(
+        conn,
+        &["openings", "purchases", "purchaseReturns", "custodyMoves", "invoices", "returns"],
+        None,
+    )?;
+    let d = "(SELECT norm FROM rikaz_ok_dates WHERE raw = \
+              CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT))";
+    // Band B (rikaz212): damaged shapes refuse instead of silently
+    // dropping — a non-object record in any stock store, or items that
+    // is not a list on an in-window line document. The JS fallback names
+    // the record in problems and computes the rest. Falsy items
+    // (null/false/0/'') is JS-empty and stays readable here.
+    {
+        let bad: i64 = conn
+            .query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 FROM kv_store \
+                      WHERE store IN ('openings','purchases','purchaseReturns','custodyMoves','invoices','returns') \
+                        AND json_valid(data) \
+                        AND (json_type(data)<>'object' \
+                             OR (store IN ('purchases','purchaseReturns','invoices','returns') \
+                                 AND {d} <= ?1 \
+                                 AND json_type(data,'$.items') NOT IN ('array','null','false') \
+                                 AND NOT (json_type(data,'$.items') IN ('integer','real') \
+                                          AND CAST(json_extract(data,'$.items') AS REAL)=0) \
+                                 AND NOT (json_type(data,'$.items')='text' \
+                                          AND CAST(json_extract(data,'$.items') AS TEXT)=''))))",
+                    d = d
+                ),
+                params![as_of],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if bad > 0 {
+            return Err("سجلات مخزون تالفة (بنود ليست قائمة أو سجل ليس كائنًا) — الحساب الأصلي في الواجهة".to_string());
+        }
+    }
+    // (date, seq, createdAt, srcOrder, id, itemIdx, kind, prodId, qty,
     //  delegateId, toDelegateId, fromDelegateId, pairId, condition, rawDate)
-    type Ev = (String, i64, f64, i64, i64, i64, String, String, f64,
+    // Tie-breaking mirrors acctInventory exactly: (date, seq, createdAt,
+    // paired-transferIn-after-transferOut, stable input order) — a pair
+    // half never runs before its transferOut by id order (rikaz212).
+    // JS input order is push-group order (openings,
+    // purchases, purchaseReturns, custodyMoves, invoices, returns =
+    // srcOrder) and, inside a group, book order — idbAll reads
+    // kv_raw_rows_page ORDER BY id (text), then line order. The old rowid
+    // tie-break was DB insertion order, which can differ from book order
+    // after import/restore and flip a same-day load vs transferIn.
+    type Ev = (String, i64, f64, i64, String, i64, String, String, f64,
                Option<String>, Option<String>, Option<String>, Option<String>, String, String);
     let mut events: Vec<Ev> = Vec::new();
     let mut collect = |sql: String, events: &mut Vec<Ev>| -> Result<(), String> {
@@ -2722,48 +3075,80 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 return Err("قيم مخزون غير رقمية — الحساب الأصلي في الواجهة".to_string());
             }
             events.push((
-                g(0).unwrap_or_default(), gi(1), gf(2), gi(3), gi(4), gi(5),
+                g(0).unwrap_or_default(), gi(1), gf(2), gi(3), g(4).unwrap_or_default(), gi(5),
                 g(6).unwrap_or_default(), g(7).unwrap_or_default(), gf(8),
-                g(9).filter(|s| !s.is_empty()), g(10).filter(|s| !s.is_empty()),
-                g(11).filter(|s| !s.is_empty()), g(12).filter(|s| !s.is_empty()),
+                g(9), g(10), g(11), g(12),
                 g(13).unwrap_or_default(), g(14).unwrap_or_default(),
             ));
         }
         Ok(())
     };
     let ca = "COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.createdAt') END) AS REAL),0)";
+    // Band B (rikaz212) refusal fragments: >2dp qty on openings/custody
+    // (line qty already refused), non-text/number ids everywhere an id
+    // is read, non-object line items, pairId 0 (JS-falsy, CAST '0' would
+    // pair it with a literal '0').
+    let hdr_ty = |f: &str| format!("(CASE WHEN json_valid(data) THEN json_type(data,'$.{}') END)", f);
+    let hdr_val = |f: &str| format!("(CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END)", f);
+    let qhdr_ty = |f: &str| format!("(CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.{}') END)", f);
+    let qhdr_val = |f: &str| format!("(CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.{}') END)", f);
+    let bad_hdr_qty_prod = format!(
+        "({} OR {} OR (((CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) NOT IN ('integer','real')) OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.prodId') END)='text' AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')))",
+        sql_qty_over_2dp(&hdr_ty("qty"), &hdr_val("qty")),
+        sql_bad_stock_id(&hdr_ty("prodId"), &hdr_val("prodId"))
+    );
+    let bad_line = format!(
+        "(it.type<>'object' OR {} OR ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')))",
+        sql_bad_stock_id("json_type(it.value,'$.prodId')", "json_extract(it.value,'$.prodId')")
+    );
+    let bad_custody = format!(
+        "({} OR {} OR {} OR {} OR {} OR ({} IN ('integer','real') AND CAST({} AS REAL)=0))",
+        bad_hdr_qty_prod,
+        sql_bad_stock_id(&hdr_ty("delegateId"), &hdr_val("delegateId")),
+        sql_bad_stock_id(&hdr_ty("toDelegateId"), &hdr_val("toDelegateId")),
+        sql_bad_stock_id(&hdr_ty("fromDelegateId"), &hdr_val("fromDelegateId")),
+        sql_bad_stock_id(&hdr_ty("pairId"), &hdr_val("pairId")),
+        hdr_ty("pairId"),
+        hdr_val("pairId")
+    );
+    let bad_invoice = format!(
+        "({} OR {} OR {})",
+        bad_line,
+        sql_bad_stock_id(&qhdr_ty("delegateId"), &qhdr_val("delegateId")),
+        sql_bad_stock_id(&qhdr_ty("clientId"), &qhdr_val("clientId"))
+    );
     // openings (inventory) seq 0
     collect(format!(
-        "SELECT {d}, 0, {ca}, 0, rowid, 0, 'opening', \
+        "SELECT {d}, 0, {ca}, 0, id, 0, 'opening', \
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT), \
                 ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.qty') END) AS REAL),0),2), \
                 NULL, NULL, NULL, NULL, '', CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT), \
-                (((CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) NOT IN ('integer','real')) OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.prodId') END)='text' AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                {bad} \
          FROM kv_store WHERE store='openings' AND json_valid(data) \
            AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.openingType') END) AS TEXT)='inventory' \
-           AND {d} IS NOT NULL AND {d} <= ?1",
-        d = d, ca = ca
+           AND {d} <= ?1",
+        d = d, ca = ca, bad = bad_hdr_qty_prod
     ), &mut events)?;
     // purchases seq 1, purchaseReturns seq 2 (line events)
     for (store, seq, src, kind) in [("purchases", 1, 1, "purchase"), ("purchaseReturns", 2, 2, "purchaseReturn")] {
         collect(format!(
-            "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
+            "SELECT {d}, {seq}, {ca}, {src}, kv_store.id, it.key, '{kind}', \
                     CAST(json_extract(it.value,'$.prodId') AS TEXT), \
                     ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
                     NULL, NULL, NULL, NULL, '', CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.date') END) AS TEXT), \
-                    ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                    {bad} \
              FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
              WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
                AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
-               AND {d} IS NOT NULL AND {d} <= ?1",
-            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
+               AND {d} <= ?1",
+            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store, bad = bad_line
         ), &mut events)?;
     }
     // custody moves: load/transfer* seq 2, unload/damage/loss/correction seq 5
     collect(format!(
         "SELECT {d}, CASE WHEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT) \
                            IN ('unload','damage','loss','correction') THEN 5 ELSE 2 END, \
-                {ca}, 3, rowid, 0, \
+                {ca}, 3, id, 0, \
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT), \
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT), \
                 ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.qty') END) AS REAL),0),2), \
@@ -2772,15 +3157,15 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.fromDelegateId') END) AS TEXT), \
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.pairId') END) AS TEXT), '', \
                 CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT), \
-                (((CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) NOT IN ('integer','real')) OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.prodId') END)='text' AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                {bad} \
          FROM kv_store WHERE store='custodyMoves' AND json_valid(data) \
-           AND {d} IS NOT NULL AND {d} <= ?1",
-        d = d, ca = ca
+           AND {d} <= ?1",
+        d = d, ca = ca, bad = bad_custody
     ), &mut events)?;
     // invoices seq 3, returns seq 4 (line events, delegate resolved here)
     for (store, seq, src, kind) in [("invoices", 3, 4, "invoice"), ("returns", 4, 5, "return")] {
         let sql = format!(
-            "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
+            "SELECT {d}, {seq}, {ca}, {src}, kv_store.id, it.key, '{kind}', \
                     CAST(json_extract(it.value,'$.prodId') AS TEXT), \
                     ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
                     CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.delegateId') END) AS TEXT), \
@@ -2790,23 +3175,32 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                     COALESCE(NULLIF(CAST(json_extract(it.value,'$.condition') AS TEXT),''), \
                              CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.condition') END) AS TEXT), ''), \
                     CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.date') END) AS TEXT), \
-                    ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                    {bad} \
              FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
              WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
                AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
-               AND {d} IS NOT NULL AND {d} <= ?1",
-            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
+               AND {d} <= ?1",
+            d = d, ca = ca, seq = seq, src = src, kind = kind, store = store, bad = bad_invoice
         );
         let mut raw: Vec<Ev> = Vec::new();
         collect(sql, &mut raw)?;
         for mut e in raw {
             // e.9 = header delegate, e.10 = clientId, e.11 = frozenNone flag
-            let dl = if e.9.is_some() {
-                e.9.clone()
+            // Band B (rikaz212): acctKey normalisation on both ids —
+            // header delegate '007' is delegate 7, client '001' is 1.
+            // '' header delegate means absent (acctDocDelegate); a
+            // spaces-only delegate keys '' and stays present, as in JS.
+            let header_dl = match &e.9 {
+                Some(v) if !v.is_empty() => Some(norm_stock_id(v)),
+                _ => None,
+            };
+            let dl = if header_dl.is_some() {
+                header_dl
             } else if e.11.as_deref() == Some("1") || e.11.as_deref() == Some("true") {
                 None
             } else {
-                e.10.as_ref().and_then(|cid| client_dl.get(cid).cloned().flatten())
+                let cid = norm_stock_id(e.10.as_deref().unwrap_or(""));
+                client_dl.get(&cid).cloned().flatten()
             };
             e.9 = dl;
             e.10 = None;
@@ -2814,10 +3208,70 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
             events.push(e);
         }
     }
+    clear_ok_dates(conn);
+    // Band B (rikaz212): normalise every id the walk groups by, exactly
+    // as acctKey does — prodId '0012' groups with 12, custody delegate
+    // '007' with 7, to/fromDelegate likewise. pairId is NOT normalised
+    // (JS compares String(pairId)); '' pairId is no pair, '' fromDelegate
+    // is no sender.
+    for e in &mut events {
+        e.7 = norm_stock_id(&e.7);
+        if matches!(
+            e.6.as_str(),
+            "load" | "transferOut" | "transferIn" | "transfer" | "unload" | "damage" | "loss"
+                | "correction"
+        ) {
+            if let Some(v) = &e.9 {
+                e.9 = Some(norm_stock_id(v));
+            }
+            if let Some(v) = &e.10 {
+                e.10 = Some(norm_stock_id(v));
+            }
+            e.11 = match &e.11 {
+                Some(v) if !v.is_empty() => Some(norm_stock_id(v)),
+                _ => None,
+            };
+            e.12 = match &e.12 {
+                Some(v) if !v.is_empty() => Some(v.clone()),
+                _ => None,
+            };
+        }
+    }
+    // Paired transferIn never runs before its transferOut inside seq 2:
+    // its effective createdAt is at least the out half's on the same
+    // date, and the sort rank below puts it after the out at equal ca
+    // (in-id 'aaa' before out-id 'zzz' capped the receiver at 0).
+    {
+        let mut pair_out_ca: std::collections::HashMap<(String, String), f64> =
+            std::collections::HashMap::new();
+        for e in &events {
+            if e.6 == "transferOut" {
+                if let Some(pair) = &e.12 {
+                    let key = (pair.clone(), e.0.clone());
+                    let cur = pair_out_ca.entry(key).or_insert(e.2);
+                    if e.2 > *cur {
+                        *cur = e.2;
+                    }
+                }
+            }
+        }
+        for e in &mut events {
+            if e.6 == "transferIn" {
+                if let Some(pair) = &e.12 {
+                    if let Some(ca) = pair_out_ca.get(&(pair.clone(), e.0.clone())) {
+                        if *ca > e.2 {
+                            e.2 = *ca;
+                        }
+                    }
+                }
+            }
+        }
+    }
     events.sort_by(|a, b| {
         a.0.cmp(&b.0)
             .then(a.1.cmp(&b.1))
             .then(a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal))
+            .then((a.6 == "transferIn").cmp(&(b.6 == "transferIn")))
             .then(a.3.cmp(&b.3))
             .then(a.4.cmp(&b.4))
             .then(a.5.cmp(&b.5))
@@ -2835,14 +3289,28 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
     {
         let mut stmt = conn
             .prepare(
-                "SELECT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.pairId') END) AS TEXT) FROM kv_store \
+                "SELECT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.pairId') END) AS TEXT), \
+                        (CASE WHEN json_valid(data) THEN json_type(data,'$.pairId') END) \
+                 FROM kv_store \
                  WHERE store='custodyMoves' AND json_valid(data) \
                    AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT)='transferOut'",
             )
             .map_err(|e| e.to_string())?;
         let mut q = stmt.query([]).map_err(|e| e.to_string())?;
         while let Some(row) = q.next().map_err(|e| e.to_string())? {
-            if let Ok(Some(p)) = row.get::<_, Option<String>>(0) {
+            let pair: Option<String> = row.get(0).map_err(|e| e.to_string())?;
+            let pair_ty: Option<String> = row.get(1).map_err(|e| e.to_string())?;
+            // JS pairId truthiness: 0/false pair nothing; bool/object
+            // pairIds refuse (String(true)='true', CAST gives '1').
+            if matches!(pair_ty.as_deref(), Some("integer") | Some("real"))
+                && pair.as_deref().and_then(|v| v.parse::<f64>().ok()) == Some(0.0)
+            {
+                continue;
+            }
+            if stock_id_type_bad(pair_ty.as_deref(), pair.as_deref()) {
+                return Err("قيم مخزون غير رقمية — الحساب الأصلي في الواجهة".to_string());
+            }
+            if let Some(p) = pair {
                 if !p.is_empty() {
                     pair_out.insert(p);
                 }
@@ -2851,6 +3319,19 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
     }
     let mut transfer_eff: std::collections::HashMap<String, f64> =
         std::collections::HashMap::new();
+    // B10 (rikaz207): cust_src mirrors acctInventory's custSrc exactly —
+    // the set of (delegate, product) pairs that have EVER received sound
+    // custody from a real source up to this point in the chronological
+    // walk: load (q>0), transferIn (effective>0), transfer recipient
+    // (effective>0), correction-positive (>0). A sale/return for a pair
+    // with NO source is a warehouse movement and custody stays 0 —
+    // negative custody is never created (buy 10, sell 3 by a delegate who
+    // never loaded, sound return 1: warehouse 8, custody 0; the old rule
+    // gave warehouse 7, custody -2, and a later load of 5 then read
+    // warehouse 2/custody 3 instead of 3/5). The source is temporal: a
+    // load dated after the sale does not retroactively source it.
+    let mut cust_src: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
     for e in &events {
         let kind = e.6.as_str();
         let pid = e.7.clone();
@@ -2874,6 +3355,18 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 cust.entry(($d.to_string(), pid.clone())).or_insert((0.0, 0.0))
             };
         }
+        // dispose() mirror: damage/loss/correction-negative consume
+        // damaged first, then sound, CAPPED at what is actually there —
+        // custody never goes negative.
+        macro_rules! dispose {
+            ($r:expr, $q:expr) => {{
+                let r = $r;
+                let eff = $q.min(r.1.max(0.0) + r.0.max(0.0));
+                let from_d = eff.min(r.1.max(0.0));
+                r.1 = r2(r.1 - from_d);
+                r.0 = r2(r.0 - (eff - from_d));
+            }};
+        }
         match kind {
             "opening" | "purchase" => wh!(qty),
             "purchaseReturn" => wh!(-qty),
@@ -2882,6 +3375,9 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 wh!(-q);
                 let r = cust_get!(dl);
                 r.0 = r2(r.0 + q);
+                if q > 0.0 {
+                    cust_src.insert((dl.clone(), pid.clone()));
+                }
             }
             "transferOut" => {
                 let q = qty.abs();
@@ -2901,8 +3397,12 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 } else {
                     q
                 };
+                let eff = q.min(avail);
                 let r = cust_get!(dl);
-                r.0 = r2(r.0 + q.min(avail));
+                r.0 = r2(r.0 + eff);
+                if eff > 0.0 {
+                    cust_src.insert((dl.clone(), pid.clone()));
+                }
             }
             "transfer" => {
                 let q = qty.abs();
@@ -2915,6 +3415,9 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
                 let to = e.10.clone().unwrap_or_default();
                 let r = cust_get!(to);
                 r.0 = r2(r.0 + eff);
+                if eff > 0.0 {
+                    cust_src.insert((to.clone(), pid.clone()));
+                }
             }
             "unload" => {
                 let q = qty.abs();
@@ -2936,48 +3439,53 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
             }
             "damage" | "loss" => {
                 let q = qty.abs();
-                let r = cust_get!(dl);
-                let from_d = q.min(r.1.max(0.0));
-                r.1 = r2(r.1 - from_d);
-                r.0 = r2(r.0 - (q - from_d));
+                dispose!(cust_get!(dl), q);
             }
             "correction" => {
-                let r = cust_get!(dl);
                 if qty >= 0.0 {
+                    let r = cust_get!(dl);
                     r.0 = r2(r.0 + qty);
+                    if qty > 0.0 {
+                        cust_src.insert((dl.clone(), pid.clone()));
+                    }
                 } else {
-                    let q = -qty;
-                    let from_d = q.min(r.1.max(0.0));
-                    r.1 = r2(r.1 - from_d);
-                    r.0 = r2(r.0 - (q - from_d));
+                    dispose!(cust_get!(dl), -qty);
                 }
             }
             "invoice" => {
-                if e.9.is_none() {
+                // No delegate, or delegate+item never sourced: warehouse
+                // sale, custody untouched (JS: wh(-q), including q<0).
+                if e.9.is_none() || !cust_src.contains(&(dl.clone(), pid.clone())) {
                     wh!(-qty);
-                } else {
-                    let over = {
+                } else if qty >= 0.0 {
+                    let from_cust = {
                         let r = cust_get!(dl);
-                        let over_before = (-r.0).max(0.0);
-                        r.0 = r2(r.0 - qty);
-                        let over_after = (-r.0).max(0.0);
-                        r2(over_after - over_before)
+                        let from_cust = qty.min(r.0.max(0.0));
+                        r.0 = r2(r.0 - from_cust);
+                        from_cust
                     };
-                    wh!(-over);
+                    wh!(-r2(qty - from_cust));
+                } else {
+                    // Negative-qty line with a source returns to custody.
+                    let r = cust_get!(dl);
+                    r.0 = r2(r.0 - qty);
                 }
             }
             "return" => {
                 let damaged = ["damaged", "sample", "إتلاف", "عينة"].contains(&e.13.as_str());
+                let has_src = e.9.is_some() && cust_src.contains(&(dl.clone(), pid.clone()));
                 if damaged {
-                    if e.9.is_some() {
+                    // Damaged/sample with no source: no warehouse restock,
+                    // no custody created. With a source: damaged custody.
+                    if has_src {
                         let r = cust_get!(dl);
-                        r.1 = r2(r.1 + qty);
+                        r.1 = r2((r.1 + qty).max(0.0));
                     }
-                } else if e.9.is_none() {
+                } else if !has_src {
                     wh!(qty);
                 } else {
                     let r = cust_get!(dl);
-                    r.0 = r2(r.0 + qty);
+                    r.0 = r2((r.0 + qty).max(0.0));
                 }
             }
             _ => {}
@@ -3014,7 +3522,12 @@ fn fmt_js_num(v: f64) -> String {
     }
 }
 #[tauri::command]
-fn kv_stock_events(state: State<DbState>, as_of: String) -> Result<StockOut, String> {
+async fn kv_stock_events(state: State<'_, DbState>, as_of: String) -> Result<StockOut, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_stock_events_blocking(db, as_of)).await.map_err(|e| e.to_string())?
+}
+fn kv_stock_events_blocking(db: std::sync::Arc<Mutex<Connection>>, as_of: String) -> Result<StockOut, String> {
+    let state = DbState(db);
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_stock_events_conn(&conn, &as_of)
 }
@@ -3030,7 +3543,12 @@ struct AtomicOp {
 // ✅ E19: معاملة واحدة عبر rusqlite Transaction (الـDrop يعمل rollback تلقائياً لو خرجنا بخطأ)،
 // ورفض أي عملية غير put/delete، ورفض put بدون بيانات — بدل معاملة تفضل مفتوحة أو put يكتب نصاً فارغاً.
 #[tauri::command]
-fn kv_atomic(state: State<DbState>, gate: State<LicGateState>, ops: Vec<AtomicOp>) -> Result<(), String> {
+async fn kv_atomic(state: State<'_, DbState>, gate: State<'_, LicGateState>, ops: Vec<AtomicOp>) -> Result<(), String> {
+    let (db, g) = (state.0.clone(), gate.0.clone());
+    tauri::async_runtime::spawn_blocking(move || kv_atomic_blocking(db, g, ops)).await.map_err(|e| e.to_string())?
+}
+fn kv_atomic_blocking(db: std::sync::Arc<Mutex<Connection>>, gate_arc: std::sync::Arc<Mutex<LicGateCache>>, ops: Vec<AtomicOp>) -> Result<(), String> {
+    let state = DbState(db); let gate = LicGateState(gate_arc);
     // التحقق من كل العمليات قبل لمس أي شيء: الشكل والحدود والتكرار (R-069)
     check_ops(&ops)?;
     let mut conn = state
@@ -3062,15 +3580,41 @@ fn stage_ensure(conn: &Connection) -> Result<(), String> {
         PRIMARY KEY (token, store, id))", []).map_err(|e| e.to_string())?;
     Ok(())
 }
+fn stage_session_check(hashes: &StageHashState, token: &str) -> Result<(), String> {
+    // rikaz214 round2: only the one active session token is accepted —
+    // a dead/never-begun token can never resurrect staged writes.
+    let map = hashes.0.lock().map_err(|e| e.to_string())?;
+    if map.contains_key(token) { Ok(()) }
+    else { Err("جلسة التجهيز غير نشطة أو انتهت — لم يُحفظ شيء".to_string()) }
+}
 #[tauri::command]
-fn kv_atomic_begin(state: State<DbState>) -> Result<String, String> {
+fn kv_atomic_begin(state: State<DbState>, hashes: State<StageHashState>) -> Result<String, String> {
+    // Refuse while a session is active: a second begin must never wipe a
+    // live import stage. After a crash no session exists in memory, so
+    // stale stage rows are still cleared below (recovery path).
+    {
+        let map = hashes.0.lock().map_err(|e| e.to_string())?;
+        if !map.is_empty() {
+            return Err("عملية تجهيز أخرى جارية الآن — لم يبدأ تجهيز جديد ولم يتغيّر شيء".to_string());
+        }
+    }
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     stage_ensure(&conn)?;
     conn.execute("DELETE FROM kv_import_stage", []).map_err(|e| e.to_string())?;
-    Ok(stream_token())
+    let token = stream_token();
+    if let Ok(mut map) = hashes.0.lock() {
+        map.insert(token.clone(), std::collections::HashMap::new());
+    }
+    Ok(token)
 }
 #[tauri::command]
-fn kv_atomic_add(state: State<DbState>, token: String, ops: Vec<AtomicOp>) -> Result<i64, String> {
+async fn kv_atomic_add(state: State<'_, DbState>, hashes: State<'_, StageHashState>, token: String, ops: Vec<AtomicOp>) -> Result<i64, String> {
+    let (db, h) = (state.0.clone(), hashes.0.clone());
+    tauri::async_runtime::spawn_blocking(move || kv_atomic_add_blocking(db, h, token, ops)).await.map_err(|e| e.to_string())?
+}
+fn kv_atomic_add_blocking(db: std::sync::Arc<Mutex<Connection>>, hashes_arc: std::sync::Arc<Mutex<std::collections::HashMap<String, std::collections::HashMap<String, (i64, [u8; 32])>>>>, token: String, ops: Vec<AtomicOp>) -> Result<i64, String> {
+    let state = DbState(db); let hashes = StageHashState(hashes_arc);
+    stage_session_check(&hashes, &token)?;
     if ops.len() > MAX_STAGE_CHUNK_OPS {
         return Err(format!("جزء الاستيراد أكبر من الحد المسموح ({})", MAX_STAGE_CHUNK_OPS));
     }
@@ -3100,24 +3644,196 @@ fn kv_atomic_add(state: State<DbState>, token: String, ops: Vec<AtomicOp>) -> Re
             .map_err(|_| format!("المفتاح مكرّر داخل المعاملة: {} / {}", op.store, op.id))?;
     }
     tx.commit().map_err(|e| e.to_string())?;
+    // rikaz214: fold the put ops as sent into the session expectation —
+    // only after their stage insert committed, so a refused chunk folds
+    // nothing and a later stage-table tamper cannot rewrite the expectation.
+    if let Ok(mut map) = hashes.0.lock() {
+        let entry = map.entry(token.clone()).or_default();
+        for op in &ops {
+            if op.op == "put" {
+                let d = raw_row_digest(&op.store, &op.id, op.data.as_deref().unwrap_or(""));
+                let e = entry.entry(op.store.clone()).or_insert((0, [0u8; 32]));
+                for i in 0..32 { e.1[i] ^= d[i]; }
+                e.0 += 1;
+            }
+        }
+    }
     let n: i64 = conn.query_row("SELECT COUNT(*) FROM kv_import_stage WHERE token=?1",
         params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
     Ok(n)
 }
+// rikaz214: native raw store checksum for import verification. Each row
+// is hashed with unambiguous framing (domain + store + id/data lengths +
+// id + data) and XOR-folded into a multiset accumulator with the count —
+// order-independent, no row crosses IPC, no JS stable-hash wave over the
+// whole book. The staged expectation is accumulated in Rust from the put
+// ops AS SENT by the UI (session state below), never re-read from the
+// stage table, so a stage row tampered after staging still mismatches the
+// live store after commit. Licence/fin stores stay on the JS stable path
+// (Rust transforms licence; finLoadAll repairs accrued/string keys).
+#[derive(Debug, serde::Serialize)]
+struct StoreChecksum { count: i64, checksum: String }
+fn raw_row_digest(store: &str, id: &str, data: &str) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update(b"rikaz214-row-v2\n");
+    h.update(store.as_bytes()); h.update(b"\n");
+    h.update(format!("{}\n{}\n", id.len(), data.len()).as_bytes());
+    h.update(id.as_bytes()); h.update(b"\n");
+    h.update(data.as_bytes()); h.update(b"\n");
+    h.finalize().into()
+}
+fn raw_checksum_finish(store: &str, count: i64, acc: &[u8; 32]) -> StoreChecksum {
+    let mut h = Sha256::new();
+    h.update(b"rikaz214-store-v2\n");
+    h.update(store.as_bytes());
+    h.update(format!("\ncount:{}\n", count).as_bytes());
+    h.update(acc);
+    StoreChecksum { count, checksum: format!("{:x}", h.finalize()) }
+}
+fn raw_checksum_rows(store: &str, rows: impl Iterator<Item = Result<(String, String), String>>) -> Result<StoreChecksum, String> {
+    let mut acc = [0u8; 32];
+    let mut count: i64 = 0;
+    for row in rows {
+        let (id, data) = row?;
+        let d = raw_row_digest(store, &id, &data);
+        for i in 0..32 { acc[i] ^= d[i]; }
+        count += 1;
+    }
+    Ok(raw_checksum_finish(store, count, &acc))
+}
+// Session expectation: token -> store -> (count, xor accumulator), fed by
+// kv_atomic_add from the ops themselves after their stage insert commits.
+struct StageHashState(std::sync::Arc<Mutex<std::collections::HashMap<String,
+    std::collections::HashMap<String, (i64, [u8; 32])>>>>); // rikaz216
+fn kv_stage_checksum_conn(conn: &Connection, token: &str, store: &str) -> Result<StoreChecksum, String> {
+    check_store(store)?;
+    if token.chars().count() > 128 { return Err("رمز التجهيز أطول من الحد المسموح".to_string()); }
+    stage_ensure(conn)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, COALESCE(data,'') FROM kv_import_stage WHERE token = ?1 AND store = ?2 AND op = 'put' ORDER BY id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![token, store], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }).map_err(|e| e.to_string())?;
+    raw_checksum_rows(store, rows.map(|x| x.map_err(|e| e.to_string())))
+}
+fn kv_store_checksum_conn(conn: &Connection, store: &str) -> Result<StoreChecksum, String> {
+    check_store(store)?;
+    let mut stmt = conn.prepare(
+        "SELECT id, data FROM kv_store WHERE store = ?1 ORDER BY id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![store], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }).map_err(|e| e.to_string())?;
+    raw_checksum_rows(store, rows.map(|x| x.map_err(|e| e.to_string())))
+}
 #[tauri::command]
-fn kv_atomic_abort(state: State<DbState>, token: String) -> Result<(), String> {
+fn kv_stage_checksum(state: State<DbState>, hashes: State<StageHashState>, token: String, store: String) -> Result<StoreChecksum, String> {
+    check_store(&store)?;
+    {
+        let map = hashes.0.lock().map_err(|e| e.to_string())?;
+        if token.is_empty() {
+            // capability probe: only meaningful with no session running
+            if map.is_empty() { return Ok(raw_checksum_finish(&store, 0, &[0u8; 32])); }
+            return Err("عملية تجهيز جارية الآن".to_string());
+        }
+        let session = map.get(&token)
+            .ok_or_else(|| "جلسة التجهيز غير نشطة أو انتهت — لم يُحفظ شيء".to_string())?;
+        // zero-put store inside an active session: the session expectation
+        // is empty — never fall back to reading the stage table.
+        return Ok(match session.get(&store) {
+            Some((count, acc)) => raw_checksum_finish(&store, *count, acc),
+            None => raw_checksum_finish(&store, 0, &[0u8; 32]),
+        });
+    }
+}
+#[tauri::command]
+async fn kv_store_checksum(state: State<'_, DbState>, store: String) -> Result<StoreChecksum, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_store_checksum_blocking(db, store)).await.map_err(|e| e.to_string())?
+}
+fn kv_store_checksum_blocking(db: std::sync::Arc<Mutex<Connection>>, store: String) -> Result<StoreChecksum, String> {
+    let state = DbState(db);
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_store_checksum_conn(&conn, &store)
+}
+// rikaz214: total stored record bytes — a lower bound for export size,
+// used to refuse an over-limit email copy before building it.
+#[tauri::command]
+async fn kv_total_data_bytes(state: State<'_, DbState>) -> Result<i64, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_total_data_bytes_blocking(db)).await.map_err(|e| e.to_string())?
+}
+fn kv_total_data_bytes_blocking(db: std::sync::Arc<Mutex<Connection>>) -> Result<i64, String> {
+    let state = DbState(db);
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    conn.query_row(
+        "SELECT COALESCE(SUM(length(CAST(data AS BLOB))),0) FROM kv_store",
+        [], |row| row.get(0)).map_err(|e| e.to_string())
+}
+#[cfg(test)]
+mod rikaz214_checksum_tests {
+    use super::*;
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute("CREATE TABLE kv_store (store TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (store, id))", []).unwrap();
+        stage_ensure(&conn).unwrap();
+        conn
+    }
+    fn stage(conn: &Connection, seq: i64, op: &str, id: &str, data: Option<&str>) {
+        conn.execute("INSERT INTO kv_import_stage (token,seq,op,store,id,data) VALUES ('t',?1,?2,'invoices',?3,?4)",
+            params![seq, op, id, data]).unwrap();
+    }
+    #[test]
+    fn stage_equals_live_after_commit_shape_and_tamper_differs() {
+        let conn = db();
+        // staged out of id order + a delete op that must not enter the hash
+        stage(&conn, 1, "put", "2", Some("{\"id\":2,\"net\":200}"));
+        stage(&conn, 2, "put", "0012", Some("{\"id\":\"0012\",\"net\":1000}"));
+        stage(&conn, 3, "delete", "9", None);
+        let staged = kv_stage_checksum_conn(&conn, "t", "invoices").unwrap();
+        assert_eq!(staged.count, 2);
+        conn.execute("INSERT INTO kv_store (store,id,data) VALUES ('invoices','0012','{\"id\":\"0012\",\"net\":1000}')", []).unwrap();
+        conn.execute("INSERT INTO kv_store (store,id,data) VALUES ('invoices','2','{\"id\":2,\"net\":200}')", []).unwrap();
+        let live = kv_store_checksum_conn(&conn, "invoices").unwrap();
+        assert_eq!(live.count, 2);
+        assert_eq!(live.checksum, staged.checksum);
+        // one tampered byte / one missing / one extra row all change it
+        conn.execute("UPDATE kv_store SET data='{\"id\":2,\"net\":201}' WHERE store='invoices' AND id='2'", []).unwrap();
+        assert_ne!(kv_store_checksum_conn(&conn, "invoices").unwrap().checksum, staged.checksum);
+        conn.execute("DELETE FROM kv_store WHERE store='invoices' AND id='2'", []).unwrap();
+        let short = kv_store_checksum_conn(&conn, "invoices").unwrap();
+        assert_eq!(short.count, 1);
+        assert_ne!(short.checksum, staged.checksum);
+        // empty probe + unknown store refused by name
+        assert_eq!(kv_stage_checksum_conn(&conn, "", "invoices").unwrap().count, 0);
+        assert!(kv_store_checksum_conn(&conn, "nope").is_err());
+    }
+}
+#[tauri::command]
+fn kv_atomic_abort(state: State<DbState>, hashes: State<StageHashState>, token: String) -> Result<(), String> {
+    stage_session_check(&hashes, &token)?;
     let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     stage_ensure(&conn)?;
     conn.execute("DELETE FROM kv_import_stage WHERE token=?1", params![token]).map_err(|e| e.to_string())?;
+    if let Ok(mut map) = hashes.0.lock() { map.remove(&token); }
     Ok(())
 }
 #[tauri::command]
-fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: String) -> Result<i64, String> {
+async fn kv_atomic_commit(state: State<'_, DbState>, gate: State<'_, LicGateState>, hashes: State<'_, StageHashState>, token: String) -> Result<i64, String> {
+    let (db, g, h) = (state.0.clone(), gate.0.clone(), hashes.0.clone());
+    tauri::async_runtime::spawn_blocking(move || kv_atomic_commit_blocking(db, g, h, token)).await.map_err(|e| e.to_string())?
+}
+fn kv_atomic_commit_blocking(db: std::sync::Arc<Mutex<Connection>>, gate_arc: std::sync::Arc<Mutex<LicGateCache>>, hashes_arc: std::sync::Arc<Mutex<std::collections::HashMap<String, std::collections::HashMap<String, (i64, [u8; 32])>>>>, token: String) -> Result<i64, String> {
+    let state = DbState(db); let gate = LicGateState(gate_arc); let hashes = StageHashState(hashes_arc);
+    stage_session_check(&hashes, &token)?;
     let mut conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     stage_ensure(&conn)?;
     let staged: i64 = conn.query_row("SELECT COUNT(*) FROM kv_import_stage WHERE token=?1",
         params![token], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if staged == 0 { return Ok(0); }
+    if staged == 0 {
+        return Err("جلسة التجهيز فارغة — لا شيء يُطبَّق، ولم يتغيّر شيء".to_string());
+    }
     // Gate rules identical to lic_prepare_writes, evaluated over the stage in
     // SQL so commit never loads the whole book into a Vec.
     let cache = gate.0.lock().map_err(|e| e.to_string())?;
@@ -3216,6 +3932,7 @@ fn kv_atomic_commit(state: State<DbState>, gate: State<LicGateState>, token: Str
     }
     tx.execute("DELETE FROM kv_import_stage WHERE token=?1", params![token]).map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
+    if let Ok(mut map) = hashes.0.lock() { map.remove(&token); }
     lic_refresh_cache(&conn, &gate);
     Ok(staged)
 }
@@ -5326,7 +6043,7 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             if let Some(gate) = handle.try_state::<LicGateState>() {
                 lic_refresh_cache(&conn, &gate);
             }
-            handle.manage(DbState(Mutex::new(conn)));
+            handle.manage(DbState(std::sync::Arc::new(Mutex::new(conn))));
             // 1.3.35 startup: no second HW read here — setup prewarm and
             // licInit share the single-flight cached read; the gate cache
             // is refreshed by the hw_fingerprint command itself.
@@ -5410,6 +6127,21 @@ fn install_panic_hook() {
     }));
 }
 
+fn cleanup_orphan_tmp(dir: &std::path::Path) {
+    // rikaz215: only our stream tmp names, only >1h old, never symlinks.
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let now = std::time::SystemTime::now();
+    for e in rd.flatten().take(MAX_SCAN_ENTRIES) {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.contains(".rikaz-") && name.ends_with(".tmp")) { continue; }
+        let Ok(md) = std::fs::symlink_metadata(e.path()) else { continue };
+        if md.file_type().is_symlink() || !md.is_file() { continue; }
+        let old = md.modified().ok()
+            .and_then(|t| now.duration_since(t).ok())
+            .map(|d| d.as_secs() > 3600).unwrap_or(false);
+        if old { let _ = std::fs::remove_file(e.path()); }
+    }
+}
 fn main() {
     install_panic_hook();
     // E20: عملية واحدة فقط. لو البرنامج مفتوح أصلًا، العملية الجديدة تخرج والنافذة الموجودة
@@ -5431,8 +6163,9 @@ fn main() {
             // B8 window-first: return immediately so the loading window paints;
             // migration/integrity/DB work runs on a worker thread (N-27).
             let t0 = std::time::Instant::now();
-            app.manage(LicGateState(Mutex::new(LicGateCache::default())));
-            app.manage(StreamWriteState(Mutex::new(std::collections::HashMap::new())));
+            app.manage(LicGateState(std::sync::Arc::new(Mutex::new(LicGateCache::default()))));
+            app.manage(StreamWriteState(std::sync::Arc::new(Mutex::new(std::collections::HashMap::new()))));
+            app.manage(StageHashState(std::sync::Arc::new(Mutex::new(std::collections::HashMap::new()))));
             app.manage(StartupState(Mutex::new(StartupInfo{
                 ready:false, frontend_ready:false, error:String::new(),
                 timings:vec![("setup".to_string(), 0)],
@@ -5444,6 +6177,7 @@ fn main() {
             // with DB startup and page parse, so licInit usually hits
             // the cache instead of waiting on WMI in front of login.
             std::thread::spawn(|| { let _ = hw_read_blocking(); });
+            std::thread::spawn(|| cleanup_orphan_tmp(&default_backup_dir()));
             // 1.3.35 startup: loading window (259-byte page) is visible from
             // the start; main stays hidden until frontend_ready. Watchdog:
             // a dead frontend can never leave the program on loading.
@@ -5475,10 +6209,10 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            kv_get, kv_put, kv_delete, kv_get_all, kv_get_all_page, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
+            kv_get, kv_put, kv_delete, kv_get_all, kv_get_all_page, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_stage_checksum, kv_store_checksum, kv_total_data_bytes, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
-            backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
+            backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk, email_send_backup,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
             hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, frontend_ready, revocation_apply, open_whatsapp, reveal_saved_file,
             wipe_app_files, wipe_confirm_token, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
@@ -5546,7 +6280,12 @@ fn save_file_dialog(filename: String, content: String) -> Result<Option<FileWrit
 
 // A2: كل صفوف مخزن كما هي في القاعدة (بالمعرّف والبيانات الخام) — يستخدمها إصلاح السجلات التالفة
 #[tauri::command]
-fn kv_raw_rows(state: State<DbState>, store: String) -> Result<Vec<RawRow>, String> {
+async fn kv_raw_rows(state: State<'_, DbState>, store: String) -> Result<Vec<RawRow>, String> {
+    let db = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || kv_raw_rows_blocking(db, store)).await.map_err(|e| e.to_string())?
+}
+fn kv_raw_rows_blocking(db: std::sync::Arc<Mutex<Connection>>, store: String) -> Result<Vec<RawRow>, String> {
+    let state = DbState(db);
     check_store(&store)?;
     let conn = state
         .0
@@ -5633,6 +6372,15 @@ fn kv_list_stores(state: State<DbState>) -> Result<Vec<String>, String> {
 // الاسم الوحيد المسموح بكتابته وقراءته وحذفه: rikaz_auto_backup_YYYY-MM-DD.json
 // أي ملف آخر داخل المجلد (نسخ يدوية أو أي ملفات أخرى) لا يُقرأ ولا يُكتب ولا يُحذف إطلاقاً.
 fn is_auto_backup_name(name: &str) -> bool {
+    // Claude 1.3.48 #5: an unencrypted auto copy (no program password)
+    // carries an honest _plain marker before .json; same date rules.
+    let plain_stripped;
+    let name = if let Some(base) = name.strip_suffix("_plain.json") {
+        plain_stripped = format!("{}.json", base);
+        &plain_stripped
+    } else {
+        name
+    };
     let prefix: &[u8] = b"rikaz_auto_backup_";
     let suffix: &[u8] = b".json";
     let nb: &[u8] = name.as_bytes();
@@ -5670,7 +6418,34 @@ fn is_auto_backup_name(name: &str) -> bool {
 // اسم نسخة ما قبل الاستيراد: rikaz_before_import_YYYY-MM-DD_HHMMSSmmm.json (بالملي ثانية، فمافيش تعارض)
 // ملف مستقل باسم فريد، لا يدخل في دوران النسخ التلقائية (backup_list وbackup_delete ما زالتا ترفضانه،
 // فلا تمسحه إعادة التدوير أبداً). كتابته مسموحة في backup_write فقط.
+// Owner 2027-01-01: email-export copy name rikaz_email_backup_YYYY-MM-DD_HHMMSS(_plain).json.
+// Written/read only through the backup commands like the auto copy, but NOT
+// part of auto retention rotation (it is the owner's sent copy, kept local).
+fn is_email_backup_name(name: &str) -> bool {
+    let plain_stripped;
+    let name = if let Some(base) = name.strip_suffix("_plain.json") {
+        plain_stripped = format!("{}.json", base);
+        &plain_stripped
+    } else { name };
+    let prefix: &[u8] = b"rikaz_email_backup_";
+    let suffix: &[u8] = b".json";
+    let nb: &[u8] = name.as_bytes();
+    if nb.len() != prefix.len() + 17 + suffix.len() { return false; }
+    if &nb[..prefix.len()] != prefix || &nb[nb.len() - suffix.len()..] != suffix { return false; }
+    let stamp = &nb[prefix.len()..prefix.len() + 17];
+    for (i, c) in stamp.iter().enumerate() {
+        if i == 4 || i == 7 { if *c != b'-' { return false; } }
+        else if i == 10 { if *c != b'_' { return false; } }
+        else if *c < b'0' || *c > b'9' { return false; }
+    }
+    valid_date_parts(stamp)
+}
+
 fn is_pre_import_name(name: &str) -> bool {
+    let plain_stripped;
+    let name = if let Some(base) = name.strip_suffix("_plain.json") {
+        plain_stripped = format!("{}.json", base); &plain_stripped
+    } else { name }; // rikaz215 plain pre-import named + accepted
     let prefix: &[u8] = b"rikaz_before_import_";
     let suffix: &[u8] = b".json";
     let nb: &[u8] = name.as_bytes();
@@ -5776,14 +6551,18 @@ fn backup_default_dir() -> String {
 // كتابة نسخة: تُكتب أولاً في ملف مؤقت ثم يُتحقق من حجمها ثم تُنقل لاسمها النهائي،
 // فلا يبقى ملف ناقص أبداً. تُرجع عدد البايتات المكتوبة ليتحقق منه الطرف الآخر.
 #[tauri::command]
-fn backup_write(state: State<BackupDir>, dir: String, filename: String, content: String) -> Result<FileWriteResult, String> {
+async fn backup_write(state: State<'_, BackupDir>, dir: String, filename: String, content: String) -> Result<FileWriteResult, String> {
     // R-075: لا كتابة بلا حد للحجم
     check_file_bytes(content.len(), MAX_BACKUP_BYTES, "النسخة المكتوبة")?;
-    // نسخة تلقائية يومية أو نسخة ما قبل استيراد — ولا اسم آخر
-    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) {
+    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) && !is_email_backup_name(&filename) {
         return Err("اسم ملف غير مسموح".to_string());
     }
     let d = allowed_backup_dir(&state, &dir)?;   // E38
+    // rikaz216: write+fsync+hash off the UI thread
+    tauri::async_runtime::spawn_blocking(move || backup_write_blocking(d, filename, content))
+        .await.map_err(|e| e.to_string())?
+}
+fn backup_write_blocking(d: std::path::PathBuf, filename: String, content: String) -> Result<FileWriteResult, String> {
     std::fs::create_dir_all(&d).map_err(|e| format!("تعذّر إنشاء المجلد: {}", e))?;
     let final_path = d.join(&filename);
     // E38: ممنوع الكتابة فوق نسخة موجودة — كل نسخة ملف مستقل
@@ -5864,16 +6643,13 @@ fn reject_symlink(p: &std::path::Path, what: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn backup_read(state: State<BackupDir>, dir: String, filename: String) -> Result<FileReadResult, String> {
-    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) {
-        return Err("اسم ملف غير مسموح".to_string());
-    }
-    let d = allowed_backup_dir(&state, &dir)?;
-    let p = d.join(&filename);
-    reject_symlink(&p, "ملف النسخة")?;
-    if !p.is_file() {
-        return Err(format!("الملف غير موجود: {}", filename));
-    }
+async fn backup_read(state: State<'_, BackupDir>, dir: String, filename: String) -> Result<FileReadResult, String> {
+    let p = backup_file_checked(&state, &dir, &filename)?;
+    // rikaz216: whole-file read+hash off the UI thread
+    tauri::async_runtime::spawn_blocking(move || backup_read_blocking(p))
+        .await.map_err(|e| e.to_string())?
+}
+fn backup_read_blocking(p: std::path::PathBuf) -> Result<FileReadResult, String> {
     // RK02: one metadata size check, one read, fingerprint of the same bytes.
     let meta_len = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
     check_file_bytes(meta_len as usize, MAX_BACKUP_BYTES, "النسخة المقروءة")?;
@@ -5886,12 +6662,16 @@ fn backup_read(state: State<BackupDir>, dir: String, filename: String) -> Result
 // R-060: البرنامج بيكتب نسخة قبل الاستيراد باسم rikaz_before_import_…، وbackup_read بيقبلها، لكن القائمة
 // كانت بتقبل rikaz_auto_backup_ بس — فالنسخة تتكتب وتتسمّى في توست ومفيش شاشة تقدر ترجّعها.
 fn is_listable_backup(name: &str) -> bool {
-    is_auto_backup_name(name) || is_pre_import_name(name)
+    is_auto_backup_name(name) || is_pre_import_name(name) || is_email_backup_name(name) // rikaz215 email copies listable/restorable/deletable, never orphaned
 }
 
 #[tauri::command]
-fn backup_list(state: State<BackupDir>, dir: String) -> Result<Vec<String>, String> {
+async fn backup_list(state: State<'_, BackupDir>, dir: String) -> Result<Vec<String>, String> {
     let d = allowed_backup_dir(&state, &dir)?;   // E38
+    tauri::async_runtime::spawn_blocking(move || backup_list_blocking(d))
+        .await.map_err(|e| e.to_string())?
+}
+fn backup_list_blocking(d: std::path::PathBuf) -> Result<Vec<String>, String> {
     let rd = std::fs::read_dir(&d).map_err(|e| format!("تعذر قراءة المجلد: {}", e))?;
     let mut names: Vec<String> = Vec::new();
     for entry in rd.take(MAX_SCAN_ENTRIES) {
@@ -5921,7 +6701,7 @@ fn backup_list(state: State<BackupDir>, dir: String) -> Result<Vec<String>, Stri
 
 // حذف نسخة تلقائية قديمة — يرفض أي اسم ملف لا يطابق صيغة النسخ التلقائية بالضبط
 #[tauri::command]
-fn backup_delete(state: State<BackupDir>, db: State<DbState>, gate: State<LicGateState>, dir: String, filename: String) -> Result<(), String> {
+async fn backup_delete(state: State<'_, BackupDir>, db: State<'_, DbState>, gate: State<'_, LicGateState>, dir: String, filename: String) -> Result<(), String> { // rikaz216
     // R-072: while licence-locked, backups may be written/read (export path)
     // but never deleted.
     {
@@ -5932,16 +6712,16 @@ fn backup_delete(state: State<BackupDir>, db: State<DbState>, gate: State<LicGat
             return Err(lic_lock_message(&g.reason));
         }
     }
-    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) {
+    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) && !is_email_backup_name(&filename) {
         return Err("اسم ملف غير مسموح".to_string());
     }
     let d = allowed_backup_dir(&state, &dir)?;   // E38
     let p = d.join(&filename);
     reject_symlink(&p, "ملف النسخة")?;
-    if !p.is_file() {
-        return Ok(());
-    }
-    std::fs::remove_file(&p).map_err(|e| format!("تعذر حذف الملف: {}", e))
+    tauri::async_runtime::spawn_blocking(move || {
+        if !p.is_file() { return Ok(()); }
+        std::fs::remove_file(&p).map_err(|e| format!("تعذر حذف الملف: {}", e))
+    }).await.map_err(|e| e.to_string())?
 }
 
 // note56: chunked file write/read. JS never supplies a path after begin —
@@ -5969,7 +6749,7 @@ fn stream_begin(sessions: &State<StreamWriteState>, final_path: std::path::PathB
 }
 #[tauri::command]
 fn backup_write_begin(sessions: State<StreamWriteState>, state: State<BackupDir>, dir: String, filename: String) -> Result<StreamBegin, String> {
-    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) {
+    if !is_auto_backup_name(&filename) && !is_pre_import_name(&filename) && !is_email_backup_name(&filename) {
         return Err("اسم ملف غير مسموح".to_string());
     }
     let d = allowed_backup_dir(&state, &dir)?;
@@ -5986,7 +6766,16 @@ fn save_dialog_write_begin(sessions: State<StreamWriteState>, filename: String) 
     }
 }
 #[tauri::command]
-fn stream_write_chunk(sessions: State<StreamWriteState>, token: String, offset: u64, content: String) -> Result<u64, String> {
+async fn stream_write_chunk(sessions: State<'_, StreamWriteState>, token: String, offset: u64, content: String) -> Result<u64, String> {
+    let sessions_arc = sessions.0.clone();
+    // rikaz216: up-to-8MB append off the UI thread; the session map lock is
+    // held inside the blocking task exactly as before (same serialization).
+    tauri::async_runtime::spawn_blocking(move || {
+        let sessions = StreamWriteState(sessions_arc);
+        stream_write_chunk_blocking(&sessions, token, offset, content)
+    }).await.map_err(|e| e.to_string())?
+}
+fn stream_write_chunk_blocking(sessions: &StreamWriteState, token: String, offset: u64, content: String) -> Result<u64, String> {
     check_len("جزء الكتابة", content.len(), MAX_STREAM_CHUNK)?;
     let mut map = sessions.0.lock().map_err(|e| e.to_string())?;
     let sess = map.get_mut(&token).ok_or("جلسة كتابة غير معروفة — أعد المحاولة")?;
@@ -6005,9 +6794,13 @@ fn stream_write_chunk(sessions: State<StreamWriteState>, token: String, offset: 
     Ok(sess.bytes)
 }
 #[tauri::command]
-fn stream_write_finish(sessions: State<StreamWriteState>, token: String, expected_bytes: u64, expected_sha256: String) -> Result<FileWriteResult, String> {
+async fn stream_write_finish(sessions: State<'_, StreamWriteState>, token: String, expected_bytes: u64, expected_sha256: String) -> Result<FileWriteResult, String> {
     let sess = sessions.0.lock().map_err(|e| e.to_string())?.remove(&token)
         .ok_or("جلسة كتابة غير معروفة — أعد المحاولة")?;
+    tauri::async_runtime::spawn_blocking(move || stream_write_finish_blocking(sess, expected_bytes, expected_sha256))
+        .await.map_err(|e| e.to_string())?
+}
+fn stream_write_finish_blocking(sess: StreamSession, expected_bytes: u64, expected_sha256: String) -> Result<FileWriteResult, String> {
     let fail = |sess: &StreamSession, msg: String| -> String { let _ = std::fs::remove_file(&sess.tmp); msg };
     if sess.bytes != expected_bytes {
         return Err(fail(&sess, format!("حجم الملف المكتوب لا يطابق المتوقع ({} / {}) — لم يُحفظ", sess.bytes, expected_bytes)));
@@ -6053,7 +6846,7 @@ fn stream_write_abort(sessions: State<StreamWriteState>, token: String) -> Resul
     Ok(())
 }
 fn backup_file_checked(state: &State<BackupDir>, dir: &str, filename: &str) -> Result<std::path::PathBuf, String> {
-    if !is_auto_backup_name(filename) && !is_pre_import_name(filename) {
+    if !is_auto_backup_name(filename) && !is_pre_import_name(filename) && !is_email_backup_name(filename) {
         return Err("اسم ملف غير مسموح".to_string());
     }
     let d = allowed_backup_dir(state, dir)?;
@@ -6063,15 +6856,21 @@ fn backup_file_checked(state: &State<BackupDir>, dir: &str, filename: &str) -> R
     Ok(p)
 }
 #[tauri::command]
-fn backup_stat(state: State<BackupDir>, dir: String, filename: String) -> Result<BackupStat, String> {
+async fn backup_stat(state: State<'_, BackupDir>, dir: String, filename: String) -> Result<BackupStat, String> {
     let p = backup_file_checked(&state, &dir, &filename)?;
-    let bytes = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
-    if bytes > MAX_STREAM_TOTAL { return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL)); }
-    Ok(BackupStat { bytes, sha256: sha256_file(&p)? })
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
+        if bytes > MAX_STREAM_TOTAL { return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL)); }
+        Ok(BackupStat { bytes, sha256: sha256_file(&p)? })
+    }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
-fn backup_read_chunk(state: State<BackupDir>, dir: String, filename: String, offset: u64, length: u64) -> Result<FileChunk, String> {
+async fn backup_read_chunk(state: State<'_, BackupDir>, dir: String, filename: String, offset: u64, length: u64) -> Result<FileChunk, String> {
     let p = backup_file_checked(&state, &dir, &filename)?;
+    tauri::async_runtime::spawn_blocking(move || backup_read_chunk_blocking(p, offset, length))
+        .await.map_err(|e| e.to_string())?
+}
+fn backup_read_chunk_blocking(p: std::path::PathBuf, offset: u64, length: u64) -> Result<FileChunk, String> {
     let total = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
     if total > MAX_STREAM_TOTAL { return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({})", MAX_STREAM_TOTAL)); }
     let want = length.clamp(1, MAX_STREAM_CHUNK as u64);
@@ -6096,6 +6895,354 @@ fn backup_read_chunk(state: State<BackupDir>, dir: String, filename: String, off
     let content = String::from_utf8(buf[..end].to_vec())
         .map_err(|_| "تعذّرت قراءة الملف: ترميز غير صالح".to_string())?;
     Ok(FileChunk { bytes: end as u64, eof: offset + (end as u64) >= total, total, content })
+}
+
+// ══════════ تصدير للإيميل (قرار المالك 2027-01-01) ══════════
+// حقل إيميل واحد فقط: البرنامج نفسه يحلّ سجلات MX لنطاق المستلم ويرسل
+// النسخة مرفقة مباشرة بـ SMTP — بلا حساب مرسِل وبلا أي إعدادات إضافية
+// على صاحب الشركة. النجاح لا يُعلن إلا بعد قبول خادم بريد المستلم (250)؛
+// القبول لا يضمن عدم الذهاب للرسائل غير المرغوبة، ويُقال ذلك صراحة.
+const EMAIL_BACKUP_MAX_BYTES: u64 = 17 * 1024 * 1024; // base64 inflates ~4/3: message stays under common 25MB caps
+
+#[derive(Debug, serde::Serialize)]
+struct EmailSendResult { mx: String, bytes: u64, sha256: String }
+
+fn email_validate(to: &str) -> Result<(String, String), String> {
+    let s = to.trim();
+    if s.is_empty() || s.len() > 254 || s.chars().any(|c| c.is_whitespace() || c.is_control()
+        || matches!(c, '<' | '>' | '(' | ')' | '[' | ']' | '\\' | ',' | ';' | ':' | '"')) {
+        return Err("إيميل غير صالح".to_string());
+    }
+    let mut parts = s.split('@');
+    let local = parts.next().unwrap_or("");
+    let domain = parts.next().unwrap_or("");
+    if parts.next().is_some() || local.is_empty() || local.len() > 64 || domain.is_empty()
+        || local.starts_with('.') || local.ends_with('.') || local.contains("..")
+        || !local.chars().all(|c| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c)) {
+        return Err("إيميل غير صالح".to_string());
+    }
+    let labels: Vec<&str> = domain.split('.').collect();
+    if labels.len() < 2 || labels.iter().any(|l| l.is_empty() || l.len() > 63 || l.starts_with('-') || l.ends_with('-')
+        || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        || labels[labels.len() - 1].len() < 2
+        || !labels[labels.len() - 1].chars().all(|c| c.is_ascii_alphabetic()) {
+        return Err("إيميل غير صالح".to_string());
+    }
+    Ok((local.to_string(), domain.to_lowercase()))
+}
+
+fn b64_encode(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for ch in data.chunks(3) {
+        let b = [ch[0] as u32, *ch.get(1).unwrap_or(&0) as u32, *ch.get(2).unwrap_or(&0) as u32];
+        let n = (b[0] << 16) | (b[1] << 8) | b[2];
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if ch.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if ch.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+fn b64_wrapped(data: &[u8]) -> String {
+    let enc = b64_encode(data);
+    let mut out = String::with_capacity(enc.len() + enc.len() / 76 * 2);
+    let bytes = enc.as_bytes();
+    for (i, ch) in bytes.chunks(76).enumerate() {
+        if i > 0 { out.push_str("\r\n"); }
+        out.push_str(std::str::from_utf8(ch).unwrap_or(""));
+    }
+    out
+}
+
+fn email_date_header() -> String {
+    // RFC 2822 date in UTC from SystemTime (civil-from-days, no crate).
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    let (hh, mm, ss) = (tod / 3600, (tod % 3600) / 60, tod % 60);
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    let wd = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(days.rem_euclid(7)) as usize];
+    let mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][(m - 1) as usize];
+    format!("{}, {:02} {} {} {:02}:{:02}:{:02} +0000", wd, d, mon, y, hh, mm, ss)
+}
+
+fn email_build_message(to: &str, filename: &str, file_bytes: &[u8], sha256: &str) -> Vec<u8> {
+    let plain = filename.ends_with("_plain.json");
+    let boundary = format!("rikaz-{}", &sha256[..24.min(sha256.len())]);
+    let subject = format!("نسخة ريكاز الاحتياطية {}", filename);
+    let body = format!(
+        "مرفقة نسخة ريكاز الاحتياطية الكاملة ({}).\r\nالملف: {}\r\nالحجم: {} بايت\r\nبصمة SHA-256: {}\r\n{}",
+        if plain { "غير مشفّرة — لا كلمة مرور للبرنامج" } else { "مشفّرة بكلمة مرور البرنامج" },
+        filename, file_bytes.len(), sha256,
+        if plain { "تنبيه: الملف غير مشفّر وكل البيانات مكشوفة فيه." }
+        else { "تُفتح من البرنامج: الإعدادات ثم استيراد JSON، بكلمة مرور البرنامج." });
+    let mut msg = String::new();
+    msg.push_str(&format!("From: Rikaz Pro <{}>\r\n", to));
+    msg.push_str(&format!("To: <{}>\r\n", to));
+    // RFC 2047: each encoded-word <=75 chars -> <=45 raw bytes per word,
+    // split on char boundaries, folded with CRLF+space.
+    let mut subj = String::new();
+    let mut chunk = String::new();
+    for ch in subject.chars() {
+        if chunk.len() + ch.len_utf8() > 42 {
+            if !subj.is_empty() { subj.push_str("\r\n "); }
+            subj.push_str(&format!("=?UTF-8?B?{}?=", b64_encode(chunk.as_bytes())));
+            chunk.clear();
+        }
+        chunk.push(ch);
+    }
+    if !chunk.is_empty() {
+        if !subj.is_empty() { subj.push_str("\r\n "); }
+        subj.push_str(&format!("=?UTF-8?B?{}?=", b64_encode(chunk.as_bytes())));
+    }
+    msg.push_str(&format!("Subject: {}\r\n", subj));
+    msg.push_str(&format!("Date: {}\r\n", email_date_header()));
+    let mid = {
+        let mut h = Sha256::new();
+        h.update(sha256.as_bytes()); h.update(to.as_bytes());
+        h.update(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos().to_string()).unwrap_or_default().as_bytes());
+        h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>()
+    };
+    msg.push_str(&format!("Message-ID: <{}@rikaz.local>\r\n", &mid[..32]));
+    msg.push_str("MIME-Version: 1.0\r\n");
+    msg.push_str(&format!("Content-Type: multipart/mixed; boundary=\"{}\"\r\n\r\n", boundary));
+    msg.push_str(&format!("--{}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n", boundary, b64_wrapped(body.as_bytes())));
+    msg.push_str(&format!("--{}\r\nContent-Type: application/json; name=\"{}\"\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=\"{}\"\r\n\r\n", boundary, filename, filename));
+    msg.push_str(&b64_wrapped(file_bytes));
+    msg.push_str(&format!("\r\n--{}--\r\n", boundary));
+    msg.into_bytes()
+}
+
+// Minimal DNS MX lookup over UDP (no crate, no sender account): public
+// resolvers, answers sorted by preference. A blocked DNS/port surfaces as
+// a named error and the local copy stays on disk — never a silent success.
+fn dns_read_name(buf: &[u8], mut off: usize, depth: u8) -> Result<(String, usize), String> {
+    if depth > 8 { return Err("رد DNS غير صالح".to_string()); }
+    let mut labels: Vec<String> = Vec::new();
+    let mut next: Option<usize> = None;
+    loop {
+        let len = *buf.get(off).ok_or("رد DNS مقطوع")? as usize;
+        if len == 0 { return Ok((labels.join("."), next.unwrap_or(off + 1))); }
+        if len & 0xC0 == 0xC0 {
+            let b2 = *buf.get(off + 1).ok_or("رد DNS مقطوع")? as usize;
+            let ptr = ((len & 0x3F) << 8) | b2;
+            if next.is_none() { next = Some(off + 2); }
+            let (rest, _) = dns_read_name(buf, ptr, depth + 1)?;
+            if !rest.is_empty() { labels.push(rest); }
+            return Ok((labels.join("."), next.unwrap_or(off + 2)));
+        }
+        if len & 0xC0 != 0 { return Err("رد DNS غير صالح".to_string()); }
+        let start = off + 1;
+        let end = start + len;
+        let label = buf.get(start..end).ok_or("رد DNS مقطوع")?;
+        labels.push(String::from_utf8_lossy(label).to_string());
+        off = end;
+    }
+}
+fn dns_mx_query(resolver: &str, domain: &str) -> Result<Vec<(u16, String)>, String> {
+    let id = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0) & 0xFFFF) as u16;
+    let mut q: Vec<u8> = Vec::new();
+    q.extend_from_slice(&id.to_be_bytes());
+    q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);
+    for label in domain.split('.') {
+        if label.is_empty() || label.len() > 63 { return Err("نطاق إيميل غير صالح".to_string()); }
+        q.push(label.len() as u8);
+        q.extend_from_slice(label.as_bytes());
+    }
+    q.push(0);
+    q.extend_from_slice(&[0, 15, 0, 1]); // MX, IN
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("تعذّر فتح اتصال DNS: {}", e))?;
+    sock.set_read_timeout(Some(std::time::Duration::from_secs(8))).ok();
+    sock.connect((resolver, 53)).map_err(|e| format!("تعذّر الاتصال بخادم DNS: {}", e))?;
+    sock.send(&q).map_err(|e| format!("تعذّر إرسال استعلام DNS: {}", e))?;
+    let mut buf = vec![0u8; 4096];
+    let n = sock.recv(&mut buf).map_err(|e| format!("لا رد من خادم DNS ({}): {}", resolver, e))?;
+    buf.truncate(n);
+    dns_parse_mx(&buf, id, domain)
+}
+fn dns_parse_mx(buf: &[u8], id: u16, domain: &str) -> Result<Vec<(u16, String)>, String> {
+    if buf.len() < 12 || u16::from_be_bytes([buf[0], buf[1]]) != id {
+        return Err("رد DNS غير مطابق".to_string());
+    }
+    let flags = u16::from_be_bytes([buf[2], buf[3]]);
+    if flags & 0x8000 == 0 { return Err("حزمة DNS ليست ردًا".to_string()); }
+    if flags & 0x0200 != 0 { return Err("رد DNS مقطوع (TC) — أعد المحاولة".to_string()); }
+    let rcode = flags & 0x000F;
+    if rcode != 0 { return Err(format!("خادم DNS رفض الاستعلام (rcode {})", rcode)); }
+    let qd = u16::from_be_bytes([buf[4], buf[5]]) as usize;
+    if qd == 0 { return Err("رد DNS بلا سؤال".to_string()); }
+    let an = u16::from_be_bytes([buf[6], buf[7]]) as usize;
+    let mut off = 12usize;
+    for qi in 0..qd {
+        let (qname, next) = dns_read_name(buf, off, 0)?;
+        if qi == 0 && (qname.to_lowercase() != domain.to_lowercase()
+            || next + 4 > buf.len()
+            || u16::from_be_bytes([buf[next], buf[next + 1]]) != 15) {
+            return Err("رد DNS لا يطابق السؤال".to_string());
+        }
+        off = next + 4;
+        if off > buf.len() { return Err("رد DNS مقطوع".to_string()); }
+    }
+    let mut out: Vec<(u16, String)> = Vec::new();
+    for _ in 0..an {
+        let (_, next) = dns_read_name(buf, off, 0)?;
+        off = next;
+        if off + 10 > buf.len() { return Err("رد DNS مقطوع".to_string()); }
+        let rtype = u16::from_be_bytes([buf[off], buf[off + 1]]);
+        let rdlen = u16::from_be_bytes([buf[off + 8], buf[off + 9]]) as usize;
+        let rdata = off + 10;
+        if rdata + rdlen > buf.len() { return Err("رد DNS مقطوع".to_string()); }
+        if rtype == 15 && rdlen >= 3 {
+            let pref = u16::from_be_bytes([buf[rdata], buf[rdata + 1]]);
+            let (host, _) = dns_read_name(buf, rdata + 2, 0)?;
+            let host_ok = !host.is_empty() && host != "." && host.len() <= 253
+                && host.split('.').all(|l| !l.is_empty() && l.len() <= 63
+                    && !l.starts_with('-') && !l.ends_with('-')
+                    && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+            if host_ok { out.push((pref, host.to_lowercase())); }
+        }
+        off = rdata + rdlen;
+    }
+    out.sort_by_key(|(p, _)| *p);
+    Ok(out)
+}
+fn email_mx_hosts(domain: &str) -> Result<Vec<String>, String> {
+    let mut last_err = String::new();
+    for resolver in ["8.8.8.8", "1.1.1.1"] {
+        match dns_mx_query(resolver, domain) {
+            Ok(list) if !list.is_empty() => return Ok(list.into_iter().map(|(_, h)| h).collect()),
+            Ok(_) => last_err = format!("لا سجلات MX لنطاق {}", domain),
+            Err(e) => last_err = e,
+        }
+    }
+    Err(format!("تعذّر الوصول لخادم بريد {} — {}", domain, last_err))
+}
+
+fn smtp_read_reply(reader: &mut std::io::BufReader<std::net::TcpStream>) -> Result<(u16, String), String> {
+    use std::io::BufRead;
+    let mut code = 0u16;
+    let mut text = String::new();
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).map_err(|e| format!("انقطع الاتصال بخادم البريد: {}", e))?;
+        if n == 0 { return Err("أغلق خادم البريد الاتصال بلا رد".to_string()); }
+        text.push_str(&line);
+        let b = line.as_bytes();
+        if b.len() >= 3 && b[..3].iter().all(|c| c.is_ascii_digit()) {
+            code = line[..3].parse().unwrap_or(0);
+            if b.len() == 3 || b[3] == b' ' || b[3] == b'\r' || b[3] == b'\n' { break; }
+        } else { break; }
+        if text.len() > 8192 { break; }
+    }
+    Ok((code, text.trim().to_string()))
+}
+fn smtp_expect(reader: &mut std::io::BufReader<std::net::TcpStream>, want: &[u16], step: &str) -> Result<String, String> {
+    let (code, text) = smtp_read_reply(reader)?;
+    if want.contains(&code) { Ok(text) }
+    else { Err(format!("رفض خادم البريد {} ({}): {}", step, code, text)) }
+}
+fn smtp_send(host: &str, port: u16, to: &str, message: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::net::ToSocketAddrs;
+    let addrs: Vec<std::net::SocketAddr> = (host, port).to_socket_addrs()
+        .map_err(|e| format!("تعذّر حل عنوان خادم البريد {}: {}", host, e))?.collect();
+    if addrs.is_empty() { return Err(format!("لا عنوان لخادم البريد {}", host)); }
+    let mut stream: Option<std::net::TcpStream> = None;
+    let mut last_err = String::new();
+    for a in &addrs {
+        match std::net::TcpStream::connect_timeout(a, std::time::Duration::from_secs(20)) {
+            Ok(s) => { stream = Some(s); break; }
+            Err(e) => last_err = format!("تعذّر الاتصال بخادم البريد {}:{} — {}", host, port, e),
+        }
+    }
+    let mut stream = stream.ok_or(last_err)?;
+    stream.set_read_timeout(Some(std::time::Duration::from_secs(60))).ok();
+    stream.set_write_timeout(Some(std::time::Duration::from_secs(180))).ok();
+    let read_half = stream.try_clone().map_err(|e| e.to_string())?;
+    let mut reader = std::io::BufReader::new(read_half);
+    smtp_expect(&mut reader, &[220], "الاتصال")?;
+    let cmd = |stream: &mut std::net::TcpStream, line: &str| -> Result<(), String> {
+        stream.write_all(line.as_bytes()).and_then(|_| stream.write_all(b"\r\n"))
+            .map_err(|e| format!("تعذّر الكتابة لخادم البريد: {}", e))
+    };
+    cmd(&mut stream, "EHLO rikaz.local")?;
+    if smtp_expect(&mut reader, &[250], "التحية").is_err() {
+        cmd(&mut stream, "HELO rikaz.local")?;
+        smtp_expect(&mut reader, &[250], "التحية")?;
+    }
+    cmd(&mut stream, &format!("MAIL FROM:<{}>", to))?;
+    smtp_expect(&mut reader, &[250], "المرسِل")?;
+    cmd(&mut stream, &format!("RCPT TO:<{}>", to))?;
+    smtp_expect(&mut reader, &[250, 251], "المستلم")?;
+    cmd(&mut stream, "DATA")?;
+    smtp_expect(&mut reader, &[354], "بدء الرسالة")?;
+    // dot-stuffing: a line starting with '.' must not end DATA early
+    let mut payload: Vec<u8> = Vec::with_capacity(message.len() + 1024);
+    let mut line_start = true;
+    for &b in message {
+        if line_start && b == b'.' { payload.push(b'.'); }
+        payload.push(b);
+        line_start = b == b'\n';
+    }
+    if !payload.ends_with(b"\r\n") { payload.extend_from_slice(b"\r\n"); }
+    payload.extend_from_slice(b".\r\n");
+    stream.write_all(&payload).map_err(|e| format!("تعذّر إرسال الرسالة: {}", e))?;
+    smtp_expect(&mut reader, &[250], "قبول الرسالة")?;
+    let _ = cmd(&mut stream, "QUIT");
+    Ok(())
+}
+
+#[tauri::command]
+async fn email_send_backup(state: State<'_, BackupDir>, dir: String, filename: String, to: String,
+                     expected_sha256: String) -> Result<EmailSendResult, String> {
+    if !is_email_backup_name(&filename) { return Err("اسم ملف غير مسموح".to_string()); }
+    let p = backup_file_checked(&state, &dir, &filename)?;
+    tauri::async_runtime::spawn_blocking(move || email_send_backup_blocking(p, filename, to, expected_sha256))
+        .await.map_err(|e| e.to_string())?
+}
+fn email_send_backup_blocking(p: std::path::PathBuf, filename: String, to: String,
+                     expected_sha256: String) -> Result<EmailSendResult, String> {
+    let to = to.trim().to_string();
+    let (_local, domain) = email_validate(&to)?;
+    let bytes = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
+    if bytes > EMAIL_BACKUP_MAX_BYTES {
+        return Err(format!("النسخة {}MB أكبر من حد مرفقات الإيميل ({}MB) — لم تُرسل",
+            bytes / 1048576, EMAIL_BACKUP_MAX_BYTES / 1048576));
+    }
+    // Read once and hash the exact bytes that will be attached — no
+    // hash-then-reread window where the file could be swapped.
+    let file_bytes = std::fs::read(&p).map_err(|e| format!("تعذّرت قراءة النسخة: {}", e))?;
+    if file_bytes.len() as u64 != bytes { return Err("حجم النسخة تغيّر أثناء القراءة — لم تُرسل".to_string()); }
+    let sha = {
+        let mut h = Sha256::new(); h.update(&file_bytes);
+        h.finalize().iter().map(|b| format!("{:02x}", b)).collect::<String>()
+    };
+    if sha != expected_sha256.trim().to_lowercase() {
+        return Err("بصمة النسخة على القرص لا تطابق ما جهّزه البرنامج — لم تُرسل".to_string());
+    }
+    let message = email_build_message(&to, &filename, &file_bytes, &sha);
+    let hosts = email_mx_hosts(&domain)?;
+    let mut errors: Vec<String> = Vec::new();
+    for host in &hosts {
+        match smtp_send(host, 25, &to, &message) {
+            Ok(()) => return Ok(EmailSendResult { mx: host.clone(), bytes, sha256: sha }),
+            Err(e) => errors.push(format!("{}: {}", host, e)),
+        }
+    }
+    Err(format!("لم يقبل أي خادم بريد الرسالة — {}", errors.join(" | ")))
 }
 
 // R-069: اختبارات حدود الثقة. دوال نقية، فلا تحتاج نافذة ولا تطبيق Tauri - وهذا ما يجعلها تعمل على أي
@@ -6288,6 +7435,10 @@ mod tests {
     fn the_restore_list_offers_the_pre_import_copy_too() {
         assert!(is_listable_backup("rikaz_before_import_2026-12-20_193000.json"));
         assert!(is_listable_backup("rikaz_auto_backup_2026-12-20.json"));
+        assert!(is_auto_backup_name("rikaz_auto_backup_2026-12-20_120000_plain.json"));
+        assert!(is_auto_backup_name("rikaz_auto_backup_2026-12-20_plain.json"));
+        assert!(!is_auto_backup_name("rikaz_auto_backup_2026-12-20_plain2.json"));
+        assert!(!is_auto_backup_name("rikaz_auto_backup_plain_2026-12-20.json"));
         assert!(!is_listable_backup("rikaz_update-v1.2.3.exe"));
         assert!(!is_listable_backup("notes.txt"));
     }
@@ -6784,7 +7935,7 @@ mod tests {
         let req = |q: &str, limit: i64, offset: i64| DocPageReq {
             store: "invoices".into(), query: q.into(), from: String::new(), to: String::new(),
             client_ids: vec![], delegate_id: None, exact_ref: None,
-            prefix: "INV".into(), limit, offset,
+            prefix: "INV".into(), limit, offset, skip_count: false,
         };
         let page = kv_doc_page_conn(&conn, &req("", 20, 0)).unwrap();
         assert_eq!(page.total, 50);
@@ -6802,6 +7953,14 @@ mod tests {
         by_client.query = "عميل".into();
         by_client.client_ids = vec!["2".into()];
         assert_eq!(kv_doc_page_conn(&conn, &by_client).unwrap().total, 10);
+        // rikaz216 capped search: no total scan, same capped rows
+        let mut capped = req("1", 3, 0); capped.skip_count = true;
+        let capped_page = kv_doc_page_conn(&conn, &capped).unwrap();
+        assert_eq!(capped_page.total, -1);
+        assert_eq!(capped_page.rows.len(), 3);
+        let counted = kv_doc_page_conn(&conn, &req("1", 3, 0)).unwrap();
+        assert!(counted.total > 3);
+        assert_eq!(capped_page.rows, counted.rows);
         let past_end = kv_doc_page_conn(&conn, &req("", 20, 60)).unwrap();
         assert_eq!(past_end.total, 50);
         assert!(past_end.rows.is_empty());
@@ -6815,22 +7974,298 @@ mod tests {
             conn.execute("INSERT INTO kv_store (store,id,data) VALUES (?1,?2,?3)",
                 params![store, id, data]).unwrap();
         };
-        put("invoices", "1", "{\"clientId\":7,\"net\":1000,\"paid\":300}");
-        put("invoices", "2", "{\"clientId\":7,\"net\":500,\"paid\":0}");
-        put("returns", "1", "{\"clientId\":7,\"total\":200,\"cashRefunded\":50}");
-        put("adjustments", "1", "{\"clientId\":7,\"kind\":\"increase\",\"amount\":100}");
-        put("adjustments", "2", "{\"clientId\":null,\"kind\":\"decrease\",\"amount\":999}");
-        put("collections", "1", "{\"clientId\":7,\"amount\":400}");
-        put("openings", "1", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":250}");
+        put("invoices", "1", "{\"clientId\":7,\"net\":1000,\"paid\":300,\"date\":\"2026-12-20\"}");
+        put("invoices", "2", "{\"clientId\":7,\"net\":500,\"paid\":0,\"date\":\"2026-12-21\"}");
+        put("returns", "1", "{\"clientId\":7,\"total\":200,\"cashRefunded\":50,\"date\":\"2026-12-22\"}");
+        put("adjustments", "1", "{\"clientId\":7,\"kind\":\"increase\",\"amount\":100,\"date\":\"2026-12-23\"}");
+        put("adjustments", "2", "{\"clientId\":null,\"kind\":\"decrease\",\"amount\":999,\"date\":\"2026-12-23\"}");
+        put("collections", "1", "{\"clientId\":7,\"amount\":400,\"date\":\"2026-12-24\"}");
+        put("openings", "1", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":250,\"date\":\"2026-12-01\"}");
         put("invoices", "bad", "{broken");
-        let rows = kv_balance_totals_conn(&conn).unwrap();
+        let rows = kv_balance_totals_as_of(&conn, "2026-12-27").unwrap();
         let r = rows.iter().find(|r| r.client_id == "7").unwrap();
         assert_eq!((r.sales, r.paid, r.returns, r.cash_refunded, r.adjustments, r.opening),
                    (1500.0, 700.0, 150.0, 50.0, -100.0, 250.0));
         // note57: a string amount ("1,234.56" / Arabic digits) refuses the
         // aggregate so the frontend's exact n2 computation decides.
-        put("invoices", "3", "{\"clientId\":7,\"net\":\"1,234.56\",\"paid\":0}");
-        assert!(kv_balance_totals_conn(&conn).is_err());
+        put("invoices", "3", "{\"clientId\":7,\"net\":\"1,234.56\",\"paid\":0,\"date\":\"2026-12-25\"}");
+        assert!(kv_balance_totals_as_of(&conn, "2026-12-27").is_err());
+    }
+
+    // B1 (rikaz207): future/unreadable documents never move today's
+    // balance, in ANY arm; readable legacy forms (DD-MM-YYYY, Arabic
+    // digits) count exactly as isoDate() reads them. Worked numbers:
+    // sales 300 (not 300+600 future +600 invalid 2026-02-30 = 1500),
+    // paid 0 (future collection 900 excluded), returns 0, adjustments 0,
+    // opening 50 (DD-MM-YYYY) + 25 (Arabic digits) = 75.
+    #[test]
+    fn balance_totals_exclude_future_and_unreadable_dates() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_schema(&conn).unwrap();
+        let put = |store: &str, id: &str, data: &str| {
+            conn.execute("INSERT INTO kv_store (store,id,data) VALUES (?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put("invoices", "1", "{\"clientId\":7,\"net\":300,\"paid\":0,\"date\":\"2027-01-01\"}");
+        put("invoices", "2", "{\"clientId\":7,\"net\":600,\"paid\":0,\"date\":\"2027-02-01\"}");
+        put("invoices", "3", "{\"clientId\":7,\"net\":600,\"paid\":0,\"date\":\"2026-02-30\"}");
+        put("invoices", "4", "{\"clientId\":7,\"net\":600,\"paid\":0}");
+        put("returns", "1", "{\"clientId\":7,\"total\":200,\"cashRefunded\":0,\"date\":\"2027-03-01\"}");
+        put("collections", "1", "{\"clientId\":7,\"amount\":900,\"date\":\"2027-02-15\"}");
+        put("adjustments", "1", "{\"clientId\":7,\"kind\":\"discount\",\"amount\":100,\"date\":\"garbage\"}");
+        put("openings", "1", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":50,\"date\":\"01-12-2026\"}");
+        put("openings", "2", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":25,\"date\":\"٢٠٢٦-١٢-٠٢\"}");
+        put("openings", "3", "{\"clientId\":7,\"openingType\":\"client\",\"amount\":999,\"date\":\"2027-06-01\"}");
+        let rows = kv_balance_totals_as_of(&conn, "2027-01-01").unwrap();
+        let r = rows.iter().find(|r| r.client_id == "7").unwrap();
+        assert_eq!((r.sales, r.paid, r.returns, r.adjustments, r.opening),
+                   (300.0, 0.0, 0.0, 0.0, 75.0));
+        // On the future collection's own date it counts (900), and the
+        // future invoice counts too (300+600); the invalid/undated never do.
+        let rows = kv_balance_totals_as_of(&conn, "2027-02-15").unwrap();
+        let r = rows.iter().find(|r| r.client_id == "7").unwrap();
+        assert_eq!((r.sales, r.paid), (900.0, 900.0));
+        // A future string amount does not refuse today's aggregate.
+        put("collections", "2", "{\"clientId\":7,\"amount\":\"1,000\",\"date\":\"2028-01-01\"}");
+        assert!(kv_balance_totals_as_of(&conn, "2027-01-01").is_ok());
+        // A malformed today refuses, never guesses.
+        assert!(kv_balance_totals_as_of(&conn, "2027-02-30").is_err());
+    }
+
+    // B10 (rikaz207): custody-source rule, worked numbers per stage.
+    #[test]
+    fn stock_custody_source_rule_matches_acct_inventory() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        let put = |store: &str, id: &str, data: &str| {
+            conn.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        let wh = |c: &Connection| kv_stock_events_conn(c, "2027-01-31").unwrap().total_qty;
+        // buy 10, sell 3 by delegate 7 who never loaded, sound return 1:
+        // warehouse 10-3+1 = 8, custody 0 (old rule: warehouse 7).
+        put("purchases", "p1", "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":10,\"qty\":10}]}");
+        put("clients", "1", "{\"id\":1,\"delegateId\":7}");
+        put("invoices", "i1", "{\"id\":\"i1\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-02\",\"createdAt\":2,\"items\":[{\"prodId\":10,\"qty\":3}]}");
+        put("returns", "r1", "{\"id\":\"r1\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-03\",\"createdAt\":3,\"items\":[{\"prodId\":10,\"qty\":1,\"condition\":\"ok\"}]}");
+        assert_eq!(wh(&conn), 8.0);
+        // damaged return with no source: no restock, no custody (still 8).
+        put("returns", "r2", "{\"id\":\"r2\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-03\",\"createdAt\":4,\"items\":[{\"prodId\":10,\"qty\":2,\"condition\":\"damaged\"}]}");
+        assert_eq!(wh(&conn), 8.0);
+        // later load 5: warehouse 3, custody 5 (old rule: warehouse 2).
+        put("custodyMoves", "m1", "{\"id\":\"m1\",\"kind\":\"load\",\"delegateId\":7,\"prodId\":10,\"qty\":5,\"date\":\"2027-01-04\",\"createdAt\":5}");
+        assert_eq!(wh(&conn), 3.0);
+        // now sourced: sale 2 from custody (wh 3), sound return 1 to car,
+        // damaged return 1 to damaged custody — warehouse unchanged.
+        put("invoices", "i2", "{\"id\":\"i2\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-05\",\"createdAt\":6,\"items\":[{\"prodId\":10,\"qty\":2}]}");
+        put("returns", "r3", "{\"id\":\"r3\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-06\",\"createdAt\":7,\"items\":[{\"prodId\":10,\"qty\":1,\"condition\":\"ok\"}]}");
+        put("returns", "r4", "{\"id\":\"r4\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-06\",\"createdAt\":8,\"items\":[{\"prodId\":10,\"qty\":1,\"condition\":\"damaged\"}]}");
+        assert_eq!(wh(&conn), 3.0);
+        // dispose capped: damage 99 consumes damaged 1 + sound 4 only;
+        // custody 0, never negative. Next sale 1 is beyond custody: wh 2.
+        put("custodyMoves", "m2", "{\"id\":\"m2\",\"kind\":\"damage\",\"delegateId\":7,\"prodId\":10,\"qty\":99,\"date\":\"2027-01-07\",\"createdAt\":9}");
+        put("invoices", "i3", "{\"id\":\"i3\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-08\",\"createdAt\":10,\"items\":[{\"prodId\":10,\"qty\":1}]}");
+        assert_eq!(wh(&conn), 2.0);
+        // negative-qty invoice line with a source returns to custody:
+        // custody 2, warehouse still 2; unload 2 restocks to 4.
+        put("invoices", "i4", "{\"id\":\"i4\",\"clientId\":1,\"delegateId\":7,\"date\":\"2027-01-09\",\"createdAt\":11,\"items\":[{\"prodId\":10,\"qty\":-2}]}");
+        assert_eq!(wh(&conn), 2.0);
+        put("custodyMoves", "m3", "{\"id\":\"m3\",\"kind\":\"unload\",\"delegateId\":7,\"prodId\":10,\"qty\":2,\"date\":\"2027-01-10\",\"createdAt\":12}");
+        assert_eq!(wh(&conn), 4.0);
+        // transfer recipient is sourced; a stranger delegate is not.
+        // load 4 (wh 0), transfer 4 to delegate 8, sale by 8 qty 3 from
+        // custody (wh 0), sale by 9 qty 1 from warehouse (wh -1, named).
+        put("custodyMoves", "m4", "{\"id\":\"m4\",\"kind\":\"load\",\"delegateId\":7,\"prodId\":10,\"qty\":4,\"date\":\"2027-01-11\",\"createdAt\":13}");
+        put("custodyMoves", "m5", "{\"id\":\"m5\",\"kind\":\"transfer\",\"delegateId\":7,\"toDelegateId\":8,\"prodId\":10,\"qty\":4,\"date\":\"2027-01-12\",\"createdAt\":14}");
+        put("invoices", "i5", "{\"id\":\"i5\",\"clientId\":1,\"delegateId\":8,\"date\":\"2027-01-13\",\"createdAt\":15,\"items\":[{\"prodId\":10,\"qty\":3}]}");
+        assert_eq!(wh(&conn), 0.0);
+        put("invoices", "i6", "{\"id\":\"i6\",\"clientId\":1,\"delegateId\":9,\"date\":\"2027-01-14\",\"createdAt\":16,\"items\":[{\"prodId\":10,\"qty\":1}]}");
+        let out = kv_stock_events_conn(&conn, "2027-01-31").unwrap();
+        assert_eq!(out.total_qty, -1.0);
+        assert!(out.problems.iter().any(|p| p.contains("مخزون سالب")));
+        // correction-positive sources; correction-negative disposes capped.
+        let conn2 = Connection::open_in_memory().unwrap();
+        conn2.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        let put2 = |store: &str, id: &str, data: &str| {
+            conn2.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put2("purchases", "p1", "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":10,\"qty\":10}]}");
+        put2("custodyMoves", "c1", "{\"id\":\"c1\",\"kind\":\"correction\",\"delegateId\":7,\"prodId\":10,\"qty\":3,\"date\":\"2027-01-02\",\"createdAt\":2}");
+        put2("invoices", "i1", "{\"id\":\"i1\",\"delegateId\":7,\"date\":\"2027-01-03\",\"createdAt\":3,\"items\":[{\"prodId\":10,\"qty\":3}]}");
+        assert_eq!(wh(&conn2), 10.0); // correction custody sold, wh untouched
+        put2("custodyMoves", "c2", "{\"id\":\"c2\",\"kind\":\"correction\",\"delegateId\":7,\"prodId\":10,\"qty\":-99,\"date\":\"2027-01-04\",\"createdAt\":4}");
+        put2("invoices", "i2", "{\"id\":\"i2\",\"delegateId\":7,\"date\":\"2027-01-05\",\"createdAt\":5,\"items\":[{\"prodId\":10,\"qty\":1}]}");
+        assert_eq!(wh(&conn2), 9.0); // capped dispose, sale beyond custody
+        // transferIn (paired) sources the receiver.
+        let conn3 = Connection::open_in_memory().unwrap();
+        conn3.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        let put3 = |store: &str, id: &str, data: &str| {
+            conn3.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put3("purchases", "p1", "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":10,\"qty\":10}]}");
+        put3("custodyMoves", "m1", "{\"id\":\"m1\",\"kind\":\"load\",\"delegateId\":7,\"prodId\":10,\"qty\":5,\"date\":\"2027-01-02\",\"createdAt\":2}");
+        put3("custodyMoves", "m2", "{\"id\":\"m2\",\"kind\":\"transferOut\",\"delegateId\":7,\"prodId\":10,\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":3}");
+        put3("custodyMoves", "m3", "{\"id\":\"m3\",\"kind\":\"transferIn\",\"delegateId\":8,\"fromDelegateId\":7,\"prodId\":10,\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":4}");
+        put3("invoices", "i1", "{\"id\":\"i1\",\"delegateId\":8,\"date\":\"2027-01-04\",\"createdAt\":5,\"items\":[{\"prodId\":10,\"qty\":5}]}");
+        assert_eq!(wh(&conn3), 5.0); // receiver sold from custody
+    }
+
+
+    // Band B (rikaz212): transfer pair order + id normalisation + damaged
+    // refusals. Witness: buy 10, load 5 to delegate 7, transfer 5 to 8
+    // (in-id 'aaa' sorts before out-id 'zzz', same createdAt), sell 5 by
+    // 8 => warehouse 5, not 0. Ids are literal-import shaped throughout:
+    // prodId '0012' vs 12, delegate '007'/'008', client '001'.
+    #[test]
+    fn stock_transfer_pair_order_and_id_normalisation() {
+        assert_eq!(norm_stock_id("0012"), "12");
+        assert_eq!(norm_stock_id("007"), "7");
+        assert_eq!(norm_stock_id(" 001 "), "1");
+        assert_eq!(norm_stock_id("+12.00"), "12");
+        assert_eq!(norm_stock_id("-0.00"), "0");
+        assert_eq!(norm_stock_id("١٢"), "12");
+        assert_eq!(norm_stock_id("12.5"), "12.5");
+        assert_eq!(norm_stock_id("FIN-1"), "FIN-1");
+        assert_eq!(norm_stock_id("99999999999999999999"), "99999999999999999999");
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        let put = |store: &str, id: &str, data: &str| {
+            conn.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put("purchases", "p1", "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":12,\"qty\":10}]}");
+        put("clients", "001", "{\"id\":\"001\",\"delegateId\":\"008\"}");
+        put("custodyMoves", "m1", "{\"id\":\"m1\",\"kind\":\"load\",\"delegateId\":\"007\",\"prodId\":\"0012\",\"qty\":5,\"date\":\"2027-01-02\",\"createdAt\":2}");
+        put("custodyMoves", "aaa", "{\"id\":\"aaa\",\"kind\":\"transferIn\",\"delegateId\":\"008\",\"fromDelegateId\":\"007\",\"prodId\":\"0012\",\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":3}");
+        put("custodyMoves", "zzz", "{\"id\":\"zzz\",\"kind\":\"transferOut\",\"delegateId\":7,\"toDelegateId\":8,\"prodId\":12,\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":3}");
+        // no header delegate: client 1 (literal '001') -> delegate 8 sells
+        put("invoices", "i1", "{\"id\":\"i1\",\"clientId\":1,\"date\":\"2027-01-04\",\"createdAt\":4,\"items\":[{\"prodId\":\"0012\",\"qty\":5}]}");
+        let out = kv_stock_events_conn(&conn, "2027-01-31").unwrap();
+        assert_eq!(out.total_qty, 5.0, "receiver sold from custody, warehouse keeps 5");
+        assert_eq!(out.by_product.len(), 1);
+        assert_eq!(out.by_product[0]["prodId"], "12");
+        assert_eq!(out.by_product[0]["qty"], 5.0);
+        // legacy halves with different createdAt: in stamped earlier than
+        // out still runs after its pair (effective createdAt + rank).
+        let conn2 = Connection::open_in_memory().unwrap();
+        conn2.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        let put2 = |store: &str, id: &str, data: &str| {
+            conn2.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        put2("purchases", "p1", "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":10,\"qty\":10}]}");
+        put2("custodyMoves", "m1", "{\"id\":\"m1\",\"kind\":\"load\",\"delegateId\":7,\"prodId\":10,\"qty\":5,\"date\":\"2027-01-02\",\"createdAt\":2}");
+        put2("custodyMoves", "aaa", "{\"id\":\"aaa\",\"kind\":\"transferIn\",\"delegateId\":8,\"fromDelegateId\":7,\"prodId\":10,\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":3}");
+        put2("custodyMoves", "zzz", "{\"id\":\"zzz\",\"kind\":\"transferOut\",\"delegateId\":7,\"toDelegateId\":8,\"prodId\":10,\"qty\":5,\"pairId\":\"x1\",\"date\":\"2027-01-03\",\"createdAt\":9}");
+        put2("invoices", "i1", "{\"id\":\"i1\",\"delegateId\":8,\"date\":\"2027-01-04\",\"createdAt\":10,\"items\":[{\"prodId\":10,\"qty\":5}]}");
+        assert_eq!(kv_stock_events_conn(&conn2, "2027-01-31").unwrap().total_qty, 5.0);
+    }
+
+    // Band B (rikaz212): damaged shapes and non-text/number ids refuse
+    // (frontend falls back to acctInventory, which names the record) —
+    // never a silent drop, never prodId:true becoming product 1.
+    #[test]
+    fn stock_damaged_and_bad_id_refusals() {
+        let fresh = |rows: &[(&str, &str, &str)]| {
+            let conn = Connection::open_in_memory().unwrap();
+            conn.execute_batch(
+                "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+            ).unwrap();
+            for (store, id, data) in rows {
+                conn.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                    params![store, id, data]).unwrap();
+            }
+            conn
+        };
+        // items not a list (in window)
+        let c = fresh(&[("purchases", "p1",
+            "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":{\"prodId\":10,\"qty\":5}}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "items object refuses");
+        // same shape after as_of: bounded, no refusal
+        let c = fresh(&[("purchases", "p1",
+            "{\"id\":\"p1\",\"date\":\"2027-02-01\",\"createdAt\":1,\"items\":{\"prodId\":10,\"qty\":5}}")]);
+        assert_eq!(kv_stock_events_conn(&c, "2027-01-31").unwrap().total_qty, 0.0);
+        // null item
+        let c = fresh(&[("purchases", "p1",
+            "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[null,{\"prodId\":10,\"qty\":2}]}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "null item refuses");
+        // >2dp qty in openings and custodyMoves
+        let c = fresh(&[("openings", "o1",
+            "{\"id\":\"o1\",\"openingType\":\"inventory\",\"prodId\":10,\"qty\":1.234,\"date\":\"2027-01-01\",\"createdAt\":1}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "opening >2dp refuses");
+        let c = fresh(&[("custodyMoves", "m1",
+            "{\"id\":\"m1\",\"kind\":\"load\",\"delegateId\":7,\"prodId\":10,\"qty\":0.555,\"date\":\"2027-01-01\",\"createdAt\":1}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "custody >2dp refuses");
+        // prodId:true must not become product 1
+        let c = fresh(&[("purchases", "p1",
+            "{\"id\":\"p1\",\"date\":\"2027-01-01\",\"createdAt\":1,\"items\":[{\"prodId\":true,\"qty\":5}]}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "prodId:true refuses");
+        // bool delegate / toDelegate / client ids refuse
+        let c = fresh(&[("custodyMoves", "m1",
+            "{\"id\":\"m1\",\"kind\":\"transfer\",\"delegateId\":7,\"toDelegateId\":true,\"prodId\":10,\"qty\":1,\"date\":\"2027-01-01\",\"createdAt\":1}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "toDelegateId:true refuses");
+        let c = fresh(&[("clients", "1", "{\"id\":true,\"delegateId\":7}")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "client id:true refuses");
+        // non-object record refuses
+        let c = fresh(&[("invoices", "i1", "null")]);
+        assert!(kv_stock_events_conn(&c, "2027-01-31").is_err(), "null record refuses");
+    }
+
+    // Item28 (rikaz207): ancient odd dates no longer refuse the dashboard;
+    // an odd date that isoDate() places inside the window still refuses,
+    // naming its store.
+    #[test]
+    fn dashboard_odd_date_refusal_bounded_to_window() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        ).unwrap();
+        ensure_perf_indexes(&conn).unwrap();
+        let put = |store: &str, id: &str, data: &str| {
+            conn.execute("INSERT INTO kv_store VALUES(?1,?2,?3)",
+                params![store, id, data]).unwrap();
+        };
+        let req = DashboardReq {
+            today: "2026-12-27".to_string(),
+            days: vec!["2026-12-27".to_string()],
+            month_start: "2026-12-01".to_string(),
+            frozen_client_ids: vec![],
+        };
+        // ancient DD-MM-YYYY, ancient Arabic digits, ancient garbage,
+        // future odd date: none can change the visible window.
+        put("invoices", "a1", "{\"id\":\"a1\",\"clientId\":1,\"date\":\"01-01-2020\",\"net\":10,\"paid\":0,\"items\":[]}");
+        put("invoices", "a2", "{\"id\":\"a2\",\"clientId\":1,\"date\":\"٢٠٢٠-٠١-٠١\",\"net\":10,\"paid\":0,\"items\":[]}");
+        put("returns", "a3", "{\"id\":\"a3\",\"clientId\":1,\"date\":\"garbage\",\"total\":5,\"items\":[]}");
+        put("collections", "a4", "{\"id\":\"a4\",\"clientId\":1,\"date\":\"01-01-2028\",\"amount\":5}");
+        let out = kv_dashboard_conn(&conn, &req).unwrap();
+        assert_eq!((out.sales, out.count), (0.0, 0));
+        // in-window DD-MM-YYYY refuses, naming the store.
+        put("invoices", "b1", "{\"id\":\"b1\",\"clientId\":1,\"date\":\"27-12-2026\",\"net\":10,\"paid\":0,\"items\":[]}");
+        let err = kv_dashboard_conn(&conn, &req).unwrap_err();
+        assert!(err.contains("invoices"), "{}", err);
+        conn.execute("DELETE FROM kv_store WHERE id='b1'", []).unwrap();
+        // in-window Arabic-digit date refuses, naming the store.
+        put("collections", "b2", "{\"id\":\"b2\",\"clientId\":1,\"date\":\"٢٠٢٦-١٢-٢٧\",\"amount\":5}");
+        let err = kv_dashboard_conn(&conn, &req).unwrap_err();
+        assert!(err.contains("collections"), "{}", err);
+        conn.execute("DELETE FROM kv_store WHERE id='b2'", []).unwrap();
+        // garbage date text-sorting inside the window refuses (the month
+        // aggregates would count it by doc_date range, isoDate() would not).
+        put("returns", "b3", "{\"id\":\"b3\",\"clientId\":1,\"date\":\"2026-12-1x\",\"total\":5,\"items\":[]}");
+        let err = kv_dashboard_conn(&conn, &req).unwrap_err();
+        assert!(err.contains("returns"), "{}", err);
     }
 
     #[test]
@@ -7226,6 +8661,115 @@ mod tests {
         assert!(binary_save_kind("فاتورة.pdf", png).is_err());
         assert!(reveal_path_allowed("C:\\Reports\\كشف حساب.txt").is_err());
         assert!(reveal_path_allowed("C:\\Reports\\غير موجود.pdf").is_err());
+    }
+
+    #[test]
+    fn email_validate_and_names() {
+        assert!(email_validate("owner@example.com").is_ok());
+        assert!(email_validate("a.b+tag@sub.domain.co").is_ok());
+        for bad in ["", "no-at", "a@b", "a b@c.com", "a@c.com\r\nBcc: x@y.com",
+                    "a@-bad.com", ".a@c.com", "a..b@c.com", "a@c.c", "a@@c.com"] {
+            assert!(email_validate(bad).is_err(), "{}", bad);
+        }
+        assert!(is_email_backup_name("rikaz_email_backup_2027-01-01_123456.json"));
+        assert!(is_email_backup_name("rikaz_email_backup_2027-01-01_123456_plain.json"));
+        assert!(!is_email_backup_name("rikaz_email_backup_2027-13-01_123456.json"));
+        assert!(!is_email_backup_name("../rikaz_email_backup_2027-01-01_123456.json"));
+        assert_eq!(b64_encode(b"hello"), "aGVsbG8=");
+        assert_eq!(b64_encode(b""), "");
+    }
+
+    #[test]
+    fn email_dns_mx_parse_synthetic() {
+        // Hand-built response: question gmail.com MX, two answers with
+        // compression pointers, preferences 10 and 5 -> sorted 5 first.
+        let mut buf: Vec<u8> = vec![0x12, 0x34, 0x81, 0x80, 0, 1, 0, 2, 0, 0, 0, 0];
+        for l in ["gmail", "com"] { buf.push(l.len() as u8); buf.extend_from_slice(l.as_bytes()); }
+        buf.push(0); buf.extend_from_slice(&[0, 15, 0, 1]);
+        let answer = |buf: &mut Vec<u8>, pref: u16, host: &[&str]| {
+            buf.extend_from_slice(&[0xC0, 0x0C, 0, 15, 0, 1, 0, 0, 0, 60]);
+            let mut rd: Vec<u8> = pref.to_be_bytes().to_vec();
+            for l in host { rd.push(l.len() as u8); rd.extend_from_slice(l.as_bytes()); }
+            rd.extend_from_slice(&[0xC0, 0x0C]); // .gmail.com via pointer
+            buf.extend_from_slice(&(rd.len() as u16).to_be_bytes());
+            buf.extend_from_slice(&rd);
+        };
+        answer(&mut buf, 10, &["alt2", "gmail-smtp-in", "l"]);
+        answer(&mut buf, 5, &["gmail-smtp-in", "l"]);
+        let got = dns_parse_mx(&buf, 0x1234, "gmail.com").unwrap();
+        assert_eq!(got, vec![(5, "gmail-smtp-in.l.gmail.com".to_string()),
+                              (10, "alt2.gmail-smtp-in.l.gmail.com".to_string())]);
+        assert!(dns_parse_mx(&buf, 0x9999, "gmail.com").is_err(), "wrong id refused");
+        assert!(dns_parse_mx(&buf[..20], 0x1234, "gmail.com").is_err(), "truncated refused");
+    }
+
+    #[test]
+    fn email_smtp_end_to_end_local_sink() {
+        // Real SMTP dialogue against a local sink: greeting/EHLO/MAIL/RCPT/
+        // DATA, attachment bytes arrive base64 and decode to the exact file.
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let file_bytes: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
+        let sha = "a".repeat(64);
+        let msg = email_build_message("owner@example.com",
+            "rikaz_email_backup_2027-01-01_123456.json", &file_bytes, &sha);
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.set_read_timeout(Some(std::time::Duration::from_secs(30))).ok();
+            let mut rd = BufReader::new(sock.try_clone().unwrap());
+            let mut send = |s: &str| { sock.write_all(s.as_bytes()).unwrap(); };
+            send("220 sink\r\n");
+            let mut transcript = String::new();
+            let mut data = String::new();
+            let mut in_data = false;
+            loop {
+                let mut line = String::new();
+                if rd.read_line(&mut line).unwrap() == 0 { break; }
+                if in_data {
+                    if line == ".\r\n" { in_data = false; send("250 queued\r\n"); }
+                    else { data.push_str(&line); }
+                    continue;
+                }
+                transcript.push_str(&line);
+                if line.starts_with("EHLO") || line.starts_with("HELO") { send("250 sink\r\n"); }
+                else if line.starts_with("MAIL FROM") { send("250 ok\r\n"); }
+                else if line.starts_with("RCPT TO") { send("250 ok\r\n"); }
+                else if line.starts_with("DATA") { in_data = true; send("354 go\r\n"); }
+                else if line.starts_with("QUIT") { send("221 bye\r\n"); break; }
+                else { send("502 ?\r\n"); }
+            }
+            (transcript, data)
+        });
+        smtp_send("127.0.0.1", port, "owner@example.com", &msg).unwrap();
+        let (transcript, data) = server.join().unwrap();
+        assert!(transcript.contains("MAIL FROM:<owner@example.com>"), "{}", transcript);
+        assert!(transcript.contains("RCPT TO:<owner@example.com>"), "{}", transcript);
+        assert!(data.contains("Content-Disposition: attachment; filename=\"rikaz_email_backup_2027-01-01_123456.json\""));
+        // attachment base64 block decodes back to the exact bytes
+        let b64part = data.split("Content-Disposition: attachment").nth(1).unwrap()
+            .split("\r\n\r\n").nth(1).unwrap()
+            .split("\r\n--").next().unwrap().replace("\r\n", "");
+        assert_eq!(b64part, b64_encode(&file_bytes));
+        // refusal path: a sink that rejects RCPT must surface as an error
+        let listener2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        let server2 = std::thread::spawn(move || {
+            let (mut sock, _) = listener2.accept().unwrap();
+            let mut rd = BufReader::new(sock.try_clone().unwrap());
+            sock.write_all(b"220 sink\r\n").unwrap();
+            loop {
+                let mut line = String::new();
+                if rd.read_line(&mut line).unwrap() == 0 { break; }
+                if line.starts_with("RCPT") { sock.write_all(b"550 no such user\r\n").unwrap(); }
+                else if line.starts_with("QUIT") { break; }
+                else { sock.write_all(b"250 ok\r\n").unwrap(); }
+            }
+        });
+        let err = smtp_send("127.0.0.1", port2, "owner@example.com", &msg).unwrap_err();
+        assert!(err.contains("550"), "{}", err);
+        server2.join().unwrap();
+        let _ = Read::read(&mut std::io::empty(), &mut []);
     }
 
 }

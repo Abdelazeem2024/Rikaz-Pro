@@ -437,13 +437,16 @@ test('R18 Excel parity: expenses/invoice/client figures are typed numeric cells'
 });
 
 test('R19 print parity: invoice paper arithmetic + commission screen/print read one ledger', () => {
-  const printHtml = new Function('C', 'esc', 'fmt', 'fmtQty', '_validPrevStamp', 'dTxt', 'coName', 'coHeadSubHtml', 'acctSameId', 'n2',
+  // rikaz213: invoice paper labels the delegate via acctDelegateLabel
+  // (stamped, else «منسوب لمندوب العميل»); supply the shipped core fn.
+  const printHtml = new Function('C', 'esc', 'fmt', 'fmtQty', '_validPrevStamp', 'dTxt', 'coName', 'coHeadSubHtml', 'acctSameId', 'n2', 'acctDelegateLabel',
     fnSrc('invoicePrintHtml') + ';return invoicePrintHtml;')(
     { clients: base.clients, delegates: base.delegates, products: base.products,
       settings: { invPrefix: 'INV', address: '', phone: '' } },
-    esc, v => fmt(v), v => String(v), v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e15&&n2(v)===v, v => v, () => 'شركة الشركة', () => '', C.acctSameId, n2);
+    esc, v => fmt(v), v => String(v), v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<1e15&&n2(v)===v, v => v, () => 'شركة الشركة', () => '', C.acctSameId, n2, C.acctDelegateLabel);
   const h = printHtml(base.invoices[0]);
-  for (const frag of ['1800.00', '500.00', '1300.00', 'المتبقي بعد الفاتورة'])
+  // B3: no prev stamp => invoice-only label, never client balance
+  for (const frag of ['1800.00', '500.00', '1300.00', 'صافي − مدفوع عليها', 'مندوب الشركة أ'])
     assert.ok(h.includes(frag), 'invoice paper carries ' + frag);
   // NOTE (definition, not defect): paper remain = net−paid on the invoice
   // itself (1300); FIFO open / client closing after collection+return+

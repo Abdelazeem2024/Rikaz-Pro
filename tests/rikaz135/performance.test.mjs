@@ -112,7 +112,8 @@ test('balance totals equal the original per-record computation', async () => {
 });
 
 test('frontend: cache patched per write, capped, debounce + stale guards', () => {
-  assert.match(html, /_BOOK_CACHE_MAX_DOCS=60000/);
+  assert.match(html, /function _bookCacheCap\(deviceMemory,heapLimit\)/); // rikaz216 unknown memory defaults 120k, never blind 200k
+  assert.match(html, /_bookCacheCap\(Number\(navigator&&navigator\.deviceMemory\)/);
   assert.match(html, /_bookCachePatch\(\[\{op:'put',store,key:rec\.id,data:rec\}\]\)/);
   assert.match(html, /_bookCachePatch\(ops\)/);
   assert.match(html, /ops\.length>5000\)\{ _bookCacheDrop\(\); return; \}/);

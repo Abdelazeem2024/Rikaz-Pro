@@ -192,8 +192,12 @@ test('manual + auto + encrypted all build from the one BACKUP_STORES list incl c
   assert.match(html, /for\(const st of BACKUP_STORES\)\{ data\[st\]=await readStore\(st\)/,
     'buildBackupData reads custodyMoves');
   assert.match(html, /async function exportData\(\)\{ return _exportData\(false\); \}/);
-  assert.match(html, /buildBackupData\(\{includeSecrets:true\}\)/, 'manual plain+encrypted share complete builder (owner 2026-12-24)');
-  assert.ok(html.slice(html.indexOf('async function autoBackupRun'), html.indexOf('async function autoBackupRun') + 3500).includes('buildBackupData({includeSecrets:true})'), 'auto backup shares complete builder');
+  // B9 streamed: manual plain+encrypted and auto all go through
+  // prepareBackupMeta({includeSecrets:true}) -> the one complete builder
+  assert.ok((html.match(/prepareBackupMeta\(\{includeSecrets:true/g) || []).length >= 2,
+    'manual+auto share complete streamed builder (owner 2026-12-24)');
+  assert.match(html, /buildBackupData\(\s*Object\.assign\(\{\},opts\|\|\{\},\{skipIntegrity:true\}\)\)/,
+    'prepareBackupMeta is the one builder entry');
   assert.match(html, /BACKUP_FORMAT_VERSION = 13/);
   assert.match(html, /custodyMoves:'حركة عهدة'/, 'labelled in import summary');
   assert.match(html, /if\(st==='custodyMoves'&&fileVer<13\) continue;/, 'legacy import keeps device custody');

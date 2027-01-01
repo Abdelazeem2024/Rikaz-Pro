@@ -149,7 +149,7 @@ test('R-072 Rust gate wiring: every write command gate-checked', () => {
   assert.match(rust, /"revocations","quarantineReview","trashInvoices"\]/, 'revocations + Band E trash stores allowlisted');
   assert.match(rust, /قائمة الإلغاء لا تُكتب من الواجهة/);
   assert.match(rust, /سجل الترخيص لا يُحذف/);
-  assert.match(rust, /backup_delete\(state: State<BackupDir>, db: State<DbState>, gate: State<LicGateState>/);
+  assert.match(rust, /async fn backup_delete\(state: State<'_, BackupDir>, db: State<'_, DbState>, gate: State<'_, LicGateState>/); // rikaz216 async, gate still checked
   assert.match(rust, /revocation_apply, open_whatsapp/);
   // Bootstrap + locked allowlist + settings diff fields.
   assert.match(rust, /reason: "bootstrap"/);

@@ -123,7 +123,9 @@ test('items 3/14: WhatsApp same breakdown, «م /» name once, period labelled',
   assert.match(html, /class="stm-phone">الهاتف: /);
   assert.match(html, /class="stm-period">الفترة: /);
   assert.ok(!html.includes('stmWhyHtml') && !html.includes('whyCard'));
-  assert.equal((html.match(/lines:stmWaLines\(bd\)/g) || []).length, 2, 'summary + detailed WhatsApp');
+  // rikaz213: WA lines spread stmWaLines + optional unreadable-date note
+  // line; both statement types still build from the one breakdown.
+  assert.equal((html.match(/lines:\[\.\.\.stmWaLines\(bd\),\.\.\.\(_exclNote\?/g) || []).length, 2, 'summary + detailed WhatsApp');
   assert.ok(!html.slice(html.indexOf('function printStm()'), html.indexOf('async function showLastInv()')).includes('stm-why'));
 });
 

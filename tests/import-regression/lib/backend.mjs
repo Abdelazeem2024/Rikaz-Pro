@@ -19,7 +19,9 @@ const SUFFIX = '.json';
 // byte-for-byte copy of is_auto_backup_name() in main.rs (including the known
 // gap: the digits are checked, the date's validity is not)
 export function isAutoBackupName(name, checkDate = true) {
-  const nb = Buffer.from(String(name), 'utf8');
+  // rikaz216 mirror: _plain marker (no program password) accepted, as Rust
+  name = String(name).endsWith('_plain.json') ? String(name).slice(0, -11) + '.json' : String(name);
+  const nb = Buffer.from(name, 'utf8');
   const p = Buffer.from(PREFIX, 'utf8');
   const s = Buffer.from(SUFFIX, 'utf8');
   // E39: daily YYYY-MM-DD or intraday YYYY-MM-DD_HHMMSS
@@ -55,20 +57,50 @@ export function isAutoBackupName(name, checkDate = true) {
 
 // mirror of is_pre_import_name() in main.rs
 export function isPreImportName(name) {
-  const nb = Buffer.from(String(name), 'utf8');
+  // rikaz216 mirror: _plain marker + legacy 17-stamp names, as Rust
+  name = String(name).endsWith('_plain.json') ? String(name).slice(0, -11) + '.json' : String(name);
+  const nb = Buffer.from(name, 'utf8');
   const p = Buffer.from('rikaz_before_import_', 'utf8');
   const s = Buffer.from('.json', 'utf8');
-  if (nb.length !== p.length + 20 + s.length) return false;
+  const stampLen = nb.length === p.length + 20 + s.length ? 20
+    : nb.length === p.length + 17 + s.length ? 17 : 0;
+  if (!stampLen) return false;
   if (!nb.subarray(0, p.length).equals(p)) return false;
   if (!nb.subarray(nb.length - s.length).equals(s)) return false;
-  const stamp = nb.subarray(p.length, p.length + 20);
-  for (let i = 0; i < 20; i++) {
+  const stamp = nb.subarray(p.length, p.length + stampLen);
+  for (let i = 0; i < stampLen; i++) {
     const c = stamp[i];
     if (i === 4 || i === 7) { if (c !== 0x2d) return false; }
     else if (i === 10) { if (c !== 0x5f) return false; }
     else if (c < 0x30 || c > 0x39) return false;
   }
   // E98: same calendar check as the automatic-backup name — the two guards must agree
+  const t = stamp.toString('utf8');
+  const y = Number(t.slice(0, 4)), mo = Number(t.slice(5, 7)), d = Number(t.slice(8, 10));
+  if (!(y >= 2000 && y <= 2100) || !(mo >= 1 && mo <= 12) || d < 1) return false;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const max = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (d > max) return false;
+  const hh = Number(t.slice(11, 13)), mi = Number(t.slice(13, 15)), se = Number(t.slice(15, 17));
+  return !(hh > 23 || mi > 59 || se > 59);
+}
+
+// rikaz216 mirror of is_email_backup_name() in main.rs
+export function isEmailBackupName(name) {
+  name = String(name).endsWith('_plain.json') ? String(name).slice(0, -11) + '.json' : String(name);
+  const nb = Buffer.from(name, 'utf8');
+  const p = Buffer.from('rikaz_email_backup_', 'utf8');
+  const s = Buffer.from('.json', 'utf8');
+  if (nb.length !== p.length + 17 + s.length) return false;
+  if (!nb.subarray(0, p.length).equals(p)) return false;
+  if (!nb.subarray(nb.length - s.length).equals(s)) return false;
+  const stamp = nb.subarray(p.length, p.length + 17);
+  for (let i = 0; i < 17; i++) {
+    const c = stamp[i];
+    if (i === 4 || i === 7) { if (c !== 0x2d) return false; }
+    else if (i === 10) { if (c !== 0x5f) return false; }
+    else if (c < 0x30 || c > 0x39) return false;
+  }
   const t = stamp.toString('utf8');
   const y = Number(t.slice(0, 4)), mo = Number(t.slice(5, 7)), d = Number(t.slice(8, 10));
   if (!(y >= 2000 && y <= 2100) || !(mo >= 1 && mo <= 12) || d < 1) return false;
@@ -283,9 +315,14 @@ export class KvBackend {
     if (rev) throw new Error('قائمة الإلغاء لا تُكتب من الواجهة — تُطبَّق موقّعة فقط. لم يُحفظ شيء.');
     // licence/main transform mirrors Rust tombstone; put passes through in harness
     const lic = this.db.prepare("SELECT op, data FROM kv_import_stage WHERE token=? AND store='license' AND id='main'").get(token);
-    this.db.exec('BEGIN');
+    // 'naive' (mutation M4): the staged commit also applies op by op with no
+    // transaction, so a mid-commit failure leaves partial rows — the guard
+    // case E1 must catch that. Without this the staging path bypassed the
+    // naive mode entirely and M4 survived.
+    const naive = this.atomicMode === 'naive';
+    if (!naive) this.db.exec('BEGIN');
     try {
-      if (!this.hooks.onAtomicOp && this.hooks.atomicFailAfterOps === null && !lic) {
+      if (!naive && !this.hooks.onAtomicOp && this.hooks.atomicFailAfterOps === null && !lic) {
         // set-based apply, mirroring the Rust commit SQL
         this.db.prepare(`DELETE FROM kv_store WHERE (store,id) IN
           (SELECT store,id FROM kv_import_stage WHERE token=? AND op='delete' AND store<>'license')`).run(token);
@@ -318,8 +355,8 @@ export class KvBackend {
         } else this._applyOp({ op: r.op, store: r.store, id: r.id, data: r.data });
       }
       this.db.prepare('DELETE FROM kv_import_stage WHERE token=?').run(token);
-      this.db.exec('COMMIT');
-    } catch (e) { try { this.db.exec('ROLLBACK'); } catch (_) {} throw e; }
+      if (!naive) this.db.exec('COMMIT');
+    } catch (e) { if (!naive) { try { this.db.exec('ROLLBACK'); } catch (_) {} } throw e; }
     return staged;
   }
   cmd_kv_get_all({ store }) {
@@ -392,9 +429,12 @@ export class KvBackend {
       : r.store === 'invoices' ? ' INDEXED BY idx_doc_inv_num3' : ' INDEXED BY idx_doc_ret_date4';
     const sumCol = r.store === 'returns'
       ? 'COALESCE(SUM(COALESCE(doc_total,0)),0)' : '0';
-    const agg = this.db.prepare(
-      `SELECT COUNT(*) AS n, ${sumCol} AS s FROM kv_store${indexedBy} WHERE ${where.join(' AND ')}`).get(...args);
-    const total = Number(agg.n), sumTotal = Number(agg.s) || 0;
+    let total = -1, sumTotal = 0; // rikaz216 skipCount: capped search, no full count
+    if (!r.skipCount) {
+      const agg = this.db.prepare(
+        `SELECT COUNT(*) AS n, ${sumCol} AS s FROM kv_store${indexedBy} WHERE ${where.join(' AND ')}`).get(...args);
+      total = Number(agg.n); sumTotal = Number(agg.s) || 0;
+    }
     const order = r.store === 'invoices'
       ? 'doc_num DESC, id DESC'
       : 'doc_date DESC, doc_created DESC, doc_num DESC, id DESC';
@@ -576,7 +616,7 @@ export class KvBackend {
     return this.defaultBackupDir;
   }
   cmd_backup_write({ dir, filename, content }) {
-    const nameOk = n => isAutoBackupName(n, this.nameDateCheck) || isPreImportName(n);
+    const nameOk = n => isAutoBackupName(n, this.nameDateCheck) || isPreImportName(n) || isEmailBackupName(n); // rikaz216
     const wf = this.hooks.writeFault;
     if (wf && wf.cmd === 'backup_write' && wf.times > 0) {
       wf.times--;
@@ -606,7 +646,7 @@ export class KvBackend {
   }
   // S7: mirror of backup_read in main.rs
   cmd_backup_read({ dir, filename }) {
-    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename)) throw new Error('اسم ملف غير مسموح');
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename) && !isEmailBackupName(filename)) throw new Error('اسم ملف غير مسموح'); // rikaz216
     this.checkBackupDir(dir);
     const p = path.join(dir, filename);
     if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error('الملف غير موجود: ' + filename);
@@ -620,11 +660,11 @@ export class KvBackend {
     return names.filter(n => {
       // R-060: the shipped predicate is is_listable_backup (auto + pre-import). A mock that keeps the old
       // one lies about the next change as well as this one.
-      try { return fs.statSync(path.join(dir, n)).isFile() && (isAutoBackupName(n, this.nameDateCheck) || isPreImportName(n)); } catch (_) { return false; }
+      try { return fs.statSync(path.join(dir, n)).isFile() && (isAutoBackupName(n, this.nameDateCheck) || isPreImportName(n) || isEmailBackupName(n)); } catch (_) { return false; } // rikaz216
     }).sort();
   }
   cmd_backup_delete({ dir, filename }) {
-    if (!isAutoBackupName(filename, this.nameDateCheck)) throw new Error('اسم ملف غير مسموح');
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename) && !isEmailBackupName(filename)) throw new Error('اسم ملف غير مسموح'); // rikaz216 mirror Rust delete gate
     this.checkBackupDir(dir);
     const p = path.join(dir, filename);
     if (!fs.existsSync(p) || !fs.statSync(p).isFile()) return null;
@@ -649,7 +689,7 @@ export class KvBackend {
     if (wf && (wf.cmd === 'backup_write' || wf.cmd === 'backup_write_begin') && wf.times > 0) {
       wf.times--; throw new Error(wf.message || 'simulated disk failure (backup_write)');
     }
-    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename)) throw new Error('اسم ملف غير مسموح');
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename) && !isEmailBackupName(filename)) throw new Error('اسم ملف غير مسموح'); // rikaz216
     if (!String(dir || '').trim()) throw new Error('لم يتم تحديد مجلد');
     this.checkBackupDir(dir);
     return this._streamBegin(path.join(dir, filename), true);
@@ -692,7 +732,7 @@ export class KvBackend {
     return null;
   }
   _backupFile(dir, filename) {
-    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename)) throw new Error('اسم ملف غير مسموح');
+    if (!isAutoBackupName(filename, this.nameDateCheck) && !isPreImportName(filename) && !isEmailBackupName(filename)) throw new Error('اسم ملف غير مسموح'); // rikaz216
     this.checkBackupDir(dir);
     const p = path.join(dir, filename);
     if (!fs.existsSync(p) || !fs.statSync(p).isFile()) throw new Error('الملف غير موجود: ' + filename);

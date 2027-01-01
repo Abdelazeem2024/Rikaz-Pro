@@ -179,7 +179,10 @@ test('57-backup1 localState stage/verify + whole rollback on apply failure', () 
   assert.deepEqual([...st._m.entries()].sort(), [['keep', 'x'], ['old', '1']],
     'no partial localState survives');
   // wiring: stage before commit, apply under snapshot
-  assert.match(html, /b1LocalStageVerify\(_localPlan\.apply,localStorage\)[\s\S]{0,400}idbAtomicSingle\(ops,'الاستيراد'\)/);
+  // B9 staged import: stage+verify localState BEFORE staging/commit;
+  // the one commit is idbStageCommit after the pre-import backup
+  assert.match(html, /b1LocalStageVerify\(_localPlan\.apply,localStorage\); \}[\s\S]{0,600}idbStageBegin\(\)/);
+  assert.match(html, /writePreImportBackup\(\);[\s\S]{0,1600}__rikaz_pending_import__[\s\S]{0,1400}idbStageCommit\(_stageToken/); // rikaz216 marker set (named on failure) between pre-import backup and commit
   assert.match(html, /b1LocalApply\(_localPlan,localStorage,_localSnap\)/);
 });
 

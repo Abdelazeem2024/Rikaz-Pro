@@ -53,13 +53,14 @@ const uiSrc=[
   seg('async function genDlRep()','function printDlRep()'),
   seg('async function genOverdue()','function printOverdueRep()'),
   seg('async function acctRenderSummary()','// EXT-180: native .xlsx'),
+  seg('const _TRASH_KINDS','async function _freeDocNum'),
   seg('async function deleteInvoice(id)','// ── مسودة الفاتورة'),
 ].join('\n');
 const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','jsStr','jsNum','dTxt','periodTxt',
   'document','C','BAL','acctLoadBook','idbAll','idbGet','idbDel','idb','prOpen','openPrintWin',
   'showToast','appConfirm','td','defaultPeriod','_rangeRefusal','coName','coHeadSubHtml','waSnapSet','waLedgerLines',
   'waPeriodLabel','_repVal','_repPeriod','remLabel','remCls','rebuildClientBAL','renderInvoices',
-  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window','scheduleAutoBackup','_repCols','idbAtomicSingle',
+  'refreshDash','acctRefreshStockDerived','editDl','promptDelete','clRemain','_orphanNamed','window','scheduleAutoBackup','_repCols','idbAtomicSingle','localDayStr',
   'let _lastSavedInv=null;\n'+core+'\n'+uiSrc+
   ';return{rebuildAllBalances,sumLedger,groupLedgerBy,totalDebt,totalCredit,printDelegates,'+
   'renderDelegates,loadDlStats,genDlRep,genOverdue,acctRenderSummary,deleteInvoice};')(
@@ -82,7 +83,8 @@ const app=new Function('n2','isoDate','retNet','adjNet','esc','fmt','fmtQty','js
   async()=>{},()=>{},()=>{},async()=>{},()=>{},()=>{},
   cid=>{const b=BAL.get(cid==null?cid:Number(cid));return b?n2((b.opening||0)+b.sales-b.paid-(b.returns||0)-(b.adjustments||0)):0;},
   ()=> '',{},()=>{},()=>new Set(['route','lastActivity']),
-  async ops=>{for(const o of ops) if(o.op==='delete') deleted.push([o.store,o.key]);}); // Band E trash move
+  async ops=>{for(const o of ops) if(o.op==='delete') deleted.push([o.store,o.key]);}, // Band E trash move
+  ()=>'2026-12-31');
 const setVal=(id,v)=>{documentStub.getElementById(id).value=v;};
 
 test('ACCT184-1 standalone other income is treasury, never a receivable (210, not 600)',async()=>{
