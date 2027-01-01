@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { BRIDGE_STUB } from '../browser-bridge-stub.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
@@ -139,10 +140,30 @@ test('RK21 PBKDF2 raised to 600k, async derivation on set/verify paths', () => {
   assert.ok(!crypto.timingSafeEqual(crypto.pbkdf2Sync('ab13', salt, 600000, 32, 'sha256'), dk));
 });
 
-test('RK22 withGlobalTauri off + innerHTML audit inventory', () => {
+test('RK22 withGlobalTauri off + innerHTML audit inventory', async () => {
   assert.equal(conf.app.withGlobalTauri, false);
   assert.ok(!html.includes('window.__TAURI__.core'), 'no global Tauri API use');
   assert.match(html, /window\.__TAURI_INTERNALS__\.invoke/);
+  // CI232: the real-browser bridge stub (CSP + download-cap lanes) must
+  // expose the SAME invoke surface the page calls, derived from the page
+  // itself — it kept offering the old global API after RK22, so every
+  // invoke threw, boot died on the splash, and CI's CSP lane found no
+  // button. Behavioral: run the stub, round-trip a kv row through the
+  // page's own surface; negative control: the stale surface must fail.
+  const surface = (html.match(/const invoke = \(\.\.\.args\) => window\.(__TAURI[A-Z_]*)\./) || [])[1];
+  assert.equal(surface, '__TAURI_INTERNALS__', 'page invoke surface');
+  const runStub = src => {
+    const win = {};
+    new Function('window', 'crypto', 'TextEncoder', 'TextDecoder', src)(win, crypto.webcrypto, TextEncoder, TextDecoder);
+    return win;
+  };
+  const win = runStub(BRIDGE_STUB);
+  assert.equal(typeof win[surface]?.invoke, 'function', 'bridge stub provides the page invoke surface');
+  assert.equal(win.__TAURI__, undefined, 'bridge stub mirrors withGlobalTauri:false (no global API)');
+  await win[surface].invoke('kv_put', { store: 'settings', id: 'main', data: '{"a":1}' });
+  assert.equal(await win[surface].invoke('kv_get', { store: 'settings', id: 'main' }), '{"a":1}');
+  const stale = runStub(BRIDGE_STUB.replace('__TAURI_INTERNALS__', '__TAURI__'));
+  assert.equal(stale[surface], undefined, 'negative control: stale stub surface is detected');
   const sinks = [...html.matchAll(/\.innerHTML\s*\+?=/g)].length;
   assert.ok(sinks > 50 && sinks < 200, 'innerHTML sink inventory: ' + sinks);
   // new Band E sinks escape every user value

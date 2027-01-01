@@ -7,8 +7,18 @@
 // This stub behaves like the real backend for every surface the page touches:
 // backups are stored, sized and SHA-256'd for real, read back byte-for-byte,
 // listed and deleted; kv stores enumerate honestly. Only OS surfaces are fake.
+//
+// CI232: the surface must be the one the shipped page actually calls. Band E
+// RK22 turned withGlobalTauri OFF and the page invokes through the always-
+// injected internals bridge; this stub still offered the old global API, so
+// every invoke threw "Cannot read properties of undefined (reading 'invoke')",
+// boot died on the splash error, and the CSP lane found no button to press
+// (the jsdom harness had been updated, this stub had not). Mirror the real
+// app exactly: internals only, no global API object. The RK22 unit test
+// derives the expected surface from index.html and runs this stub against
+// it, so the next surface switch fails in seconds, not in the browser lane.
 export const BRIDGE_STUB = `
-window.__TAURI__ = { core: { invoke: async (cmd, a) => {
+window.__TAURI_INTERNALS__ = { invoke: async (cmd, a) => {
   a = a || {};
   const k = (s, i) => s + '|' + i;
   const mem = window.__mem || (window.__mem = new Map());
@@ -74,5 +84,5 @@ window.__TAURI__ = { core: { invoke: async (cmd, a) => {
     case 'update_apply': return null;
     default: return null;
   }
-} } };
+} };
 `;
