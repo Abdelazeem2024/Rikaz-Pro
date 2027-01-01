@@ -74,8 +74,13 @@ test('F4 import memory: Arabic preflight warning + ids-only current rows + text 
   const warn = new Function('const navigator={deviceMemory:4};' + core
     + ';return b1ImportMemoryWarning;')();
   assert.equal(warn(10 * 1024 * 1024), '');
-  assert.match(warn(320 * 1024 * 1024), /أكبر من قدرة هذا الجهاز.*هل تريد المتابعة/);
+  assert.match(warn(512 * 1024 * 1024), /أكبر من قدرة هذا الجهاز.*هل تريد المتابعة/); // chunked parse: 12x factor (owner 2027-01-01)
   assert.ok(html.includes('fileText=null;'), 'whole-file text released after parse');
-  assert.ok(html.includes('cur[st]=_curRows.map(r=>r.id)'), 'current rows kept as ids only');
+  // Band C (PDF26) superseded: ONE paged raw pass collects ids only
+  // (parsed then discarded) instead of loading the store twice whole.
+  assert.ok(html.includes('cur[st]=_ids; curRaw[st]=_rawIds.map(id=>({id}));'),
+    'current rows kept as ids only, one paged pass');
+  assert.ok(!html.includes('const _curRows=await idbAll(st); const _rawRows=await _rawRowsStrict(st);'),
+    'no double whole-store load for delete counting');
   assert.ok(html.includes('b1ImportMemoryWarning(file.size)'), 'preflight before reading file');
 });

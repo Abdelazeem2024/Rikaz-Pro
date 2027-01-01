@@ -105,8 +105,8 @@ export function currentExport() {
   data.exportDate = '2026-12-13T18:00:00.000Z';
   data.settings = { ...data.settings, nextAdjId: 3, nextFinId: 2, lastBackup: '2026-12-13T18:00:00.000Z' };
   data.adjustments = [
-    { id: 'adj-0001', num: 1, clientId: 3, delegateId: 1, date: daysAgo(10), amount: 100, reason: 'خصم', balanceBefore: 0, balanceAfter: -100, createdAt: 1765200000000 },
-    { id: 'adj-0002', num: 2, clientId: 5, delegateId: 2, date: daysAgo(4), amount: 50.5, reason: 'تسوية', balanceBefore: 0, balanceAfter: -50.5, createdAt: 1765300000000 },
+    { id: 'adj-0001', num: 1, clientId: 3, delegateId: 1, date: daysAgo(10), amount: 100, kind: 'deduct', reason: 'خصم', balanceBefore: 0, balanceAfter: -100, createdAt: 1765200000000 },
+    { id: 'adj-0002', num: 2, clientId: 5, delegateId: 2, date: daysAgo(4), amount: 50.5, kind: 'deduct', reason: 'تسوية', balanceBefore: 0, balanceAfter: -50.5, createdAt: 1765300000000 },
   ];
   data.financiers = [{ id: 'fin-0001', code: 'F1', name: 'ممول أول', phone: '011', notes: '', createdAt: 1765000000000 }];
   data.finTransactions = [

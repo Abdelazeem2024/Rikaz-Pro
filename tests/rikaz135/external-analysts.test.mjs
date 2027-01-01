@@ -266,7 +266,7 @@ test('note47-11/12/14/15/16/17 last-invoice, commRate default, margin, salawat, 
   // last invoice: future + reversed original excluded, canonical tie
   assert.match(html, /_reversedIds\.has\(acctKey\(inv\.id\)\)/);
   assert.match(html, /isoDate\(inv\.date\)>td\(\)/);
-  assert.match(html, /مستقبلي — لا يُحسب اليوم/);
+  assert.match(html, />مستقبلي</);
   // dead commRate setting wired as new-delegate default
   assert.match(html, /_dc\.value=\(C\.settings&&C\.settings\.commRate/);
   // print custom margin input both places

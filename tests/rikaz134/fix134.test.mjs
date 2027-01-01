@@ -48,7 +48,7 @@ function completeData() {
       license: [{ id: 'main', installId: 'A'.repeat(32), code: 'LIC-134' }],
       drafts: [{ id: 'current', clName: 'مسودة 134' }], priceHistory: [],
       counters: [{ id: 'nextInvNum', value: 1002 }],
-      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }] },
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [{ id: 'inv-trash-1', deletedAt: '2026-12-30T00:00:00.000Z', invoice: { id: 'inv-trash-1', num: 999, net: 10 } }] },
     localState: { rikazLic_v1: '{"code":"LIC-134"}', rikazNotify_v1: '[]',
       rosettaHCLog_v3: '[]', rosettaDraft: '{}', anyFutureKey: 'plain-text-value' },
     quarantine: { rows: [], stores: {} },
@@ -127,20 +127,19 @@ test('plain JSON complete: secrets/license/settings/local keys travel, validate,
   assert.deepEqual(core.b1ValidateBackup(old).errors, []);
 });
 
-test('wiring: encrypted+auto use program password, no separate prompt, no-pw refusal, plain warned', () => {
-  assert.ok(html.includes('saveDialogStreamed(filename,data,encrypted?_pwRecord:null)'), 'manual encrypted = program password, streamed');
+test('wiring: encrypted+auto use program password, no separate prompt, no-pw plain-complete (PDF19 owner), plain warned', () => {
+  assert.ok(html.includes('saveDialogStreamed(filename,data,(encrypted&&!_plainNoPw)?_pwRecord:null)'), 'manual encrypted = program password, streamed; no-pw plain-complete (owner 2027-01-01)');
   assert.ok(!html.includes("encPwOpen('export')"), 'no separate export-password prompt');
-  assert.ok(html.includes('NO_PROGRAM_PW_MSG'), 'honest no-password refusal');
+  assert.ok(html.includes('_plainNoPw'), 'no program password: message + save normally plain (owner 2027-01-01)');
   assert.ok(html.includes('اضبطها من الإعدادات'), 'refusal names where to set it');
   const auto = html.slice(html.indexOf('async function autoBackupRun'),
     html.indexOf('async function autoBackupKickoff'));
   assert.ok(auto.includes('buildBackupData({includeSecrets:true})'), 'auto builds complete');
-  assert.ok(auto.includes('backupDirStreamed(dir,filename,data,_pwRecord)'), 'auto encrypted with program password, streamed');
-  assert.ok(auto.includes('if(!_pwRecord) throw new Error(NO_PROGRAM_PW_MSG)'),
-    'auto refuses with no program password — never a silent plain complete file');
+  assert.ok(auto.includes('backupDirStreamed(dir,filename,data,_pwRecord||null)'), 'auto encrypted with program password, streamed');
+  assert.ok(auto.includes('b1NoPwBackupPlan'), 'PDF19: no password = plain-complete daily + one-time notice, never no backup');
   assert.ok(auto.includes('b1DecryptBackupProgramHash(rbEnv,_pwRecord)'),
     'auto read-back decrypts + verifies before any old copy is deleted');
-  assert.ok(html.includes('من يفتحه يملك كل شيء'), 'plain JSON warning is explicit');
+  assert.ok(html.includes('من يملك هذا الملف يملك البرنامج وبياناته'), 'plain JSON warning explicit incl signing key (RK08)');
   assert.ok(html.includes("data.completeSecrets===true"), 'complete plain applies secrets');
   assert.ok(html.includes('EVERY outside-DB key travels'), 'every local key travels');
   assert.ok(html.includes("'counters','revocations'"), 'every store travels');

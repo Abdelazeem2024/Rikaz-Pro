@@ -237,7 +237,7 @@ export function profitReachCases() {
           const rows=[...box.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim()));
           const cell=n=>{const r=rows.find(c=>c[0]===n); return r?numTxt(r[1]):null;};
           const txt=String(box.textContent||'').replace(/\\s+/g,' ');
-          return { outstanding:cell('الرصيد الختامي'), opening:cell('افتتاحي'), sales:cell('إجمالي المبيعات'),
+          return { outstanding:cell('ختامي بدون مجمّد'), /* five-numbers monthly summary closing label */ opening:cell('افتتاحي'), sales:numTxt((txt.match(/إجمالي المبيعات([٠-٩٫٬.,]+)/)||[])[1]), /* five-numbers card */
                    retDed:cell('مرتجعات مخصومة من الرصيد'), paid:cell('التحصيلات'), adjNet:cell('تسويات صافية'),
                    head, namesClient:txt.includes('عميل R-038'),
                    caption:/بطاقات الفترة|المتبقي على فواتير الفترة/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,400) };

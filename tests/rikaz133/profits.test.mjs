@@ -66,7 +66,7 @@ test('screenshot: all cost missing is unknown profit, never net -500',()=>{
  assert.equal(led.total.uncountedNetSales,400); assert.equal(led.total.cost,0);
  assert.equal(led.total.grossProfit,0); assert.equal(led.total.expenses,500);
  assert.equal(led.total.profitComplete,false);
- assert.match(html,/الربح الحقيقي غير معروف حتى إدخال التكلفة/);
+ assert.match(html,/الربح غير معروف:/);
  assert.match(html,/صافي ربح الشركة/); assert.match(html,/knownOrUnknown\(t,t\.netProfit\)/);
  assert.match(html,/إجمالي ربح المبيعات المحسوبة فقط/);
  assert.ok(!html.includes("card('صافي الربح',t.netProfit"));
@@ -76,8 +76,8 @@ test('partial missing: counted and uncounted separate, complete only after cost'
  b.invoices[0].net=1700;
  let led=C.acctProfitLedger(b,null,null);
  assert.equal(led.total.knownNetSales,1500); assert.equal(led.total.uncountedNetSales,200);
- assert.equal(led.total.profitComplete,false); assert.equal(led.delegates[0].profitComplete,false);
- assert.equal(led.clients[0].profitComplete,false);
+ assert.equal(led.total.profitComplete,false); assert.equal(led.delegates.find(r=>r.sales).profitComplete,false);
+ assert.equal(led.clients.find(r=>r.sales).profitComplete,false);
  b.invoices[0].items[1].cost=0; led=C.acctProfitLedger(b,null,null);
  assert.equal(led.total.uncountedNetSales,0); assert.equal(led.total.profitComplete,true);
 });
@@ -91,15 +91,15 @@ test('missing return: coverage not 100, unknown, unranked',()=>{
  assert.ok(!led.leastProfitable.some(r=>r.prodId===101));
 });
 
-test('verifier: header discount known, damaged missing known, coverage absolute, estimated unranked',()=>{
+test('verifier: header discount known, damaged missing known, coverage absolute, estimated ranked labelled (PDF12/13)',()=>{
  const b=book(); b.invoices[0].net=1400; let led=C.acctProfitLedger(b,null,null);
  assert.equal(led.total.profitComplete,true); assert.equal(led.total.grossProfit,400);
- assert.equal(led.mostProfitable.length,0); assert.equal(led.incompleteItems.length,1);
+ assert.equal(led.mostProfitable.length,1); assert.equal(led.incompleteItems.length,0); // PDF12 header diff not per-line
  const b2=book(); b2.returns=[{id:2,date:'2026-12-03',clientId:1,invoiceId:1,total:300,items:[{prodId:100,qty:2,price:150,total:300,cost:null,condition:'damaged'}]}];
  led=C.acctProfitLedger(b2,null,null); assert.equal(led.total.profitComplete,true); assert.equal(led.total.grossProfit,200);
  const b3=book(); b3.invoices.push({id:9,date:'2026-12-04',clientId:1,delegateId:10,net:-400,items:[{prodId:100,qty:-4,price:100,total:-400,cost:null}]});
  led=C.acctProfitLedger(b3,null,null); assert.equal(led.total.salesCoverage,78.95);
  const b4=book(); delete b4.invoices[0].items[0].cost; b4.products[0].costPrice=100;
  led=C.acctProfitLedger(b4,null,null,{estimateLegacyCost:true});
- assert.equal(led.total.estimatedLines,1); assert.equal(led.mostProfitable.length,0); assert.equal(led.incompleteItems.length,1);
+ assert.equal(led.total.estimatedLines,1); assert.equal(led.mostProfitable.length,1); assert.equal(led.incompleteItems.length,0); // PDF12 header diff not per-line
 });

@@ -23,7 +23,17 @@ export function balances(dataset) {
   const ensure = id => { if (!m.has(id)) m.set(id, { sales: 0, paid: 0, returns: 0, adjustments: 0 }); return m.get(id); };
   (dataset.invoices || []).forEach(i => { const b = ensure(i.clientId); b.sales = round2(b.sales + round2(i.net)); b.paid = round2(b.paid + round2(i.paid)); });
   (dataset.returns || []).forEach(r => { const b = ensure(r.clientId); b.returns = round2(b.returns + round2(r.total)); });
-  (dataset.adjustments || []).forEach(a => { const b = ensure(a.clientId); b.adjustments = round2(b.adjustments + round2(a.amount)); });
+  // RK06: adjustments enter by adjNet sign — increase negative, deduct/
+  // discount positive, reversal by its origin, unknown kind zero.
+  (dataset.adjustments || []).forEach(a => { const b = ensure(a.clientId);
+    const v = round2(a.amount);
+    const net = a.legacyKindUnknown ? 0
+      : a.kind === 'increase' ? -v
+      : (a.kind === 'deduct' || a.kind === 'discount') ? v
+      : a.kind === 'reversal' ? (a.reversalOrigKind === 'increase' ? -v
+          : (a.reversalOrigKind === 'deduct' || a.reversalOrigKind === 'discount') ? v : 0)
+      : 0;
+    b.adjustments = round2(b.adjustments + net); });
   const out = {};
   for (const [id, b] of m) out[id] = { ...b, remain: round2(b.sales - b.paid - b.returns - b.adjustments) };
   return out;

@@ -125,11 +125,12 @@ test('57-acct2 custody report: damaged separate, excess unload/transfer named an
     excessRows: comp.excessRows, deductions: comp.deductions, rows: comp.rows,
     warnings: comp.warnings });
   // owner 2026-12-26: only new/deduct/in-car sections; excess stays named
-  // inside the deduct line and in warnings, never a fourth section.
+  // inside the deduct line, never a fourth section. Owner 2026-12-28:
+  // warning sentences are filler — out of the report, internal only.
   assert.ok(!txt.includes('تالف/عينة في العربية'),'no damaged section');
   assert.ok(!txt.includes('زيادة مرفوضة'),'no excess section');
-  assert.match(txt, /منها زيادة 4 لم تُضف للمخزون/);
-  assert.match(txt, /يتجاوز العهدة السليمة/,'excess warning retained');
+  assert.match(txt, /\(منها زيادة 4\)/);
+  assert.ok(!txt.includes('يتجاوز العهدة السليمة'),'no warning filler in report');
   // ledger agrees
   const bal = C.acctCustodyBalanceOf({ custodyMoves: moves, invoices: [], returns,
     clients: book().clients }, 7, 100, '2026-01-03');
@@ -202,17 +203,18 @@ test('57-backup4/6/7 string amounts refuse aggregate; readback whole; wipe files
       fs.writeFileSync(path.join(dir, n), 'x');
     fs.mkdirSync(path.join(dir, 'updates'));
     fs.writeFileSync(path.join(dir, 'updates', 'update-install.log'), 'x');
-    const r = await be.invoke('wipe_app_files', {});
+    const _wt = await be.invoke('wipe_confirm_token', {}); // Band E RK28
+    const r = await be.invoke('wipe_app_files', { token: _wt });
     assert.equal(r.deleted.length, 6, JSON.stringify(r));
     assert.ok(fs.existsSync(path.join(dir, 'rosetta.db')));
     assert.match(rust, /fn wipe_app_files_in/);
-    assert.match(html, /invoke\('wipe_app_files'\)/);
+    assert.match(html, /invoke\('wipe_app_files',\{token:/);
     // _rawRows failure loud at wipe/import/repair/pre-import copy
     assert.ok(!/_rawRows\(st\)/.test(html.replace(/async function _rawRows\(store\)[\s\S]*?\n\}/, '')),
       'no silent [] raw read remains');
     // auto-backup readback covers extraStores/settings/localState
-    const ab = html.slice(html.indexOf('const rbEnv=b1ParseBackupText(rbText);'),
-      html.indexOf('verifiedNew=true;', html.indexOf('const rbEnv=b1ParseBackupText(rbText);')));
+    const ab = html.slice(html.indexOf('const rbEnv=rb.data;'),
+      html.indexOf('verifiedNew=true;', html.indexOf('const rbEnv=rb.data;'))); // chunked read-back (owner 2027-01-01)
     assert.match(ab, /B1_EXTRA_STORES/);
     assert.match(ab, /rbData\.settings/);
     assert.match(ab, /rbData\.localState/);

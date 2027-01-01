@@ -46,14 +46,14 @@ const ctx = makeCtx({ appDir: APP_DIR, workRoot: WORK, html });
 
 let cases = CASES;
 // 1.3.31 pin (CI 1.3.30 lesson): a full run is exactly 424 defined =
-// 376 live + 48 parked. A silently parked/dropped/added case fails here,
+// 377 live + 48 parked (1.3.48: +R030E fingerprint hw-only). A silently parked/dropped/added case fails here,
 // in the lane that actually runs them, before any case executes.
 if (!args.group && !args.only) {
   const parked = CASES.filter(c => c.parkedSkip).length;
-  if (CASES.length!==424 || parked!==48 || CASES.length-parked!==376) {
+  if (CASES.length!==425 || parked!==48 || CASES.length-parked!==377) {
     console.error('CASE COUNT PIN BROKEN: defined=' + CASES.length +
       ' parked=' + parked + ' live=' + (CASES.length-parked) +
-      ' (expected 424/48/376) — update the pin consciously, never silently');
+      ' (expected 425/48/377) — update the pin consciously, never silently');
     process.exit(2);
   }
 }

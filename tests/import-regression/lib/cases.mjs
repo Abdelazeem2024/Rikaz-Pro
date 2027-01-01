@@ -289,7 +289,8 @@ export const CASES = [
       const first = res.dialogs[0] || { msg: '' };
       ctx.check('confirmation lists the absent stores as kept', /غير موجود بالملف ويبقى كما هو/.test(first.msg), first.msg.slice(0, 200));
       const last = res.toasts[res.toasts.length - 1] || '';
-      ctx.check('final toast reports success with no mismatch warning', last.startsWith('✅') && !last.includes('اختلاف'), last);
+      // U20 owner: ✓ نجح الاستيراد only after verified success
+      ctx.check('final toast reports success with no mismatch warning', last.startsWith('✓ نجح الاستيراد') && !last.includes('اختلاف'), last);
       return { dialogs: res.dialogs.map(d => d.msg.slice(0, 160)), toasts: res.toasts };
     },
   },
@@ -385,8 +386,8 @@ function invalidCases() {
         return { unchanged: true, adopted };
       },
     },
-    mk('C2', 'empty file (0 bytes)', () => '', 'JSON'),
-    mk('C3', 'truncated JSON', () => JSON.stringify(cur).slice(0, Math.floor(JSON.stringify(cur).length / 2)), 'JSON'),
+    mk('C2', 'empty file (0 bytes)', () => '', ['مقطوع وغير مكتمل','لم يتغيّر شيء']), // empty = truncated, named in Arabic like C3
+    mk('C3', 'truncated JSON', () => JSON.stringify(cur).slice(0, Math.floor(JSON.stringify(cur).length / 2)), ['مقطوع وغير مكتمل','لم يتغيّر شيء']), // named in Arabic, stronger than bare 'JSON'
     mk('C4', 'valid JSON that is not a backup object', () => '[]', 'ملف غير صالح'),
     mk('C5', 'a store present but not an array', () => JSON.stringify(seal({ ...cur, clients: { nope: true } })), 'ليست قائمة'),
     mk('C6', 'a record with no id', () => {
@@ -538,9 +539,10 @@ function cancelCases() {
         edited.clients[0].name = 'اسم معدّل';
         const res = await ctx.app.importText(JSON.stringify(seal(edited)), { confirm: [true] });
         const first = (res.dialogs[0] || { msg: '' }).msg;
-        ctx.check('the confirmation shows no deletions (in-place edit only)', !/سيُحذف/.test(first), first.slice(0, 200));
+        // RK32: confirmation always names the deletion count; in-place edit = exactly 0
+        ctx.check('the confirmation shows no deletions (in-place edit only)', /سيُحذف 0 سجل/.test(first), first.slice(0, 200));
         const last = res.toasts[res.toasts.length - 1] || '';
-        ctx.check('the import succeeded', /تم استيراد البيانات والتحقق منها بنجاح/.test(last), last);
+        ctx.check('the import succeeded', /^✓ نجح الاستيراد — تم استيراد البيانات والتحقق منها/.test(last), last); // U20
         const all = fs.existsSync(bkDir) ? fs.readdirSync(bkDir) : [];
         const pre = all.filter(f => /^rikaz_before_import_\d{4}-\d{2}-\d{2}_\d{9}\.json$/.test(f));
         ctx.check('a uniquely named pre-import copy exists on disk', pre.length >= 2, all.join(','));
@@ -2063,7 +2065,7 @@ function staticRustCases() {
           const profitAfterShort=String(C.settings.profitPassHash||'');
           const profitErr=String((document.getElementById('pwGateErr')||{}).textContent||'');
           set('pwGateAdmin').value='1234';
-          set('pwGate1').value='1234'; set('pwGate2').value='1234';
+          set('pwGate1').value='1235'; set('pwGate2').value='1235'; // 1234 itself is the known default, rejected by design (owner decision pending)
           await pwGateSubmit();
           const profitAfterOk=String(C.settings.profitPassHash||'');
           return { adminAfterShort, shortToast, adminAfterOk, profitAfterShort, profitErr, profitAfterOk };`);
@@ -2072,7 +2074,7 @@ function staticRustCases() {
         ctx.check('the same form accepts a four-character password, so the refusal is the length and not the form',
           /^pbkdf2-sha256\$/.test(r.adminAfterOk), String(r.adminAfterOk).slice(0, 20));
         ctx.check('the profit-password gate refuses three characters, names the length, and writes no hash',
-          r.profitAfterShort === '' && /4 أرقام على الأقل/.test(r.profitErr), JSON.stringify({ hash: r.profitAfterShort, err: r.profitErr }));
+          r.profitAfterShort === '' && /4 حروف\/أرقام على الأقل/.test(r.profitErr), /* owner: >=4 alnum */ JSON.stringify({ hash: r.profitAfterShort, err: r.profitErr }));
         ctx.check('and the gate accepts four, so the refusal is the length there too',
           /^pbkdf2-sha256\$/.test(r.profitAfterOk), String(r.profitAfterOk).slice(0, 20));
         return r;
@@ -2241,7 +2243,7 @@ function staticRustCases() {
     },
     {
       id: 'N08', group: 'R',
-      title: 'N-08: the copy button copies what the panel shows, and with no hardware source the panel says the value is an install id',
+      title: 'N-08: the copy button copies the fresh hardware fingerprint, and with no hardware source the panel shows no value and copy/prepare refuse',
       scenario: { afterSeed: be => { be.hw = hwFixture(HW_A); } },
       run: async ctx => {
         const app = ctx.app;
@@ -2258,18 +2260,123 @@ function staticRustCases() {
           window.__copied='';
           await licCopyFp('licPanelSettings');
           const withHw={ shown:String((document.getElementById('licPanelSettings_fp')||{}).value||''), copied:String(window.__copied||'') };
-          // no usable hardware source at all
+          return { withHw, installId:String(LICREC.installId||'') };`);
+        // no usable hardware source at all: the fresh read itself fails now
+        ctx.be.hw = null;
+        const noHwRun = await app.run(`
           LICHW={ok:false,error:'unavailable',usable:[],sources:{}};
           LICREC.hw=null;
           renderLicensePanel('licPanelSettings');
-          const noHw={ shown:String((document.getElementById('licPanelSettings_fp')||{}).value||''),
-                       label:String((document.querySelector('#licPanelSettings .lic-fp-src')||{}).textContent||'') };
-          return { withHw, noHw, installId:String(LICREC.installId||'') };`);
+          const fpEl=document.getElementById('licPanelSettings_fp');
+          const btns=[...document.querySelectorAll('#licPanelSettings button')];
+          const shown=String((fpEl||{}).value||'');
+          const placeholder=String((fpEl||{}).placeholder||'');
+          const label=String((document.querySelector('#licPanelSettings .lic-fp-src')||{}).textContent||'');
+          const disabled=btns.filter(b=>['نسخ','تجهيز الرسالة'].includes(b.textContent.trim())).map(b=>!!b.disabled);
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>{window.__copied=String(v);}}});
+          window.__copied=''; if(fpEl) fpEl.value=LICREC.installId;   // stale install id planted in the input
+          const copyR=await licCopyFp('licPanelSettings');
+          const copiedAfterCopy=String(window.__copied||'');
+          const fpEl2=document.getElementById('licPanelSettings_fp'); if(fpEl2) fpEl2.value=LICREC.installId;
+          const prepR=await licPrepareMsg('licPanelSettings');
+          return { shown, placeholder, label, disabled, copyOk:!!(copyR&&copyR.ok), prepOk:!!(prepR&&prepR.ok),
+                   copiedAfterCopy, copiedAfterPrep:String(window.__copied||''),
+                   msg:String((document.getElementById('licPanelSettings_msg')||{}).textContent||'') };`);
         ctx.check('with a hardware fingerprint on screen the clipboard holds that value', r.withHw.copied === HW_A && r.withHw.copied === r.withHw.shown, JSON.stringify(r.withHw));
         ctx.check('and not the stored install id', r.withHw.copied !== r.installId, JSON.stringify({ copied: r.withHw.copied, installId: r.installId }));
-        ctx.check('with no hardware source the panel shows the install id and says it does not survive a format',
-          r.noHw.shown === r.installId && /مش بيعيش بعد الفورمات/.test(r.noHw.label), JSON.stringify(r.noHw).slice(0, 300));
-        return r;
+        ctx.check('with no hardware source the panel shows NO value (never the install id) and says the fingerprint is unavailable',
+          noHwRun.shown === '' && noHwRun.shown !== r.installId && /غير متاحة/.test(noHwRun.placeholder) && /تعذّرت قراءة بصمة عتاد/.test(noHwRun.label),
+          JSON.stringify(noHwRun).slice(0, 400));
+        ctx.check('and both copy and prepare buttons are disabled without a hardware fingerprint',
+          noHwRun.disabled.length === 2 && noHwRun.disabled.every(Boolean), JSON.stringify(noHwRun.disabled));
+        ctx.check('copy and prepare refuse and copy nothing, even with the install id planted in the input',
+          noHwRun.copyOk === false && noHwRun.prepOk === false && noHwRun.copiedAfterCopy === '' && noHwRun.copiedAfterPrep === '' && /لم يُنسخ شيء/.test(noHwRun.msg),
+          JSON.stringify(noHwRun).slice(0, 400));
+        return { ...r, noHw: noHwRun };
+      },
+    },
+    {
+      id: 'R030E', group: 'R',
+      title: 'R-030: pending/failed hardware read and a legacy code never display, copy or prepare the install id as the fingerprint',
+      run: async ctx => {
+        const app = ctx.app;                     // be.hw unset: hardware read fails
+        const k = licTestKey(app);
+        const legacy = k.code({ machineId: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', type: 'PERM' });
+        const bad = await app.run(`
+          const code=${JSON.stringify(legacy)};
+          await idbPut('license',{id:'main',installId:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',trialStart:Date.now()-400*86400000,
+            lastSeen:Date.now(),code:code,activatedAt:Date.now()-86400000});
+          try{ localStorage.removeItem(LIC_LS_KEY); }catch(e){}
+          await licInit();
+          const s=licEvaluate();
+          const _savedCode=LICREC.code; LICREC.code='';
+          const noCode={ mode:licEvaluate().mode, fp:licEvaluate().fingerprint };
+          LICREC.code=_savedCode;
+          renderLicensePanel('licPanelSettings');
+          const fpEl=document.getElementById('licPanelSettings_fp');
+          const btns=[...document.querySelectorAll('#licPanelSettings button')];
+          const failed={ mode:s.mode, legacy:!!s.legacyInstallId, fp:s.fingerprint, hwState:s.hwState, noCode,
+            shown:String((fpEl||{}).value||''), placeholder:String((fpEl||{}).placeholder||''),
+            disabled:btns.filter(b=>['نسخ','تجهيز الرسالة'].includes(b.textContent.trim())).map(b=>!!b.disabled),
+            box:String((document.getElementById('licPanelSettings')||{}).textContent||'') };
+          // pending: read not finished yet
+          LICHW=null; renderLicensePanel('licPanelSettings');
+          const fpElP=document.getElementById('licPanelSettings_fp');
+          const btnsP=[...document.querySelectorAll('#licPanelSettings button')];
+          const pending={ fp:licEvaluate().fingerprint, hwState:licEvaluate().hwState,
+            shown:String((fpElP||{}).value||''), placeholder:String((fpElP||{}).placeholder||''),
+            label:String((document.querySelector('#licPanelSettings .lic-fp-src')||{}).textContent||''),
+            disabled:btnsP.filter(b=>['نسخ','تجهيز الرسالة'].includes(b.textContent.trim())).map(b=>!!b.disabled) };
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>{window.__copied=String(v);}}});
+          window.__copied=''; if(fpElP) fpElP.value=LICREC.installId;
+          const copyR=await licCopyFp('licPanelSettings');
+          const copiedAfterCopy=String(window.__copied||'');
+          const fpEl2=document.getElementById('licPanelSettings_fp'); if(fpEl2) fpEl2.value=LICREC.installId;
+          const prepR=await licPrepareMsg('licPanelSettings');
+          return { failed, pending, copyOk:!!(copyR&&copyR.ok), prepOk:!!(prepR&&prepR.ok),
+                   copiedAfterCopy, copiedAfterPrep:String(window.__copied||''),
+                   installId:String(LICREC.installId||'') };`);
+        ctx.be.hw = hwFixture(HW_A);
+        const good = await app.run(`
+          Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async v=>{window.__copied=String(v);}}});
+          window.__copied='';
+          renderLicensePanel('licPanelSettings');
+          const fpEl=document.getElementById('licPanelSettings_fp'); if(fpEl) fpEl.value=LICREC.installId;  // stale input must be ignored
+          const copyR=await licCopyFp('licPanelSettings');
+          const copiedFp=String(window.__copied||'');
+          const shown=String((document.getElementById('licPanelSettings_fp')||{}).value||'');
+          const fpEl2=document.getElementById('licPanelSettings_fp'); if(fpEl2) fpEl2.value=LICREC.installId;
+          const prepR=await licPrepareMsg('licPanelSettings');
+          const s=licEvaluate();
+          return { copyOk:!!(copyR&&copyR.ok), prepOk:!!(prepR&&prepR.ok), copiedFp, shown,
+                   prepared:String(window.__copied||''), mode:s.mode, legacy:!!s.legacyInstallId, fp:s.fingerprint,
+                   installId:String(LICREC.installId||'') };`);
+        ctx.check('legacy code with hardware unreadable still activates, warning state kept',
+          bad.failed.mode === 'activated' && bad.failed.legacy === true, JSON.stringify(bad.failed).slice(0, 300));
+        ctx.check('legacy code with hardware unreadable shows no fingerprint, never the install id',
+          bad.failed.fp === '' && bad.failed.shown === '' && bad.failed.hwState === 'unavailable' &&
+          /غير متاحة/.test(bad.failed.placeholder) && !bad.failed.box.includes(bad.installId) &&
+          bad.failed.disabled.length === 2 && bad.failed.disabled.every(Boolean),
+          JSON.stringify(bad.failed).slice(0, 400));
+        ctx.check('a non-activated state with hardware unreadable also has no fingerprint (no install-id fallback)',
+          bad.failed.noCode.fp === '' && bad.failed.noCode.fp !== bad.installId,
+          JSON.stringify(bad.failed.noCode));
+        ctx.check('pending hardware read shows loading, no value, buttons disabled',
+          bad.pending.fp === '' && bad.pending.shown === '' && bad.pending.hwState === 'pending' &&
+          /جاري قراءة/.test(bad.pending.placeholder) && /جاري قراءة بصمة عتاد/.test(bad.pending.label) &&
+          bad.pending.disabled.length === 2 && bad.pending.disabled.every(Boolean),
+          JSON.stringify(bad.pending).slice(0, 400));
+        ctx.check('copy and prepare refuse the install id and copy nothing when hardware is unavailable',
+          bad.copyOk === false && bad.prepOk === false && bad.copiedAfterCopy === '' && bad.copiedAfterPrep === '',
+          JSON.stringify(bad).slice(0, 400));
+        ctx.check('hardware success: copy copies the hardware fingerprint, ignoring a stale install id in the input',
+          good.copyOk === true && good.copiedFp === HW_A && good.copiedFp !== good.installId && good.shown === HW_A,
+          JSON.stringify(good).slice(0, 400));
+        ctx.check('hardware success: prepared message carries the hardware fingerprint, never the install id, legacy warning remains',
+          good.prepOk === true && good.prepared.includes('بصمة الجهاز: ' + HW_A) && !good.prepared.includes(good.installId) &&
+          good.mode === 'activated' && good.legacy === true && good.fp === HW_A,
+          JSON.stringify(good).slice(0, 400));
+        return { bad, good };
       },
     },
     {
@@ -2734,7 +2841,7 @@ function staticRustCases() {
         ctx.check('it accepts only the same names and folders as the writer', /fn backup_read[\s\S]{0,700}is_auto_backup_name/.test(main) && /fn backup_read[\s\S]{0,900}allowed_backup_dir/.test(main), '');
         ctx.check('it is registered with the other backup commands', /backup_write, backup_read, backup_list/.test(main), '');
         ctx.check('the page reads the new copy back before deleting anything', /verifiedNew/.test(page) && /if\(!verifiedNew\)/.test(page), '');
-        ctx.check('the restore path goes through the same import function', /async function importText\(fileText, sourceLabel\)/.test(page) && /const _p=importText\(text, 'استعادة النسخة التلقائية: '\+filename\); text=''; if\(r\)r\.content=''; const _ok=await _p;/.test(page), '');
+        ctx.check('the restore path goes through the same import function', /async function importText\(fileText, sourceLabel, preParsed\)/.test(page) && /await importText\(null, 'استعادة النسخة التلقائية: '\+filename, r\.data\)/.test(page), '');
         ctx.check('the restore refuses a file with no digest', /لم ترجع بصمة للملف — لم تُستعد النسخة/.test(page), '');
         return {};
       },
@@ -3249,9 +3356,10 @@ function repairAndScopeCases() {
         // two copies: the database one is older, the mirror newer
         ctx.be.cmd_kv_put({ store: 'drafts', id: 'current', data: JSON.stringify({ id: 'current', clName: 'مسودة القاعدة', items: [{ prodId: prod.id, prodName: prod.name, qty: 1, price: 5 }], updatedAt: 1000 }) });
         await ctx.app.run(`localStorage.setItem('rosettaDraft', JSON.stringify({clName:'مسودة المرآة', items:[{prodId:${prod.id}, prodName:${JSON.stringify(prod.name)}, qty: 7, price: 5}], updatedAt: 2000})); return null;`);
-        // declined: the form stays empty
+        // declined, then keep (owner 2027-01-01: Cancel asks delete-or-keep
+        // explicitly, so declining alone no longer silently keeps forever)
         ctx.app.win.__confirmQueue.length = 0;
-        ctx.app.win.__confirmQueue.push(false);
+        ctx.app.win.__confirmQueue.push(false, false);
         ctx.app.win.__dialogs.length = 0;
         await ctx.app.run(`document.getElementById('invRows').innerHTML=''; rowCnt=0; await loadDraft(); return null;`);
         const asked = (ctx.app.win.__dialogs[0] || {}).msg || '';
@@ -3297,8 +3405,8 @@ function moneyPathCases() {
         const res = await ctx.app.run(`
           fillSel('rDlSel', C.delegates, 'id', 'name', '-- الكل --');
           document.getElementById('rDlSel').value=${JSON.stringify(String(dl.id))};
-          document.getElementById('rDlFrom').value='';
-          document.getElementById('rDlTo').value='';
+          document.getElementById('rDlFrom').value='2020-01-01'; // empty period now defaults to current month; this case is all-period
+          document.getElementById('rDlTo').value='2030-12-31';
           await genDlRep();
           // note57: commissions page deleted; read the delegates report the
           // app printed, by column header, plus the named frozen warning.
@@ -3312,7 +3420,7 @@ function moneyPathCases() {
           return {
             html: document.getElementById('rDlOut').innerHTML,
             heads, cells,
-            baseShown: col('إجمالي المسدد'),
+            baseShown: col('إجمالي المسدد الصافي'), // net paid head (paid - cash refunded)
             commShown: col('عمولة المندوب'),
             frozenExcludedShown: warn?num(warn[1]):null,
             accruedShown: col('عمولة المندوب'),
@@ -3341,8 +3449,8 @@ function moneyPathCases() {
           await idbPut('invoices',inv);
           return null;`);
         const res = await ctx.app.run(`
-          document.getElementById('rDlFrom').value='';
-          document.getElementById('rDlTo').value='';
+          document.getElementById('rDlFrom').value='2020-01-01';
+          document.getElementById('rDlTo').value='2030-12-31';
           await genDlRep();
           const tbl=document.querySelector('#rDlOut table');
           const heads=tbl?[...tbl.querySelectorAll('thead th')].map(th=>th.textContent.trim()):[];
@@ -3354,7 +3462,7 @@ function moneyPathCases() {
         // (delegate deleted) separately; the unassigned row is always present.
         const unassigned = (res.rows || []).find(r => r[0] === 'بلا مندوب');
         const salesIdx = (res.heads || []).indexOf('إجمالي المبيعات');
-        const paidIdx = (res.heads || []).indexOf('إجمالي المسدد');
+        const paidIdx = (res.heads || []).indexOf('إجمالي المسدد الصافي'); // net paid: 100 paid - 0 refunded = 100
         ctx.check('the unassigned row is present', !!unassigned, h.slice(0, 200));
         ctx.check('the unassigned invoice is in that row with its exact sales and collections',
           !!unassigned && salesIdx >= 0 && num(unassigned[salesIdx]) === 700 && paidIdx >= 0 && num(unassigned[paidIdx]) === 100,
@@ -3487,10 +3595,12 @@ function restoreCases() {
         await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return null;`);
         const first = await ctx.app.run(`return await autoBackupRun(true);`);
         const dir = first.dir;
-        // fill the folder up to the keep limit with older, well-named files
+        // PDF18 retention keeps last 15 + day-base 30 days + month-base 12:
+        // 16 copies on ONE old day are excess beyond its day base, so rotation
+        // must delete some — but only after the new copy reads back (E27).
         for (let i = 1; i <= 16; i++) {
-          const d = String(i).padStart(2, '0');
-          fs.writeFileSync(path.join(dir, 'rikaz_auto_backup_2026-01-' + d + '.json'), '{"old":' + i + '}');
+          const t = String(i).padStart(2, '0') + '0000';
+          fs.writeFileSync(path.join(dir, 'rikaz_auto_backup_2026-01-01_' + t + '.json'), '{"old":' + i + '}');
         }
         const before = fs.readdirSync(dir).sort();
         await new Promise(r => setTimeout(r, 1100));   // the forced name carries hh:mm:ss
@@ -3505,7 +3615,8 @@ function restoreCases() {
         await new Promise(r => setTimeout(r, 1100));
         const ok = await ctx.app.run(`return await autoBackupRun(true);`);
         const afterOk = fs.readdirSync(dir).filter(f => /^rikaz_auto_backup_/.test(f));
-        ctx.check('once the copy reads back, rotation runs', ok.status === 'ok' && afterOk.length <= 15, afterOk.length + ' files left');
+        // kept: last 15 + 2026-01-01 day/month base = 16 of 19; 3 excess same-day copies deleted
+        ctx.check('once the copy reads back, rotation runs', ok.status === 'ok' && afterOk.length === 16, afterOk.length + ' files left');
         return { before: before.length, afterFail: afterFail.length, afterOk: afterOk.length };
       },
     },
@@ -3690,19 +3801,23 @@ function autoBackupScheduleCases() {
         await ctx.app.run(`C.settings.autoBackup.enabled=true; await idbPutSettings(C.settings); return null;`);
         const daily = await ctx.app.run(`return await autoBackupRun(false);`);
         ctx.check('the daily copy is written', daily.status === 'ok', stable(daily));
+        // Owner 2027-01-01: EVERY auto-backup name carries date AND time, so
+        // the daily copy is time-named too — wait for a SECOND distinct file,
+        // not merely for a timed name (the daily copy already satisfies that).
+        ctx.check('the daily copy name carries date and time', /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(daily.filename || ''), String(daily.filename));
         await ctx.app.run(`scheduleAutoBackup(0); return null;`);
-        // the scheduled copy is encrypted + chunk-written; wait until the timed
-        // file has landed and no .tmp remains (bounded), instead of a fixed sleep
         let files = [];
         for (let i = 0; i < 200; i++) {
           files = fs.readdirSync(ctx.be.defaultBackupDir).sort();
-          if (files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f)) && !files.some(f => f.endsWith('.tmp'))) break;
+          const timedNow = files.filter(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f));
+          if (timedNow.length >= 2 && !files.some(f => f.endsWith('.tmp'))) break;
           await new Promise(r => setTimeout(r, 100));
         }
         const timed = files.filter(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(f));
-        ctx.check('a second, time-named copy exists', timed.length === 1, files.join(','));
-        ctx.check('the daily copy is still there', files.some(f => /^rikaz_auto_backup_\d{4}-\d{2}-\d{2}\.json$/.test(f)), files.join(','));
-        const parsed = timed.length ? await decryptWrittenBackup(ctx, path.join(ctx.be.defaultBackupDir, timed[0])) : {};
+        ctx.check('a second, separate time-named copy exists', timed.length === 2, files.join(','));
+        ctx.check('the daily copy is still there, untouched', files.includes(daily.filename), files.join(','));
+        const second = timed.find(f => f !== daily.filename);
+        const parsed = second ? await decryptWrittenBackup(ctx, path.join(ctx.be.defaultBackupDir, second)) : {};
         ctx.check('the timed copy is a complete backup', Array.isArray(parsed.invoices) && parsed.invoices.length === ctx.be.count('invoices'), String((parsed.invoices || []).length));
         ctx.check('the hourly timer is registered', await ctx.app.run(`return !!_abTimer;`) === true, '');
         return { files };
@@ -4098,7 +4213,7 @@ function atomicWriteCases() {
       run: async ctx => {
         const before = ctx.be.snapshot();
         const bad = await ctx.app.run(`
-          const inv = window.__TAURI__.core.invoke;
+          const inv = window.__TAURI_INTERNALS__.invoke;
           const a = await inv('kv_atomic',{ops:[{op:'clear',store:'invoices',id:'x'}]}).then(()=>'accepted').catch(e=>'refused:'+e.message);
           const b = await inv('kv_atomic',{ops:[{op:'put',store:'invoices',id:'x'}]}).then(()=>'accepted').catch(e=>'refused:'+e.message);
           return {a,b};
@@ -4234,7 +4349,7 @@ function backupCases() {
         }
         ctx.check('every client balance matches the backup', bad === 0, bad + ' mismatches');
         ctx.check('total debt matches the backup', Math.abs(st.totalDebt - exp.totalDebt) < 0.001, `${st.totalDebt} vs ${exp.totalDebt}`);
-        ctx.check('restore was not silently skipped (a toast reports the verified import)', /تم استيراد البيانات والتحقق منها بنجاح/.test(res.toasts[res.toasts.length - 1] || ''), res.toasts[res.toasts.length - 1]);
+        ctx.check('restore was not silently skipped (a toast reports the verified import)', /^✓ نجح الاستيراد — تم استيراد البيانات والتحقق منها/.test(res.toasts[res.toasts.length - 1] || ''), res.toasts[res.toasts.length - 1]); // U20
         return { backupFile: file, damagedCounts: damaged.counts, restoredCounts: st.counts };
       },
     },

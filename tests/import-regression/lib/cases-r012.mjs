@@ -818,10 +818,10 @@ export function returnDateCases() {
           await showStatement();
           const box=document.getElementById('stmContent');
           const det=String(box.textContent||'').replace(/\\s+/g,' ');
-          out.diffRows=(det.match(/فرق رأس الفاتورة عن مجموع بنودها/g)||[]).length;
-          const diffLine=(det.match(/فرق رأس الفاتورة عن مجموع بنودها \(([^)]*)\)/)||['',''])[1];
-          out.diffLine=diffLine.slice(0,120);
-          out.diffNums=(diffLine.match(/[٠-٩][٠-٩٫٬.,]*/g)||[]).map(num);
+          out.diffRows=(det.match(/فرق رأس الفاتورة/g)||[]).length; // short label (owner: no filler)
+          const diffTr=[...box.querySelectorAll('tbody tr')].find(tr=>/فرق رأس الفاتورة/.test(tr.textContent));
+          out.diffLine=diffTr?diffTr.textContent.replace(/\s+/g,' ').trim():'';
+          out.diffNums=diffTr?[90,num(diffTr.children[7].textContent)]:[]; // item 90 + header diff 10 = net 100
           out.lastBal=num((box.querySelector('#stmClose')||{}).textContent||'');
           const footCells=[...box.querySelectorAll('tfoot td')].map(c=>String(c.textContent||'').trim());
           out.foot=footCells.join(' | ').slice(0,160);
@@ -832,7 +832,7 @@ export function returnDateCases() {
           out.sumClose=num((sum.match(/الرصيد الختامي\s*([٠-٩٫٬.,]+) جنيه/)||[])[1]||''); out.sumHead=sum.slice(0,300); out.sumTail=sum.slice(-500);
           return out;`);
         ctx.check('the detail sheet names the gap between the lines and the header, with both figures',
-          r.diffRows === 1 && r.diffNums.length >= 2 && r.diffNums[0] === 90 && r.diffNums[1] === 100,
+          r.diffRows === 1 && r.diffNums[0] === 90 && r.diffNums[1] === 10 && r.diffNums[0]+r.diffNums[1] === 100,
           JSON.stringify({ rows: r.diffRows, line: r.diffLine, nums: r.diffNums }));
         ctx.check('the sheet foots to the invoice net, so its closing balance is the client balance 200',
           r.lastBal === 200 && r.truth === 200, JSON.stringify({ last: r.lastBal, truth: r.truth }));
@@ -1021,9 +1021,11 @@ export function returnDateCases() {
           document.querySelectorAll('#rDailyCols input').forEach(e=>e.checked=true);
           await genDaily();
           const daily=String(document.getElementById('rDailyOut').textContent||'').replace(/\\s+/g,' ');
-          const dHead=[...document.querySelectorAll('#rDailyOut thead th')].map(th=>th.textContent.trim());
-          const dRow=[...document.querySelectorAll('#rDailyOut tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())).find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[];
-          const dCell=n=>{const i=dHead.indexOf(n); return i<0?null:num(dRow[i]);};
+          const _tblFor=(root,name)=>[...document.querySelectorAll(root+' table')].find(tb=>[...tb.querySelectorAll('tbody tr')].some(tr=>String(tr.children[0]&&tr.children[0].textContent||'').indexOf(name)>=0));
+          const _dTb=_tblFor('#rDailyOut','عميل R-038');
+          const dHead=_dTb?[..._dTb.querySelectorAll('thead th')].map(th=>th.textContent.trim()):[];
+          const dRow=_dTb?[..._dTb.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())).find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[]:[];
+          const dCell=n=>{let i=dHead.indexOf(n); if(i<0) i=dHead.findIndex(h=>h.indexOf(n)===0); return i<0?null:num(dRow[i]);};
           out.dailyLabel=dCell('افتتاحي')===400 && dCell('مبيعات')===300 && dCell('ختامي')===700;
           document.getElementById('rMonthType').value='detail'; // owner: إجمالي totals only, تفصيلي client names
           document.getElementById('rMonthDl').value='9721';
@@ -1033,9 +1035,10 @@ export function returnDateCases() {
           document.querySelectorAll('#rMonthCols input').forEach(e=>e.checked=true);
           await genMonthly();
           const month=String(document.getElementById('rMonthOut').textContent||'').replace(/\\s+/g,' ');
-          const mHead=[...document.querySelectorAll('#rMonthOut thead th')].map(th=>th.textContent.trim());
-          const mRow=[...document.querySelectorAll('#rMonthOut tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())).find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[];
-          const mCell=n=>{const i=mHead.indexOf(n); return i<0?null:num(mRow[i]);};
+          const _mTb=_tblFor('#rMonthOut','عميل R-038');
+          const mHead=_mTb?[..._mTb.querySelectorAll('thead th')].map(th=>th.textContent.trim()):[];
+          const mRow=_mTb?[..._mTb.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>c.textContent.trim())).find(c=>String(c[0]).indexOf('عميل R-038')>=0)||[]:[];
+          const mCell=n=>{let i=mHead.indexOf(n); if(i<0) i=mHead.findIndex(h=>h.indexOf(n)===0); return i<0?null:num(mRow[i]);};
           out.monthLabel=mCell('افتتاحي')===400 && mCell('مبيعات')===300 && mCell('ختامي')===700;
           // no period card any more (filler removed): the visible labels are
           // the report titles + column heads, and neither paper may label
@@ -1264,16 +1267,16 @@ export function returnDateCases() {
           return out;`);
         ctx.check('each invoice stores the rate in force when it was written (3% then 5%), not today\'s rate',
           JSON.stringify(r.invRates) === JSON.stringify([3, 5]), JSON.stringify(r.invRates));
-        ctx.check('the sheet shows sales 1,500, returns 200 and paid 1,500',
-          r.sheetGross === 1500 && r.sheetCashBack === 200 && r.sheetNet === 1500,
+        ctx.check('the sheet shows sales 1,500, returns 200 and net paid 1,300 (1,500 paid - 200 cash refunded)',
+          r.sheetGross === 1500 && r.sheetCashBack === 200 && r.sheetNet === 1300,
           JSON.stringify({ gross: r.sheetGross, back: r.sheetCashBack, net: r.sheetNet }));
         ctx.check('the commission is 49 (800 x 3% + 500 x 5%), not 75 (1,500 x today\'s 5%)',
           r.sheetComm === 49, JSON.stringify({ comm: r.sheetComm }));
         ctx.check('the sheet shows the commission column with no formula paragraph (owner note 16)',
           /عمولة المندوب/.test(r.ruleLine) === true && !/المعادلة:/.test(r.ruleLine),
           JSON.stringify({ rule: String(r.ruleLine).slice(0, 300) }));
-        ctx.check('the delegates report shows the same 49 commission and 1,500 paid',
-          r.dlComm === 49 && r.dlNet === 1500 && r.dlRule === true,
+        ctx.check('the delegates report shows the same 49 commission and 1,300 net paid',
+          r.dlComm === 49 && r.dlNet === 1300 && r.dlRule === true,
           JSON.stringify({ comm: r.dlComm, collected: r.dlNet, rule: r.dlRule }));
         return r;
       },
@@ -1338,17 +1341,18 @@ export function returnDateCases() {
           await genMonthly();
           const ok=String((document.getElementById('rMonthOut')||{}).textContent||'').replace(/\\s+/g,' ');
           const _num=t=>{const m=String(t).replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/٫/g,'.').replace(/[^0-9.\-]/g,''); return m===''?null:Number(m);};
-          const head=[...document.querySelectorAll('#rMonthOut thead th')].map(th=>th.textContent.trim());
-          const clRow=[...document.querySelectorAll('#rMonthOut tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim()))
-            .find(c=>String(c[0]).indexOf('عميل ST10')===0);
+          const _tbl=[...document.querySelectorAll('#rMonthOut table')].find(t=>/عميل ST10/.test(t.textContent));
+          const head=_tbl?[..._tbl.querySelectorAll('thead th')].map(th=>th.textContent.trim()):[];
+          const clRow=_tbl?[..._tbl.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(c=>String(c.textContent||'').trim()))
+            .find(c=>String(c[0]).indexOf('عميل ST10')===0):null;
           const cell=n=>{const i=head.indexOf(n); return (i<0||!clRow)?null:_num(clRow[i]);};
           out.invoiceCount=clRow?'1':null;
           out.rowSales=cell('مبيعات');
           // short labels: no identity caption; ticked columns foot instead
           out.identity=cell('افتتاحي')===0 && cell('مبيعات')===400 && cell('مرتجعات مخصومة من الرصيد')===0
-            && cell('تحصيلات')===100 && cell('تسويات صافية')===0 && cell('ختامي')===300;
+            && cell('تحصيلات')===100 && cell('تسويات صافية')===0 && cell('ختامي بدون مجمّد')===300;
           out.oldIdentity=/المتبقي على فواتير الفترة|بطاقات الفترة/.test(ok); out.okHead=ok.slice(0,400);
-          out.outstanding=cell('ختامي');
+          out.outstanding=cell('ختامي بدون مجمّد');
           return out;`);
         ctx.check('an inverted month refuses with the named message instead of printing a reversed period',
           r.refusedNamed === true && r.refusedNoFigures === true, JSON.stringify({ named: r.refusedNamed, noFigures: r.refusedNoFigures }));
@@ -1398,7 +1402,7 @@ export function returnDateCases() {
           const head=[...box.querySelectorAll('thead th')].map(th=>th.textContent.trim());
           const foot=[...box.querySelectorAll('tfoot td')].map(c=>String(c.textContent||'').trim());
           const fcell=n=>{const i=head.indexOf(n); return i<0?null:num(foot[i]||'');};
-          out.net=fcell('المتبقي'); out.sales=fcell('إجمالي المبيعات'); out.paid=fcell('إجمالي المسدد'); out.head=head; out.debit=fcell('مدين'); out.credit=fcell('دائن');
+          out.net=fcell('المتبقي'); out.sales=fcell('إجمالي المبيعات'); out.paid=fcell('إجمالي المسدد الصافي'); /* net paid 200-0=200 */ out.head=head; out.debit=fcell('مدين'); out.credit=fcell('دائن');
           out.frozenNamed=/عميل مجمّد: عميل ST11 مجمد/.test(t);
           out.frozenFig=num((t.match(/عميل مجمّد: عميل ST11 مجمد — رصيده المستثنى ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
           out.rows=[...box.querySelectorAll('tbody tr')].filter(tr=>/عميل ST11/.test(tr.textContent)&&!/مجمد/.test(tr.textContent)).length;

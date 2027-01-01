@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = p => fs.readFileSync(path.join(root, p), 'utf8').replace(/\r\n/g, '\n');
 
-test('merge defined excludes RETIRED_123 and parked: 421 live, complete', () => { // note20 retired M169/M170/M253/M330
+test('merge defined excludes RETIRED_123 and parked: 422 live, complete', () => { // note20 retired M169/M170/M253/M330
   const src = read('tests/import-regression/mutate.mjs');
   const a = src.indexOf('const MUTATIONS = [');
   const e = src.indexOf('\n];', a);
@@ -25,7 +25,7 @@ test('merge defined excludes RETIRED_123 and parked: 421 live, complete', () => 
   const parked = ['M246', 'M292', 'M327'];
   const live = order.filter(id => !retired.has(id) && !parked.includes(id));
   assert.equal(order.filter(id => retired.has(id)).length, 57);
-  assert.equal(live.length, 421);
+  assert.equal(live.length, 422);
   const treeVersion = (read('index.html').match(/const APP_VERSION = '([0-9.]+)';/) || [])[1];
   const merge = read('tests/import-regression/merge-mutations.mjs');
   assert.match(merge, /retiredIds/);
@@ -53,9 +53,9 @@ test('merge defined excludes RETIRED_123 and parked: 421 live, complete', () => 
        '--parts=shard-0,shard-1,shard-2,shard-3,shard-4,shard-5,shard-6,shard-7',
        '--out=' + out], { encoding: 'utf8' });
     const verdict = JSON.parse(stdout);
-    assert.equal(verdict.defined, 421);
-    assert.equal(verdict.rows, 421);
-    assert.equal(verdict.killed, 421);
+    assert.equal(verdict.defined, 422);
+    assert.equal(verdict.rows, 422);
+    assert.equal(verdict.killed, 422);
     assert.equal(verdict.complete, true);
     assert.deepEqual(verdict.missing, []);
   } finally { fs.rmSync(out, { recursive: true, force: true }); }

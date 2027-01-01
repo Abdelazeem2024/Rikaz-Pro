@@ -79,7 +79,8 @@ test('16 rankings complete only, incomplete unranked',()=>{
 test('17 delegate/client partial state carried',()=>{
  const b=base(); b.invoices=[inv([line(101,4,100,null)],400)];
  const l=C.acctProfitLedger(b,null,null);
- assert.equal(l.delegates[0].profitComplete,false); assert.equal(l.clients[0].profitComplete,false);});
+ assert.equal(l.delegates.find(r=>r.sales).profitComplete,false); assert.equal(l.clients.find(r=>r.sales).profitComplete,false);
+ assert.equal(l.delegates.find(r=>r.sales).netProfit,null);}); // Muse29 null net
 test('18 period excludes outside sale and expense',()=>{
  const b=base(); b.invoices=[inv([line(100,10,100,60)],1000,{date:'2026-11-30'})];
  b.expenses=[{date:'2026-11-30',amount:500}]; const t=led(b);
@@ -88,7 +89,7 @@ test('19 decimal quantities/costs exact to piastre',()=>{
  const b=base(); b.invoices=[inv([line(100,2.5,33.33,10.11)],83.32)]; const t=led(b);
  assert.equal(t.cost,25.28); assert.equal(t.grossProfit,58.04);});
 test('20 presentation never labels partial net as company net',()=>{
- assert.match(html,/الربح الحقيقي غير معروف حتى إدخال التكلفة/);
+ assert.match(html,/الربح غير معروف:/);
  assert.match(html,/knownOrUnknown\(t,t\.netProfit\)/);
- assert.match(html,/أصناف غير مكتملة\/تقديرية — بلا ترتيب ربح/);
+ assert.match(html,/أصناف غير مكتملة/);
  assert.ok(!html.includes("card('صافي الربح',t.netProfit"));});

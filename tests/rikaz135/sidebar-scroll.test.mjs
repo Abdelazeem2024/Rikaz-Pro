@@ -133,11 +133,11 @@ test('startup: loading-first — tiny window paints, main on frontend_ready, hea
   assert.match(html, /if\(_loginBusy\) return; _loginBusy=true;/, 'login re-entrancy guard');
 });
 
-test('password minimum is 4 digits only everywhere a password is set (owner note 9)', () => {
+test('password minimum: program 4 digits; profits >=4 alnum, 1234 accepted (owner 2027-01-01)', () => {
   assert.match(html, /const PW_MIN_LEN=4;/);
   assert.match(html, /function pwDigitsOk\(p\)/);
   assert.match(html, /if\(p&&!pwDigitsOk\(p\)\)\{/);
-  assert.match(html, /if\(!pwDigitsOk\(p\)\)\{ err\.textContent='❌ كلمة المرور '/);
+  assert.doesNotMatch(html, /1234 كلمة معروفة ومرفوضة/);
   assert.match(html, /if\(!pwDigitsOk\(p1\)\)\{ err\.textContent='كلمة المرور '/);
   assert.doesNotMatch(html, /length<PW_MIN_LEN/);
   assert.match(html, /أرقام على الأقل — أرقام فقط/);
@@ -156,7 +156,7 @@ test('WhatsApp everywhere sends a real report PDF file, not text (owner note 10)
   assert.equal((html.match(/data-fn-click="waShareStatement"/g) || []).length, 1);
   assert.equal((html.match(/data-fn-click="custodyWaReport"/g) || []).length, 1);
   assert.match(html, /function custodyWaReport\(\)\{ waShareReport\('custRepOut'\); \}/);
-  assert.equal((html.match(/💬 واتساب/g) || []).length, 24); // 23 buttons + modal title
+  assert.equal((html.match(/💬 واتساب/g) || []).length, 26); // 24 buttons (incl. invoice) + modal title x2 (owner 2027-01-01)
   for (const fn of ['waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement'])
     assert.ok(html.includes('data-fn-click="'+fn+'"'), fn+' button on its page');
   // The old text flow is gone everywhere: no message textarea, no copy-text.
@@ -417,7 +417,7 @@ test('liquidation + performance reports open with NO password (owner note 14)', 
   // the owner-password gate itself is untouched where it still belongs:
   // financiers + profits page (owner 2026-12-26): definition + financiers
   // + profits entry/render/tab/customer + financier-statement save/WhatsApp = 14
-  assert.equal((html.match(/pwGuard\(/g) || []).length, 14);
+  assert.equal((html.match(/pwGuard\(/g) || []).length, 16); // +financier notification/open gate
   for (const fn of ['function refreshFinStats(){', 'function renderFinanciers(){',
                     'function renderFinDetail(finId){', 'function printFinStatement(finId){'])
     assert.match(html.slice(html.indexOf(fn), html.indexOf(fn) + 120),
@@ -538,16 +538,19 @@ test('no long explanatory paragraphs in any report: short labels only (owner not
     'مفتوح عليها FIFO بعد السندات', 'فرق مرتجعات قديم مسمّى',
     'لا تعتمد الرقم قبل المراجعة', 'أعد الإسناد، لم يُحذف',
     'سيُحفظ التقرير ملف PDF باسم التقرير ثم يفتح واتساب',
+    '— أعد الإسناد',
+    'مستقبلي — لا يُحسب اليوم', 'خارج الإجمالي النهائي أعلاه',
+    'صافي مبيعات الفترة بعد خصم افتراضي', 'مجموع الشرائح = المدين',
   ]) assert.ok(!html.includes(banned), 'banned paragraph still present: ' + banned);
   // figures and named exceptions stay, under short labels
-  for (const kept of ['بطاقات اليوم:', 'بطاقات الفترة:', 'رأس الدفتر:',
+  for (const kept of ['أرقام اليوم', 'بطاقات الفترة:', 'رأس الدفتر:',
     'مجمّد موسوم', 'مجمّد مستثنى من الإجمالي', 'مجمّد داخل الإجمالي',
-    'بلا مندوب محفوظ:', 'بلا نسبة محفوظة:', 'تحصيل غير موزّع (لا عمولة):',
+    'بلا مندوب محفوظ:', 'بلا نسبة محفوظة:', 'تحصيل غير موزّع:',
     'الأقل مبيعاً',
     'المتأخرات — آخر فاتورة منذ أكثر من', 'مجمّد خارج المتأخرات:',
-    'حجر:', 'الحجر فارغ', 'اللي في العربية دلوقتي', 'إرشادية فقط',
+    'حجر:', 'الحجر فارغ', 'اللي في العربية دلوقتي',
     'تصحيح بعد تغيّر حركة:', 'ربح التصفية:', 'تسويات العميل — ',
-    'بند بلا كود صنف — يُراجع يدويًا', 'الملف مرفق جاهز — اختر واتساب ثم الشخص ثم إرسال'])
+    'بند بلا كود صنف', 'الملف مرفق جاهز — اختر واتساب ثم الشخص ثم إرسال'])
     assert.ok(html.includes(kept), 'short label missing: ' + kept);
   // executed: why-card + WA lines carry labels/figures, no sentence
   const why = html.slice(html.indexOf('function stmWaLines'),
@@ -559,7 +562,7 @@ test('no long explanatory paragraphs in any report: short labels only (owner not
     cashRefund: 200, returnsDiff: 5, ok: false, computed: 95 };
   assert.ok(!html.includes('stm-why'));
   const wa = F.stmWaLines(bd).map(l => l.label).join('|');
-  assert.match(wa, /\(توضيحي\)/); assert.doesNotMatch(wa, /لا تُخصم مرة أخرى|لا يخصم من الرصيد/);
+  assert.doesNotMatch(wa, /\(توضيحي\)/); assert.doesNotMatch(wa, /لا تُخصم مرة أخرى|لا يخصم من الرصيد/);
   // export surfaces: CSV/XLSX headers are short labels only
   const exp = html.slice(html.indexOf('async function exportCSV'),
     html.indexOf('// ═══════════════════════════════════════════════════════════\n//  BOOT'));
@@ -586,8 +589,8 @@ test('daily report: useless columns hidden by default, optional left-side checkb
   assert.doesNotMatch(panel, /rDailyCol[^>]*checked/);
   assert.match(html, /'dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen'/); // dispatch allowlist
   // daily + monthly opt in; every other caller keeps all columns
-  assert.match(html, /_clientRowsTable\(rows,true,_dailyCols\(\)\)\+_frozenNamed\(led,'حركة اليوم'\)/);
-  assert.equal((html.match(/_clientRowsTable\(rows,true,_dailyCols\(\)\)/g) || []).length, 1);
+  assert.match(html, /_clientRowsTable\(rows,true,_dailyCols\(\),dlId!==null\?'ختامي منسوب للمندوب':'ختامي بدون مجمّد'\)/); // Muse13/14
+  assert.equal((html.match(/_clientRowsTable\(rows,true,_dailyCols\(\),/g) || []).length, 1);
   assert.equal((html.match(/_clientRowsTable\([^)]*,true\)/g) || []).length, 0); // note51: statement-all also optional columns
   // print/WhatsApp read #rDailyOut only => shown columns only, fit by default
   assert.match(html, /function printDailyRep\(\)\{ if\(!_printGuard\('rDailyOut'\)\) return; openPrintWin\(document\.getElementById\('rDailyOut'\)\.innerHTML,'report','التقرير اليومي'\); \}/);
@@ -641,8 +644,8 @@ test('monthly report: optional columns left checkboxes like daily (owner note 17
     ['خط السير', 'مندوب مبيعات', 'افتتاحي', 'مرتجعات إجمالية', 'مرتجعات مخصومة من الرصيد', 'مسترد نقدًا', 'تسويات صافية']);
   assert.doesNotMatch(panel, /rMonthCol[^>]*checked/);
   // summary + detail both use the selected set; rail outside #rMonthOut (print/WhatsApp clean)
-  assert.match(html, /_monthlyTotalsTable\(led\.total\)/); // 1.3.42 summary totals only
-  assert.match(html, /_clientRowsTable\(led\.rows\.filter\(r=>r\.docCount\|\|r\.opening\),true,_monthlyCols\(\)\)/);
+  assert.match(html, /_monthlyTotalsTable\(led\.total,led\.nonFrozen,dlId\)/); // Muse13 closing excl frozen
+  assert.match(html, /_clientRowsTable\(led\.rows\.filter\(r=>\(r\.docCount\|\|r\.opening\)&&!r\.frozen\),true,_monthlyCols\(\),dlId!==null\?'ختامي منسوب للمندوب':'ختامي بدون مجمّد'\)/);
   assert.match(html, /function printMonthlyRep\(\)\{ if\(!_printGuard\('rMonthOut'\)\) return; openPrintWin\(document\.getElementById\('rMonthOut'\)\.innerHTML,'report','التقرير الشهري'\); \}/);
   // executed shipped code: default core only, checked appear, all = 11 columns
   const seg = html.slice(html.indexOf('function _clientRowsTable'),
@@ -918,10 +921,10 @@ test('notifications list closes on click anywhere in program screen (owner note 
 test('last invoice: no sidebar button, glowing button atop Clients opens it (owner note 24)', () => {
   assert.ok(!html.includes('sb-lastinv'), 'sidebar last-invoice button returned');
   const clients = html.slice(html.indexOf('id="page-clients"'), html.indexOf('id="page-products"'));
-  assert.match(clients, /<div class="page-title">👥 إدارة العملاء<\/div>\s*\n\s*<button id="clLastInvBtn" data-act-click="19">🔍 آخر فاتورة للعميل<\/button>/);
-  assert.match(html, /#clLastInvBtn\{padding:11px 26px;font-size:1rem;[^}]*animation:lastinvGlow/);
-  assert.match(html, /@keyframes lastinvGlow\{/);
-  assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{#clLastInvBtn\{animation:none\}\}/);
+  // owner 2027-01-01: SPACE button shape (tests/rikaz203 guards it fully)
+  assert.match(clients, /<div class="page-title">👥 إدارة العملاء<\/div>\s*\n\s*<button class="rk-space-btn" id="clLastInvBtn" data-act-click="19">/);
+  assert.match(clients, /<strong>🔍 آخر فاتورة للعميل<\/strong>/);
+  assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{\.rk-space-btn\{transition:none\}/);
   // action 19 + global search open page-lastinv keeping Clients sidebar active
   assert.equal((html.match(/go\('lastinv',document\.getElementById\('sb-clients'\)\)/g)||[]).length, 2);
   assert.ok(html.includes('id="page-lastinv"'));
@@ -966,7 +969,7 @@ test('commission only on actually collected amounts, never sales (owner note 29)
 test('note 30: delegates report shows only name/sales/returns/paid/rate/commission', () => {
   const seg = html.slice(html.indexOf('async function genDlRep()'),
     html.indexOf('function printDlRep()'));
-  for (const h of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','إجمالي المسدد','نسبة العمولة','عمولة المندوب'])
+  for (const h of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','إجمالي المسدد الصافي','نسبة العمولة','عمولة المندوب']) // PDF4 net
     assert.ok(seg.includes('<th>'+h+'</th>'), h);
   assert.match(seg, /r\.commRate/);
   for (const gone of ['افتتاحي منسوب','مرتجعات مخصومة','مسترد نقدًا','تسويات صافية','ختامي منسوب','متبقٍ مستحق','عمولة الفترة'])
@@ -1015,7 +1018,7 @@ test('note 32: delegates report bottom center large paid-out and remaining', asy
 test('note 33: performance report delegate+route+period, six columns only', async () => {
   const seg = html.slice(html.indexOf('async function genPerfRep()'),
     html.indexOf('function printBsRep()'));
-  for (const col of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','صافي المبيعات','إجمالي المسدد','المتبقي'])
+  for (const col of ['المندوب','إجمالي المبيعات','إجمالي المرتجعات','صافي المبيعات','إجمالي المسدد الصافي','المتبقي']) // PDF4 net
     assert.ok(seg.includes('<th>'+col+'</th>'), 'missing column '+col);
   for (const gone of ['افتتاحي','مخصومة','مسترد','تسويات','ختامي','عمولة','حسب خط السير','بلا لقطة','مجمّد'])
     assert.ok(!seg.includes(gone), 'extra in performance report: '+gone);
@@ -1294,7 +1297,7 @@ test('critic: WhatsApp PDF center-large, hidden excluded, dedupe, widths', () =>
   assert.match(make, /waPdfDedupeBlocks\(/);
 });
 
-test('critic: password digits only, route in masterSave, filler gone', () => {
+test('critic: program password digits only, profits alnum, route in masterSave, filler gone', () => {
   const m = html.match(/function pwDigitsOk\(p\)\{[^\n]*\}/);
   assert.ok(m);
   const ok = new Function(m[0] + ';return pwDigitsOk;')();
@@ -1303,7 +1306,7 @@ test('critic: password digits only, route in masterSave, filler gone', () => {
   assert.equal(ok('abcd'), false);
   assert.equal(ok('12a4'), false);
   assert.equal(ok('١٢٣٤'), true);
-  assert.equal((html.match(/pwDigitsOk\(/g) || []).length, 4); // def + 3 set points
+  assert.equal((html.match(/pwDigitsOk\(/g) || []).length, 3); // def + program set points (profits moved to pwProfitPasswordOk, Band E)
   assert.doesNotMatch(html, /كلمة المرور قصيرة|كلمة المرور ' \+ PW_MIN_LEN \+ ' أحرف/);
   const master = html.slice(html.indexOf('async function _masterSave'),
     html.indexOf('async function saveClient'));
@@ -1320,7 +1323,7 @@ test('strong sim fixes: reversal import, revocations, good-rows warning, filler,
  assert.match(html,/reversalOrigKind/); // note47: legacy kind normalized in b1 mirror
  assert.match(html,/seenRev/);
  assert.match(html,/delete extra\.revocations/);
- assert.match(html,/exportGoodRows\(\)\{\s*if\(!confirm\('⚠️ ملف كامل مكشوف/);
+ assert.match(html,/exportGoodRows\(\)\{\s*if\(!await appConfirm\('⚠️ ملف كامل مكشوف/);
  assert.match(html,/function _ledgerCards\(t,title\)\{ return ''; \}/);
  assert.match(html,/_printOnly/);
 });
@@ -1519,8 +1522,8 @@ test('note 50: every report checked one by one — optional columns rail on all 
   assert.match(html, /\(led\.headerDiff\|\|led\.noLineCount\|\|led\.untypedLines\)/);
   assert.match(html, /\(prod\.headerDiff\|\|prod\.noLineCount\)/);
   // owner-specified reports stay exactly as specified, no rail, no extra columns
-  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>إجمالي المسدد<\/th><th>نسبة العمولة<\/th><th>عمولة المندوب<\/th>/);
-  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>صافي المبيعات<\/th><th>إجمالي المسدد<\/th><th>المتبقي<\/th>/);
+  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>إجمالي المسدد الصافي<\/th><th>نسبة العمولة<\/th><th>عمولة المندوب<\/th>/);
+  assert.match(html, /<th>المندوب<\/th><th>إجمالي المبيعات<\/th><th>إجمالي المرتجعات<\/th><th>صافي المبيعات<\/th><th>إجمالي المسدد الصافي<\/th><th>المتبقي<\/th>/);
 });
 
 test('note 51: customer statement verified — zero lines hidden, all-clients optional columns', () => {

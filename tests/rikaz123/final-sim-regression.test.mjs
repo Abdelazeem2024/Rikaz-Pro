@@ -17,13 +17,15 @@ const seg = (src, a, b) => {
   return src.slice(i, j);
 };
 
-test('T27: .remain inventory is 21, classified 6 ledger / 8 assistant / 7 invoice', () => {
+test('T27: .remain inventory is 20, classified 6 ledger / 8 assistant / 3 invoice-live / 3 other', () => {
   const count = re => (html.match(re) || []).length;
-  assert.equal(count(/\.remain\b/g), 21);
+  assert.equal(count(/\.remain\b/g), 20);
   assert.equal(count(/\b(?:m|mv)\.remain\b/g) + count(/sumLedger\(.*\)\.remain\b/g), 6);
   assert.equal(count(/\b(?:cl|topDebtor)\.remain\b/g), 8);
-  assert.equal(count(/\b(?:i|inv)\.remain\b/g), 7);
-  assert.match(lib('cases-b18.mjs'), /remainReads === 21/);
+  assert.equal(count(/\b(?:i|inv)\.remain\b/g), 1);
+  assert.equal(count(/\b_lr\.remain\b/g), 2); // PDF6 live FIFO remain
+  assert.equal(count(/\bo\.remain\b/g), 3);
+  assert.match(lib('cases-b18.mjs'), /remainReads === 20/);
 });
 
 test('T1: commission payable labelled «متبقٍ مستحق متراكم» (note57: page deleted)', () => {

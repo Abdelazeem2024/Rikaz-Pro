@@ -142,8 +142,10 @@ test('merged workflow: installer only after all test jobs green, manual only, no
   assert.ok(!/run: cargo check/.test(job),
     'installer job must not repeat cargo check already run in parallel');
   assert.match(y, /require_release:/, 'strict-release input preserved on dispatch');
-  const stub = read('.github/workflows/build.yml');
-  assert.ok(!/tauri build/.test(stub), 'old build.yml is a redirect stub, not a second build path');
+  // Muse30: build.yml deleted from the held tree (merged into tests.yml);
+  // on GitHub it must be deleted too at upload — a ZIP cannot delete it.
+  assert.ok(!fs.existsSync(path.join(ROOT, '.github/workflows/build.yml')),
+    'old build.yml gone, tests.yml is the one Tests+Build run');
 });
 
 test('print-to-pdf retries with a fresh profile (one Chrome flake must not red a shard)', () => {
@@ -306,17 +308,17 @@ test('1.3.31: cases lane pinned — live count, workflow steps, deleted voice fi
   // and pin the workflow steps so the cases lane cannot quietly vanish.
   // NOTE: importing cases.mjs pulls jsdom (harness dep). CI runs the unit
   // gate BEFORE the harness npm ci, so the count pin must not hard-import
-  // here — run.mjs itself asserts 424/48/376 on every full cases run.
+  // here — run.mjs itself asserts 425/48/377 on every full cases run.
   try {
     const { CASES } = await import('../import-regression/lib/cases.mjs');
-    assert.equal(CASES.length, 424, 'defined cases');
+    assert.equal(CASES.length, 425, 'defined cases');
     assert.equal(CASES.filter(c => c.parkedSkip).length, 48, 'parked cases');
-    assert.equal(CASES.filter(c => !c.parkedSkip).length, 376, 'live cases');
+    assert.equal(CASES.filter(c => !c.parkedSkip).length, 377, 'live cases');
   } catch (e) {
     assert.match(String(e && e.message || e), /jsdom/,
       'only a missing harness dep may skip the count pin: ' + e);
     assert.match(read('tests/import-regression/run.mjs'),
-      /CASES\.length!==424/, 'run.mjs pins the count in the cases lane');
+      /CASES\.length!==425/, 'run.mjs pins the count in the cases lane');
   }
   const wf = read('.github/workflows/tests.yml');
   assert.equal((wf.match(/node --no-warnings run\.mjs/g) || []).length, 2,
@@ -353,9 +355,9 @@ test('1.3.34: case anchors track product wording + range-guard list (CI 1.3.33 l
   assert.ok(b18.includes('زيادة عن الفاتورة'), 'T5 case must expect the shipped badge wording');
   assert.ok(r012.includes('زيادة عن الفاتورة') && r012.includes('المسدَّد'),
     'ST2/ST6 cases must expect the shipped print wording');
-  assert.ok(page.includes("const _p=importText(text, 'استعادة النسخة التلقائية: '+filename); text='';"),
+  assert.ok(page.includes("await importText(null, 'استعادة النسخة التلقائية: '+filename, r.data)"),
     'restore path line moved — update R6 case with it');
-  assert.ok(cases.includes('const _p=importText'), 'R6 case must pin the shipped restore line');
+  assert.ok(cases.includes('importText\\(null,'), 'R6 case must pin the shipped chunked restore line');
 });
 
 test('1.3.35: ARCHIVE-IDENTITY hashes are fresh in the npm gate (CI 1.3.34 lesson)', async () => {
@@ -516,21 +518,22 @@ test('1.3.45: owner-rule surfaces stay aligned with cases (CI shard control FAIL
   assert.ok(!/not called «الإجمالي النهائي»/.test(r007),'RS1 no stale final-total ban');
   // 1.3.46: monthly إجمالي is totals-only but must carry every equation term;
   // detailed statement بيان stays exactly فاتورة مرتجع with cash named on row.
-  for (const label of ['افتتاحي','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تسويات صافية','الرصيد الختامي'])
+  for (const label of ['افتتاحي','مرتجعات مخصومة من الرصيد','مسترد نقدًا','تسويات صافية']) // Muse13 closing named ختامي بدون مجمّد below
     assert.ok(page.includes("row('"+label+"'"), 'monthly totals row '+label);
+  assert.ok(page.includes('ختامي بدون مجمّد'),'monthly closing excl frozen named');
   assert.ok(!/فاتورة مرتجع'\+\(cash/.test(page),'return بيان not appended');
-  assert.match(page,/مسترد نقدًا '\+fmt\(cash\)/,'cash refund named on return row');
+  assert.doesNotMatch(page,/مسترد نقدًا '\+fmt\(cash\)/,'U8 return row no extras');
   const r021 = read('tests/import-regression/lib/cases-r021.mjs');
   assert.ok(!/cell\('ختامي'\)/.test(r021),'T155 reads monthly totals table, not client rows');
   // 1.3.46: every save-PDF surface has a WhatsApp button (23), attached
   // named PDF via share sheet first, wa.me fallback only.
-  assert.equal((page.match(/💬 واتساب/g)||[]).length,24,'23 WA buttons + modal title');
+  assert.equal((page.match(/💬 واتساب/g)||[]).length,26,'24 WA buttons (incl. invoice) + modal title x2');
   for (const fn of ['waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement'])
     assert.ok(page.includes('data-fn-click="'+fn+'"')&&page.includes("'"+fn+"'"),fn+' button+allowlist');
   assert.match(page,/navigator\.share\(\{files:\[file\]/,'attached PDF share first');
   // 1.3.47 owner: liquidation report shows only clients whose settlement
   // month is inside the selected period; columns sales/paid/remaining/month.
   assert.match(page,/periodMonths\.has\(m\)/,'settlement month period filter');
-  for (const label of ['إجمالي المبيعات','إجمالي المسدد','المتبقي','شهر التصفية'])
+  for (const label of ['إجمالي المبيعات','إجمالي المسدد الصافي','المتبقي','شهر التصفية'])
     assert.ok(page.includes('<th>'+label+'</th>'),'liquidation column '+label);
 });

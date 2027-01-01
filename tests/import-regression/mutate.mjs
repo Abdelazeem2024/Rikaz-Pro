@@ -240,8 +240,8 @@ const MUTATIONS = [
     id: 'M13', name: 'the app/version gate on import is removed',
     target: 'C12', guard: 'a file from another program is refused',
     transform: replaceOnce(
-      "    if(data.app!==BACKUP_APP) throw new Error('الملف مش نسخة ريكاز (app: '+String(data.app)+') — تم رفضه');",
-      "    /* mutation: app check removed */"),
+      "      else throw new Error('الملف مش نسخة ريكاز (app: '+String(data.app)+') — تم رفضه');",
+      "      /* mutation: app check removed */"),
   },
   {
     id: 'M14', name: 'the file checksum is no longer verified',
@@ -325,7 +325,7 @@ const MUTATIONS = [
     // it would appear if the whole fix were reverted needs both edits.
     transform: compose(
       replaceOnce(
-        "    let filename='rikaz_auto_backup_'+today+(force?'_'+hhmmss:'')+'.json';",
+        "    let filename='rikaz_auto_backup_'+localDateTimeStr()+'.json';",
         "    let filename='rikaz_auto_backup_'+today+'.json';"),
       replaceOnce(
         "        let n=0;\n        do{\n          n++;\n          const d2=new Date(Date.now()+n*1000);\n          const q2=x=>String(x).padStart(2,'0');\n          filename='rikaz_auto_backup_'+today+'_'+q2(d2.getHours())+q2(d2.getMinutes())+q2(d2.getSeconds())+'.json';\n        }while(existing.includes(filename));",
@@ -424,7 +424,7 @@ const MUTATIONS = [
     id: 'M66', name: 'the draft is restored without asking (A4)',
     target: 'Z5', guard: 'an old draft is offered, not forced, and the newer copy wins',
     transform: replaceOnce(
-      "    if(!confirm('📋 توجد مسودة فاتورة غير محفوظة من: '+when+'\\n\\nهل تريد استعادتها إلى شاشة الفاتورة؟')){ return; }",
+      "    const _restoreDraft=confirm('📋 توجد مسودة فاتورة غير محفوظة من: '+when+'\\n\\nهل تريد استعادتها إلى شاشة الفاتورة؟');",
       ""),
   },
   {
@@ -2887,8 +2887,8 @@ const MUTATIONS = [
     id: 'M296', name: 'picking the client leaves the delegate blank again, so the shop types it on every document and a missed field books the sale to nobody',
     target: 'T171', guard: 'picking the client fills his delegate',
     transform: replaceOnce(
-      "textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); _invPrevKey=''; refreshInvPrevBal(); }",
-      "textContent=route?'خط السير: '+route:''; _invPrevKey=''; refreshInvPrevBal(); }"),
+      "textContent=route?'خط السير: '+route:''; inheritDelegate('invDl', id); _invPrevKey=''; refreshInvPrevBal();  saveDraft(); }",
+      "textContent=route?'خط السير: '+route:''; _invPrevKey=''; refreshInvPrevBal();  saveDraft(); }"),
   },
   {
     id: 'M297', name: 'the print guard ignores the book and only checks the filters again, so a sheet is printed from figures the shop has already changed',
@@ -3460,12 +3460,19 @@ const MUTATIONS = [
       "  const v=LICREC?LICREC.installId:''; let ok=false;   /* mutation: copies the record, not the panel */"),
   },
   {
+    id: 'M432', name: 'licEvaluate falls back to the install id as the fingerprint again when hardware is pending/failed (1.3.48 root)',
+    target: 'R030E', guard: 'legacy code with hardware unreadable shows no fingerprint, never the install id',
+    transform: replaceOnce(
+      "  const s={ fingerprint:licHwValue(), hwState:licHwState(), trialEnd,",
+      "  const s={ fingerprint:(licHwValue()||rec.installId), hwState:licHwState(), trialEnd,   /* mutation: install id displayed as fingerprint */"),
+  },
+  {
     id: 'M420', name: 'a new password hash is written at the old 60,000 iterations again',
     target: 'R073A', guard: 'the iteration count written is above the 60000 the tree shipped',
     // written with the R-073 fix: the count the tree carried before it.
     transform: replaceOnce(
-      "const PW_ITER=120000;",
-      "const PW_ITER=60000;   /* mutation: the count the tree shipped */"),
+      "const PW_ITER=600000;",
+      "const PW_ITER=120000;   /* mutation: the count the tree shipped before Band E RK21 */"),
   },
   {
     id: 'M421', name: 'a three-character password is accepted again at both places one is set',
@@ -3714,7 +3721,7 @@ const REPOINTED_123 = {
   "M96": { transform: replaceOnce("          const deducted=n2(n2(it.total)-splits[ix]);", "          const deducted=n2(it.total); /* mutation: cash refund dropped, every line deducts in full */") },
   "M97": { transform: compose(
       replaceOnce("      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),label,'—','—','—','—',n2(-adjNet(d)));", "      rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),label,'—','—','—','—',n2(-n2(d.amount)));"),
-      replaceOnce("        +(inc?'زيادة على رصيد العميل':(d.kind==='discount'?'خصم (قديم)':'تسوية/خصم عميل'))", "        +('تسوية/خصم عميل') /* mutation: increase labelled as deduction */")) },
+      replaceOnce("        +(inc?'زيادة':(d.kind==='discount'?'خصم (قديم)':'خصم'))", "        +('خصم') /* mutation: increase labelled as deduction */")) },
   "M98": { transform: replaceOnce("      }else rows+=saleLine(dTxt(d.date),billNo,'فاتورة بيع','—','—','—','—',n2(d.net),true);", "      }else rows+=saleLine(dTxt(d.date),billNo,'فاتورة بيع','—','—','—','—',0,true);") },
   "M99": { transform: replaceOnce("        const splits=acctSplitExact(cash,items.map(it=>n2(it.total)));", "        const splits=items.map(()=>0); /* mutation: gross in the credit column */") },
   "M100": { transform: replaceOnce("          cash?'مسترد نقدًا '+fmt(cash):'—','—','—','—',n2(-retNet(d)));", "          cash?'مسترد نقدًا '+fmt(cash):'—','—','—','—',0);") },
@@ -3791,7 +3798,7 @@ const REPOINTED_123 = {
   "M216": { transform: replaceOnce("function acctAgeDays(fromDate,asOf){\n  const a=isoDate(fromDate),b=isoDate(asOf); if(!a||!b) return null;\n  return Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);\n}", "function acctAgeDays(fromDate,asOf){\n  const a=isoDate(fromDate),b=isoDate(asOf); if(!a||!b) return null;\n  return Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000)+1; /* mutation: elapsed-hours DST day */\n}") },
   "M238": { transform: compose(
       replaceOnce("  let disc=n2(parseFloat(_repVal('rSplitDiscount'))||0);", "  let disc=n2(parseFloat(_repVal('rSplitDiscount'))||0); const _discRaw=disc;"),
-      replaceOnce("    +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+effDisc+'% على المغذي فقط = <b>'+fmt(hypothetical)", "    +'<div>صافي مبيعات الفترة بعد خصم افتراضي '+_discRaw+'% على المغذي فقط = <b>'+fmt(hypothetical)")) },
+      replaceOnce("    +'<div>صافي بعد خصم افتراضي '+effDisc+'%: <b>'+fmt(hypothetical)+' جنيه</b></div>'", "    +'<div>صافي بعد خصم افتراضي '+_discRaw+'%: <b>'+fmt(hypothetical)+' جنيه</b></div>'")) },
   "M241": { transform: replaceOnce("function acctNumStrict(v){", "function acctNumStrict(v){ if(typeof v==='string'&&/^-?\\d{1,3}(,\\d{3})+(\\.\\d+)?$/.test(v.trim())) return null;") },
   "M243": { transform: replaceOnce("  const led=acctClientLedger(scoped,{from,to,delegateId:dlId,bl:'history'});\n  const prod=acctProductLedger(scoped,from,to,dlId);", "  const led=acctClientLedger(scoped,{from,to,delegateId:dlId,bl:'history'});\n  if(!led.total.count&&!led.total.retCount){ document.getElementById('rSplitOut').innerHTML='لا توجد فواتير أو مرتجعات في الفترة'; return; }\n  const prod=acctProductLedger(scoped,from,to,dlId);") },
   "M244": { name: "the balance report credit figure goes back to the net, so مدين and دائن stop matching", transform: replaceOnce("    t.credit=n2(rs.reduce((s,r)=>s+Math.max(0,-r.closing),0));", "    t.credit=n2(t.debit-n2(rs.reduce((s,r)=>s+Math.max(0,-r.closing),0)));") },
@@ -3867,7 +3874,7 @@ const REPOINTED_123 = {
   "MR99": { transform: replaceOnce("  const bucketOf=age=>age<=30?'d0_30':age<=60?'d31_60':age<=90?'d61_90':'d90p';", "  const bucketOf=age=>age<=30?'d90p':age<=60?'d31_60':age<=90?'d61_90':'d90p';") },
   "MN17": { transform: replaceOnce("async function updateCheck(reason){\n  if(!UPDATE_CONFIG.feedUrl) return {status:'unconfigured'};   // N-35: لا fetch('')", "async function updateCheck(reason){\n  if(false) return {status:'unconfigured'};   // mutation: empty URL still fetches") },
   "MN19": { transform: replaceOnce("  const base='rikaz-update-v1\\n'+String(m&&m.version||'')+'\\n'+String(m&&m.sha256||'').toLowerCase()+'\\n'", "  const base='rikaz-update-v1\\n'+String(m&&m.version||'')+'\\n'") },
-  "MN16": { transform: replaceOnce("const PW_ITER=120000;", "const PW_ITER=1;") },
+  "MN16": { transform: replaceOnce("const PW_ITER=600000;", "const PW_ITER=1;") },
   "M266": { name: "the ledger caption claims an opening balance inside the period figure again", transform: replaceOnce("    +'افتتاحي <b>'+fmt(t.opening)+'</b> + مبيعات <b>'+fmt(t.sales)+'</b>'", "    +'مبيعات الفترة − مرتجعاتها − تحصيلاتها − تسوياتها (الافتتاحي + المبيعات) <b>'+fmt(t.sales)+'</b>'") },
   "M271": { name: "the clients/monthly report drops a client whose period nets to zero again", transform: replaceOnce("  document.getElementById('rClOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">تقرير العملاء — '+periodTxt(from,to)+' (بدون مجمّد)</div>'\n    +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')\n    +_clientRowsTable(led.rows,true)", "  document.getElementById('rClOut').innerHTML='<div style=\"font-weight:700;margin-bottom:8px\">تقرير العملاء — '+periodTxt(from,to)+' (بدون مجمّد)</div>'\n    +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')\n    +_clientRowsTable(led.rows.filter(r=>r.closing),true) /* mutation: zero-closing client dropped */") },
   "M272": { transform: replaceOnce("    +'<th>افتتاحي</th><th>مبيعات</th><th>مرتجعات إجمالية</th><th>مرتجعات مخصومة من الرصيد</th><th>مسترد نقدًا</th>'", "    +'<th>افتتاحي</th><th>مبيعات</th><th>مرتجعات إجمالية</th><th>مرتجعات مخصومة من الرصيد</th>'") },
@@ -3913,9 +3920,9 @@ const REPOINTED_123 = {
   "M431": { transform: replaceOnce("      hw:(()=>{ const h=(base.hw&&base.hw.fingerprint)?base.hw:((other&&other.hw)||null);", "      hw:(()=>{ const h=null;") },
   "M427": { transform: replaceOnce("  return {now,sys,maxSeen,lastSeen:forwardJump?sys:maxSeen,trialStart,", "  return {now:Math.max(sys,prevMax),sys,maxSeen,lastSeen:maxSeen,trialStart, /* mutation: future lastSeen pins clock */") },
   "M428": { transform: replaceOnce("  }else if(behind>0){ rollback=behind>0; now=Math.max(sys,prevMax); }", "  }else if(behind>0){ rollback=false; now=sys; } /* mutation: no anti-rollback clamp */") },
-  "M423": { transform: replaceOnce("function licHwValue(){                       // NEW-L4: تُعرض بصمة الجهاز الحالي، لا بصمة قديمة مربوطة\n  if(LICHW && LICHW.ok) return LICHW.fingerprint;", "function licHwValue(){ return LICREC?String(LICREC.installId||''):'';\n  if(LICHW && LICHW.ok) return LICHW.fingerprint;") },
-  "M426": { transform: replaceOnce("async function licCopyFp(cid){\n  const el=document.getElementById(cid+'_fp');\n  const v=(el&&el.value)||licHwValue()||'';", "async function licCopyFp(cid){\n  const el=document.getElementById(cid+'_fp');\n  const v=LICREC?LICREC.installId:'';") },
-  "M422": { transform: replaceOnce("  if(!(it>=PW_ITER_FLOOR&&it<=300000)) return null;   // R-073: planted 1M-iter hash froze login", "  if(!(it>=1000&&it<=300000)) return null;") },
+  "M423": { transform: replaceOnce("function licHwValue(){                       // 1.3.48: بصمة عتاد مقروءة الآن فقط — لا installId ولا قيمة مخزّنة قديمة", "function licHwValue(){ return LICREC?String(LICREC.installId||''):''; // mutation: install id as fingerprint\n  // 1.3.48: بصمة عتاد مقروءة الآن فقط") },
+  "M426": { transform: replaceOnce("async function licCopyFp(cid){\n  const v=await licFreshHwFp(cid);", "async function licCopyFp(cid){\n  const v=LICREC?LICREC.installId:''; // mutation: copies install id, no fresh hw read") },
+  "M422": { transform: replaceOnce("  if(!(it>=PW_ITER_FLOOR&&it<=600000)) return null;   // RK21 cap = current count; a planted 1M-iter hash froze login", "  if(!(it>=1000&&it<=600000)) return null;") },
   "M394": { transform: replaceOnce("  const _impOp=opBegin('import',{nestedOf:null}); // import/restore are external entries, never inner nestings\n  if(_impOp===null) return;", "  const _impOp=opBegin('import',{nestedOf:null}); // mutation: holder never checked") },
   "M396": { transform: replaceOnce("  const settingsForBackup=Object.assign({},savedSettings);", "  const settingsForBackup=Object.assign({},C.settings);") },
   "M397": { transform: replaceOnce("      data.localState[k]=v; }", "      if(v.length<=200000) data.localState[k]=v; } /* mutation: large local key dropped silently */") },
@@ -4195,6 +4202,104 @@ const REPOINTED_136 = {
 for (const [id, patch] of Object.entries(REPOINTED_136)) {
   const m = MUTATIONS.find(x => x.id === id);
   if (!m) throw new Error('REPOINTED_136: no such mutation ' + id);
+  for (const k of ['transform','rustBreak','licenseBreak','fileBreak','policyBreak']) delete m[k];
+  Object.assign(m, patch);
+}
+// ── held 1.3.48 mutation-anchor repair (2027-01-01, NO version) ─────────────
+// Verifier found 389/422 anchors, 33 broken: bands A–E changed code
+// (appConfirm, adjNet unknown-kind, BAL fold, VAL_TOL, paidNet, stmDid,
+// hypothetical one-total, hard_link publish, rawCount paging, …) without
+// repointing anchors. Each entry below repoints the SAME defect to the
+// current equivalent guard; none retired. قاعدة اليقين: anchors-only is
+// not proof — every one of the 33 was run (--only=…) and must KILL its
+// guard case while the untouched control PASSes (see anchors.md).
+const _dupAllLayers148 = () => compose(
+  replaceOnce("      if(seen.has(k)) err('معرّف مكرر ('+String(r.id)+') في '+st); seen.add(k);", "      seen.add(k); /* mutation: duplicate ids allowed (validator) */"),
+  replaceOnce("      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); if(nums.has(key)) err('رقم مستند مكرر ('+n+') في '+st); nums.add(key); } // note47: reversal shares original num by design; duplicate = same original twice", "      else { const n=r.num; const key=r.kind==='reversal'?('rev:'+String(r.reversalOf==null?n:r.reversalOf)):String(n); nums.add(key); } /* mutation: duplicate numbers allowed (validator) */"),
+  replaceOnce("    if(c){ if(finCodes.has(c)) err('كود ممول مكرر: '+c); finCodes.add(c); } });", "    if(c){ finCodes.add(c); } }); /* mutation: duplicate financier codes allowed (validator) */"),
+  replaceOnce("        if(seenNum.has(n)){ const _m='الملف يحمل رقم مستند مكرر ('+n+') في '+st+' — تم رفض الملف ولم يتغيّر شيء';", "        if(false){ const _m='mutation: duplicate numbers allowed (staged check)';"),
+  replaceOnce("          if(seenRevOf.has(k)){ const _m='الملف يحمل مستندًا عكسيًا مكررًا لنفس الأصل ('+k+') في '+st+' — تم رفض الملف ولم يتغيّر شيء';", "          if(false){ const _m='mutation: duplicate reversals allowed (staged check)';"),
+  replaceOnce("        if(seen.has(k)) throw new Error('يوجد معرّف مكرر ('+k+') في بيانات \"'+lbl(st)+'\" — الملف تالف');", "        /* mutation: duplicate ids allowed (staged check) */"),
+  replaceOnce("          if(seenRev.has(k)) out.add('الملف يحمل مستندًا عكسيًا مكررًا لنفس الأصل ('+k+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "          /* mutation: duplicate reversals not named (own-export check) */"),
+  replaceOnce("        if(seen.has(n)) out.add('الملف يحمل رقم مستند مكرر ('+n+') في '+st+' — تم رفض الملف ولم يتغيّر شيء');", "        /* mutation: duplicate numbers not named (own-export check) */"),
+  replaceOnce("      for(const k of dup) out.push('معرّف مكرر ('+k+') في '+st+' — سجلان بنفس المعرّف يُدمجان في الأسطح، صحّح أحدهما');", "      /* mutation: duplicate ids not named (book check) */"),
+  replaceOnce("      if(revCount.get(k)>1)\n        out.push(label+': مستند عكسي مكرر لنفس الأصل ('+String(r.reversalOf)+') — الأصل أُلغي أكثر من مرة، احذف التكرار يدويًا من النسخة');", "      /* mutation: duplicate reversals not named (book check) */"),
+  replaceOnce("async function idbAtomic(ops) {\n  _dbWritable();", "async function idbAtomic(ops) {\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the transaction trusted, last wins */\n  _dbWritable();"),
+  replaceOnce("async function idbAtomicSingle(ops,label){\n  if(!ops.length) return;", "async function idbAtomicSingle(ops,label){\n  ops=[...new Map(ops.map(o=>[o.store+'|'+String(o.op==='put'?(o.key!==undefined?o.key:o.data.id):o.key),o])).values()]; /* mutation: duplicate keys in the staged write trusted, last wins */\n  if(!ops.length) return;"));
+const REPOINTED_148 = {
+  // BAL is now folded from SQL totals (foldBalanceTotals) or the fallback scan
+  "M5": { name: "balance rebuild ignores customer adjustments (SQL fold and fallback alike)", transform: compose(
+      replaceOnce("function foldBalanceTotals(rows){\n  const out=new Map();\n  const fields=['sales','paid','returns','adjustments','cashRefunded','opening'];", "function foldBalanceTotals(rows){\n  const out=new Map();\n  const fields=['sales','paid','returns','cashRefunded','opening']; /* mutation: adjustments dropped from the fold */"),
+      replaceOnce("    b.adjustments=n2(b.adjustments+adjNet(a)); });", "    /* mutation: adjustments ignored (fallback) */ });")) },
+  "M6": { transform: _dupAllLayers148() },
+  // paged raw read: rawCount replaces raw.length
+  "M21": { transform: compose(
+      replaceOnce("      if(typeof n==='number'&&n!==rawCount)\n        throw new Error('مخزن «'+st+'» فيه '+n+' صف لكن القراءة رجّعت '+rawCount+' — أُوقف بناء النسخة بدل نسخة ناقصة');", "      if(false) throw new Error('mutation: store count cross-check removed');"),
+      replaceOnce("      if(raw>0 && counts[st]===0) badCounts.push(st+' (قراءة فاضية — '+raw+' صف في القاعدة)');", "      if(false) badCounts.push(st+' (mutation: empty-read check removed)');"),
+      replaceOnce("    if(badCounts.length) throw new Error('لم تُكتب النسخة: قراءة المخازن غير متطابقة — '+badCounts.join('، ')", "    if(false) throw new Error('mutation: count check removed — '+badCounts.join('، ')")) },
+  // RK26: publish is hard_link now; removing the two exists() early guards
+  // alone leaves the atomic guarantee standing, so rename (overwrite) too
+  "M42": { name: "an existing backup file is overwritten again (both exists guards removed, publish renames over it)", rustBreak: ['main', [
+      ["    if final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", filename));\n    }\n", ""],
+      ["    if no_overwrite && final_path.exists() {\n        return Err(format!(\"يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}\", final_path.display()));\n    }\n", ""],
+      ["    match std::fs::hard_link(tmp, final_path) {", "    match std::fs::rename(tmp, final_path) { /* mutation: publish overwrites */"]]] },
+  "M66": { transform: replaceOnce("    const _restoreDraft=await appConfirm('📋 توجد مسودة فاتورة غير محفوظة من: '+when+'\\n\\nهل تريد استعادتها إلى شاشة الفاتورة؟');", "    const _restoreDraft=true; /* mutation: draft restored without asking */") },
+  // adjNet gained the RK06 unknown-kind guard; both ledger branches are
+  // now identical, so that branch pair is replaceAll (exactly the two)
+  "M91": { transform: compose(
+      replaceOnce("function adjNet(a){ const v=n2(a&&a.amount); if(!a) return 0;\n  // RK06: legacy adjustment with unknown kind is preserved unknown — it moves\n  // no balance (0) until the owner classifies it; deduct is never invented.\n  if(a.legacyKindUnknown||!['deduct','increase','discount','reversal'].includes(String(a.kind||''))) return 0;\n  if(a.kind==='reversal') return a.reversalOrigKind==='increase'?n2(-v):(a.reversalOrigKind==='deduct'||a.reversalOrigKind==='discount'?v:0);\n  return a.kind==='increase' ? n2(-v) : v; }", "function adjNet(a){ return n2(a&&a.amount); } /* mutation: direction ignored */"),
+      replaceOnce("    const delta=n2(-adjNet(a)); // discount -, increase + (reversals signed)", "    const delta=n2(-n2(a.amount));"),
+      replaceOnce("  const adjIncrease= n2(adjustments.filter(_adjInc).reduce((s,a)=>s+n2(a.amount),0));", "  const adjIncrease=0;"),
+      replaceAll("    if(a.kind==='increase'||(a.kind==='reversal'&&a.reversalOrigKind==='increase')){ r.adjIncrease=n2(r.adjIncrease+n2(a.amount)); r.adjIncCount++; }\n    else if(['deduct','discount','reversal'].includes(String(a.kind||''))){ r.adjDeduct=n2(r.adjDeduct+n2(a.amount)); r.adjDeductCount++; } // RK06 unknown kind moves no balance\n    return n2(-adjNet(a)); }));", "    r.adjDeduct=n2(r.adjDeduct+n2(a.amount)); r.adjDeductCount++;\n    return n2(-adjNet(a)); }));")) },
+  // RK06/D06 superseded T22: unknown kind moves NO balance (named), it is
+  // neither deduct nor increase. T22 now asserts that; the defect is
+  // inventing an increase for it.
+  "M95": { name: "a missing/unknown direction reads as an increase again (RK06 unknown invented)", guard: "an old row with no direction moves no balance until classified", transform: replaceOnce("  if(a.legacyKindUnknown||!['deduct','increase','discount','reversal'].includes(String(a.kind||''))) return 0;", "  if(a.legacyKindUnknown||!['deduct','increase','discount','reversal'].includes(String(a.kind||''))) return n2(-v); /* mutation: unknown kind invented as increase */") },
+  "M100": { transform: replaceOnce("      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',\n          '—','—','—','—',n2(-retNet(d)));", "      }else{\n        rows+=sline(dTxt(d.date),_manualNo(d.manualInvoiceRef),'فاتورة مرتجع',\n          '—','—','—','—',0); /* mutation: no-line return posts nothing */") },
+  "M102": { transform: replaceOnce("      +'</tbody><tfoot><tr><td>الرصيد الختامي'+(stmDid!==null?' (منسوب للمندوب)':'')+'</td><td colspan=\"2\"><b>'+fmt(row.closing)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'", "      +'</tbody><tfoot><tr><td>الرصيد الختامي'+(stmDid!==null?' (منسوب للمندوب)':'')+'</td><td colspan=\"2\"><b>'+fmt(row.netSales)+' جنيه</b> ('+remLabel(row.closing)+')</td></tr></tfoot></table>'") },
+  "M118": { transform: replaceOnce("    +'<td>'+fmt(shown.paidNet)+'</td><td></td><td><b>'+fmt(shown.comm)+'</b></td></tr></tfoot></table>'", "    +'<td>'+fmt(shown.paidNet)+'</td><td></td><td><b>'+fmt(n2(shown.comm+1))+'</b></td></tr></tfoot></table>'") },
+  // client-ledger apply() gained isFrozen; M133 counts in-period too,
+  // M217 drops the opening entirely — same current line, opposite defects
+  "M133": { transform: replaceOnce("    if(from&&d<from){ const delta=fn(r,true,isFrozen); r.opening=n2(r.opening+delta);", "    if(from){ const delta=fn(r,true,isFrozen); r.opening=n2(r.opening+delta); /* mutation: opening counts in-period movements too */") },
+  "M134": { transform: replaceOnce("    +' = ختامي نهاية الفترة'+(stmDid!==null?' (منسوب للمندوب)':'')+': <span id=\"stmClose\">'", "    +' = صافي حركة الفترة: <span id=\"stmClose\">'") },
+  "M143": { transform: replaceOnce("    <div class=\"fg\"><label>كلمة المرور</label><input class=\"fc\" type=\"password\" id=\"pwGate1\"></div>", "    <div class=\"fg\"><label>كلمة المرور الافتراضية: 1234</label><input class=\"fc\" type=\"password\" id=\"pwGate1\"></div>") },
+  "M151": { transform: replaceOnce("      if(typeof n==='number'&&n!==rawCount)", "      if(false) /* mutation: completeness assertion removed */") },
+  "M179": { transform: replaceOnce("  const unpaid=n2(accruedTotal-s.totalProfitPaid);\n  if(!await appConfirm(", "  const unpaid=n2(accruedTotal-n2(finTxOf(finId).filter(t=>t.type==='profit_paid'&&(!periodFrom||t.date>=periodFrom)&&(!periodTo||t.date<=periodTo)).reduce((a,t)=>a+n2(t.amount),0)));\n  if(!await appConfirm(") },
+  "M217": { name: "the period ledger drops the opening position, so the same client reads a different balance for every date range typed", transform: replaceOnce("    if(from&&d<from){ const delta=fn(r,true,isFrozen); r.opening=n2(r.opening+delta);", "    if(false){ const delta=fn(r,true,isFrozen); r.opening=n2(r.opening+delta); /* mutation: opening dropped */") },
+  // PDF11 one-total: the hypothetical line is gone; the clamp itself is
+  // the guard T103 now reads (applied % printed, final total follows it)
+  "M238": { name: "the discount clamp is removed, so 150% is applied and printed as typed", guard: "150% is applied as 100% and the page prints the applied 100%", transform: replaceOnce("  disc=Math.min(100,Math.max(0,disc));", "  /* mutation: discount percentage not clamped */") },
+  "M257": { transform: compose(
+      replaceOnce("    if(conflictingInvoices.length){", "    if(false){"),
+      replaceOnce("      if(net===null||sum===null||n2(net)!==n2(sum-disc))\n        conflictingInvoices.push({id:String(inv.id),num:inv.num,net,sum:sum===null?null:n2(sum-disc),", "      if(false)\n        conflictingInvoices.push({id:String(inv.id),num:inv.num,net,sum:sum===null?null:n2(sum-disc),"),
+      replaceOnce("    if(_validation.errors.length) throw new Error('رُفض الملف ولم يتغيّر شيء:\\n'+_validation.errors.slice(0,12).join('\\n'));", "    if(false) throw new Error('رُفض الملف ولم يتغيّر شيء');")) },
+  "M290": { transform: replaceOnce("      if(_dup && !await appConfirm(", "      if(false && _dup && !await appConfirm(") },
+  // localDayStr is defined twice (identical); breaking one copy leaves
+  // the other standing, so both copies are broken
+  "M375": { transform: replaceAll("function localDayStr(d){ const x=d||new Date(); const p=n=>String(n).padStart(2,'0'); return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate()); }", "function localDayStr(d){ const x=d||new Date(); return x.toISOString().slice(0,10); } /* mutation: UTC day key */") },
+  "M377": { transform: _dupAllLayers148() },
+  "M402": { transform: replaceOnce("<td style=\"color:${remCls(_rem)}\" title=\"متبقي هذه الفاتورة الآن (FIFO)\">${fmt(_rem)}</td>", "<td style=\"color:${remCls(clRemain(i.clientId))}\" title=\"الرصيد التراكمي\">${fmt(clRemain(i.clientId))}</td>") },
+  "MR2": { transform: compose(
+      replaceOnce("        else if(!String(ret.exceptionReason||'').trim())\n          problems.push(label+': صنف '+pid+' لم يُبع لهذا العميل بلا سبب استثناء مكتوب');", "        else if(false)\n          problems.push(label+': صنف '+pid+' لم يُبع لهذا العميل بلا سبب استثناء مكتوب');"),
+      replaceOnce("  if(_neverSold.length&&!_excReason){", "  if(false){ /* mutation: never-sold needs no reason */")) },
+  "MR3": { transform: compose(
+      replaceOnce("        else if(n2(before+val)>n2(cap)+VAL_TOL)\n          problems.push((ret.legacyReturn?'حجر مرتجع قديم: ':'')+label+': بنود بلا كود تراكميًا '", "        else if(false)\n          problems.push((ret.legacyReturn?'حجر مرتجع قديم: ':'')+label+': بنود بلا كود تراكميًا '"),
+      replaceOnce("    if(!it.prodId&&!_keptRetLines.has(_ix)) return showAlert('retAlert','ae','❌ اختر الصنف من القائمة — «'+it.prodName+'» بلا صنف مسجّل في صفحة الأصناف');", "    /* mutation: no-code line accepted */")) },
+  "MR16": { transform: replaceOnce("    +_splitRow('الإجمالي النهائي:',fmt(hypothetical),'#14532d','#ffffff','1.35rem')", "    +_splitRow('الإجمالي النهائي:',fmt(n2(hypothetical+1)),'#14532d','#ffffff','1.35rem')") },
+  "MR41": { transform: replaceOnce("        if(!lineNamed&&n2(beforeV+val)>n2(sold.val)+VAL_TOL)\n          problems.push(label+': صنف '+pid+' — قيمة المبيع '+sold.val+'، وقيمة المرتجع التراكمية '+n2(beforeV+val));", "        if(false)\n          problems.push(label+': صنف '+pid+' — قيمة المبيع '+sold.val+'، وقيمة المرتجع التراكمية '+n2(beforeV+val));") },
+  "MR42": { transform: replaceOnce("        if(!lineNamed&&n2(beforeV+val)>n2(sold.val)+VAL_TOL)", "        if(false) /* mutation: unlinked value cap removed */") },
+  "MR43": { transform: replaceOnce("        if(!lineNamed&&n2(beforeV+val)>n2(sold.val)+VAL_TOL)\n          problems.push(label+': صنف '+pid+' — قيمة المبيع '", "        if(false)\n          problems.push(label+': صنف '+pid+' — قيمة المبيع '") },
+  "MR53": { transform: compose(
+      replaceOnce("  if(_cl&&_cl.blacklisted) return showToast('🚫 عميل مجمّد — لا تُحذف فاتورته حتى يُفكّ تجميده');", "  /* mutation: frozen guard removed */"),
+      replaceOnce("  if(!await appConfirm(_msg)) return;", "  if(false) return; /* mutation: delete confirmation removed */")) },
+  "MR67": { transform: replaceOnce("      totalDue:n2(n2(finPrincipalAt(finId, periodTo||td()))+n2(accruedTotal-n2(finTxOf(finId).filter(t=>t.type==='profit_paid' && isoDate(t.date)&&isoDate(t.date)<=isoDate(periodTo||td())).reduce((a,t)=>a+n2(t.amount),0)))),", "      totalDue:n2(s.balance+unpaid), /* mutation: today balance added to a past period */") },
+  "MR69": { name: "the delegates sheet labels its commission column as the client balance again", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>الرصيد القائم (المتبقي)</th></tr></thead><tbody>'") },
+  "MR76": { name: "the delegates sheet drops the commission column label", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>العمولة</th></tr></thead><tbody>'") },
+  "MR83": { transform: replaceOnce("    +_clientRowsTable(led.rows,true,_repCols('rBalOut'),dlId!==null?'ختامي منسوب للمندوب':'ختامي')", "    +_clientRowsTable(led.rows.filter(r=>r.closing!==0||r.movement!==0),true,_repCols('rBalOut'),dlId!==null?'ختامي منسوب للمندوب':'ختامي')") },
+};
+for (const [id, patch] of Object.entries(REPOINTED_148)) {
+  const m = MUTATIONS.find(x => x.id === id);
+  if (!m) throw new Error('REPOINTED_148: no such mutation ' + id);
   for (const k of ['transform','rustBreak','licenseBreak','fileBreak','policyBreak']) delete m[k];
   Object.assign(m, patch);
 }

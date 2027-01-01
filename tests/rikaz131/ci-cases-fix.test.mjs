@@ -125,7 +125,7 @@ test('WhatsApp: all 23 surfaces snapshot, share attached, fallback opens WhatsAp
   const run = async ({ share, canShare }) => {
     const calls = { share: 0, invoke: [], save: 0, toasts: [] };
     const api = new Function('navigator', 'File', 'invoke', 'showToast', 'waPdfBytes',
-      'waSavePdfFile', 'waBuildUrl', 'waSetBusy', '_waCurrent', '_waBusy',
+      'waSavePdfFile', 'waBuildUrl', 'waSetBusy', '_waCurrent', '_waBusy', 'waInvoiceStillCurrent',
       code + ';return {waOpenNow,waOpenFallbackNow};')(
       { share: share ? async () => { calls.share++; if (share === 'abort') { const e = new Error('x'); e.name = 'AbortError'; throw e; } if (share === 'fail') throw new Error('no target'); } : undefined,
         canShare: () => !!canShare },
@@ -137,7 +137,7 @@ test('WhatsApp: all 23 surfaces snapshot, share attached, fallback opens WhatsAp
       () => ({ ok: true, url: 'https://wa.me/201012345678?text=x' }),
       () => {},
       { filename: 'تقرير.pdf', caption: 'تقرير', phone: { ok: true, digits: '201012345678' }, savedPath: '' },
-      false);
+      false, async () => true);
     return { api, calls };
   };
   let r = await run({ share: 'ok', canShare: true });
