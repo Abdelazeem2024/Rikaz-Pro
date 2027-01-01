@@ -840,8 +840,8 @@ jobs:
           RIKAZ_UPDATE_PUBLIC_KEY: ${{ vars.RIKAZ_UPDATE_PUBLIC_KEY }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          if ('${{ steps.channel.outputs.mode }}' -eq 'release') { $env:RIKAZ_REQUIRE_RELEASE = '1' }
-          else { Remove-Item Env:RIKAZ_REQUIRE_RELEASE -ErrorAction SilentlyContinue }
+          if ('${{ steps.channel.outputs.mode }}' -eq 'release') { $env:RIKAZ_REQUIRE_RELEASE = '1'; Remove-Item Env:RIKAZ_ALLOW_PRECHANNEL -ErrorAction SilentlyContinue }
+          else { Remove-Item Env:RIKAZ_REQUIRE_RELEASE -ErrorAction SilentlyContinue; $env:RIKAZ_ALLOW_PRECHANNEL = '1' }
           npm run tauri build -- --bundles msi --config src-tauri/tauri.${{ matrix.edition }}.conf.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Locate built MSI
