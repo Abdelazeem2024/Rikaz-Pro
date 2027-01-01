@@ -196,7 +196,7 @@ test('57-backup4/6/7 string amounts refuse aggregate; readback whole; wipe files
     // frontend fallback stays wired
     assert.match(html, /fall through to the original computation/);
     const rust = read('src-tauri/src/main.rs');
-    assert.match(rust, /json_type\(data,'\$\.net'\) NOT IN \('integer','real'\)/);
+    assert.match(rust, /CASE WHEN json_valid\(data\) THEN json_type\(data,'\$\.net'\) END\) NOT IN \('integer','real'\)/); // CI230: guarded — WHERE json_valid alone let SQLite throw malformed JSON on a corrupt row
     // wipe files mirror + rust
     for (const n of ['rikaz_db_before_v1_123.db', 'crash.log', 'startup-error.log',
       'integrity-warning.log', 'rosetta.db.before-repair-9'])

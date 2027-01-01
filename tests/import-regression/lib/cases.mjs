@@ -2029,8 +2029,10 @@ function staticRustCases() {
                    saltsDiffer: p1&&p2 ? String(pwB64(p1.salt))!==String(pwB64(p2.salt)) : false,
                    verifies: pwVerify ? null : null, deriveMs:ms, refMs, budgetMs };`);
         ctx.check('the stored record is PBKDF2-SHA256 in the app own format', /^pbkdf2-sha256\$/.test(String(r.h1)), String(r.h1).slice(0, 24));
-        ctx.check('the iteration count written is the constant, and that constant is above the 60000 the tree shipped',
-          r.iter === r.iterConst && r.iterConst >= 120000, `record=${r.iter} constant=${r.iterConst}`);
+        // CI230/M420: >=120000 let the 120000 mutation pass on the boundary. The shipped
+        // count is 600000 (Band E RK21); a new hash must be written at exactly that count.
+        ctx.check('the iteration count written is the constant, and that constant is the shipped 600000',
+          r.iter === r.iterConst && r.iterConst === 600000, `record=${r.iter} constant=${r.iterConst}`);
         ctx.check('the salt is 16 bytes and the digest 32', r.saltLen === 16 && r.hashLen === 32, `salt=${r.saltLen} hash=${r.hashLen}`);
         ctx.check('two hashes of the same password carry different salts', r.saltsDiffer === true, JSON.stringify({ saltsDiffer: r.saltsDiffer }));
         ctx.check('hashing one password at that count costs no more than this machine own speed predicts, so a login is not a hang',

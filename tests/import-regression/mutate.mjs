@@ -3467,8 +3467,8 @@ const MUTATIONS = [
       "  const s={ fingerprint:(licHwValue()||rec.installId), hwState:licHwState(), trialEnd,   /* mutation: install id displayed as fingerprint */"),
   },
   {
-    id: 'M420', name: 'a new password hash is written at the old 60,000 iterations again',
-    target: 'R073A', guard: 'the iteration count written is above the 60000 the tree shipped',
+    id: 'M420', name: 'a new password hash is written at the old 120,000 iterations again',
+    target: 'R073A', guard: 'the iteration count written is the shipped 600000',
     // written with the R-073 fix: the count the tree carried before it.
     transform: replaceOnce(
       "const PW_ITER=600000;",
@@ -4296,6 +4296,18 @@ const REPOINTED_148 = {
   "MR69": { name: "the delegates sheet labels its commission column as the client balance again", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>الرصيد القائم (المتبقي)</th></tr></thead><tbody>'") },
   "MR76": { name: "the delegates sheet drops the commission column label", transform: replaceOnce("    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>عمولة المندوب</th></tr></thead><tbody>'", "    +'<table><thead><tr><th>المندوب</th><th>إجمالي المبيعات</th><th>إجمالي المرتجعات</th><th>إجمالي المسدد الصافي</th><th>نسبة العمولة</th><th>العمولة</th></tr></thead><tbody>'") },
   "MR83": { transform: replaceOnce("    +_clientRowsTable(led.rows,true,_repCols('rBalOut'),dlId!==null?'ختامي منسوب للمندوب':'ختامي')", "    +_clientRowsTable(led.rows.filter(r=>r.closing!==0||r.movement!==0),true,_repCols('rBalOut'),dlId!==null?'ختامي منسوب للمندوب':'ختامي')") },
+  // CI230/M354-M356: the picker path parses chunked (importData -> b1ParseBackupChunked);
+  // breaking only b1ParseBackupText left the real path refusing correctly, so the mutation
+  // survived. Break BOTH parse paths: a corrupt file falls back to an empty valid backup.
+  "M354": { transform: compose(
+      replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')"),
+      replaceOnce("  }catch(e){ throw b1ChunkedParseError(e); }", "  }catch(e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; } /* mutation: corrupt file falls back to an empty backup (chunked path) */")) },
+  "M355": { transform: compose(
+      replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')"),
+      replaceOnce("  }catch(e){ throw b1ChunkedParseError(e); }", "  }catch(e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; } /* mutation: truncated file falls back to an empty backup (chunked path) */")) },
+  "M356": { transform: compose(
+      replaceOnce("    throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')", "    return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; throw new Error((cut?'الملف مقطوع وغير مكتمل':'الملف تالف أو ليس JSON صالحًا')"),
+      replaceOnce("  }catch(e){ throw b1ChunkedParseError(e); }", "  }catch(e){ return {app:BACKUP_APP,version:BACKUP_FORMAT_VERSION}; } /* mutation: binary garbage falls back to an empty backup (chunked path) */")) },
 };
 for (const [id, patch] of Object.entries(REPOINTED_148)) {
   const m = MUTATIONS.find(x => x.id === id);
@@ -4379,18 +4391,52 @@ if (args['anchors-only']) {
   console.log('anchors OK: ' + list.length + ' live mutations, every anchor matches exactly once and parses');
   process.exit(0);
 }
+const treeVersion = (indexText.match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
+// The tree's identity, not the path it happened to live at: name@version#sha256(index.html).
+// A record that says /downloads/... cannot be tied to the archive a reader actually holds, and
+// the features team's own record carries this form — so the merged record now speaks one language.
+const TREE = path.basename(APP_DIR) + '@' + treeVersion + '#' +
+  crypto.createHash('sha256').update(indexText).digest('hex').slice(0, 8);
+// CI230: the tree hash covers index.html only. A row measured before a case or
+// mutation definition changed is stale even on the same tree, so resume also
+// keys on a fingerprint of this file + the case/backend libraries.
+const SWEEP = (() => {
+  const h = crypto.createHash('sha256');
+  const files = [fileURLToPath(import.meta.url),
+    ...fs.readdirSync(path.join(HERE, 'lib')).filter(n => /^(cases.*|backend)\.mjs$/.test(n)).sort()
+      .map(n => path.join(HERE, 'lib', n))];
+  for (const f of files) h.update(fs.readFileSync(f));
+  return h.digest('hex').slice(0, 16);
+})();
 // Resumable chunks: a chunk cut by the shell limit costs that chunk, not the run. The part file is written
 // after every row (rule 3), so re-running the same command skips the rows already recorded there.
+// CI230 root: a prior row counts ONLY if it was measured on THIS tree (same version + index
+// hash) and belongs to THIS run's list. A stale record left in results/ (an older tree, or ids
+// that interleaving has since moved to another shard) used to be carried unfiltered: its kills
+// were credited without running, and the row count overshot EXPECTED_ROWS so the shard exited 1
+// with every mutation "killed". Stale rows are now dropped by name and re-run.
+const _priorRows = [];
 if (TAG) {
   const partPath = path.join(OUT, 'mutations.' + TAG + '.json');
   if (fs.existsSync(partPath)) {
-    let done = [];
-    try { done = JSON.parse(fs.readFileSync(partPath, 'utf8').replace(/\r\n/g,'\n')).map(r => r && r.id).filter(Boolean); } catch (e) { done = []; }
-    if (done.length) {
-      const before = list.length;
-      const doneSet = new Set(done.map(String));
-      list = list.filter(m => !doneSet.has(String(m.id)));
-      console.log(`resuming ${TAG}: ${before - list.length} of ${before} rows already in ${path.basename(partPath)}, ${list.length} to run`);
+    let prior = [];
+    try { prior = JSON.parse(fs.readFileSync(partPath, 'utf8').replace(/\r\n/g,'\n')); } catch (e) { prior = []; }
+    if (Array.isArray(prior) && prior.length) {
+      const wantIds = new Set(list.map(m => String(m.id)));
+      const seenIds = new Set();
+      for (const r of prior) {
+        if (!r || !r.id || seenIds.has(String(r.id))) continue;
+        if (!wantIds.has(String(r.id)) || r.tree !== TREE || r.version !== treeVersion || r.sweep !== SWEEP) continue;
+        seenIds.add(String(r.id));
+        _priorRows.push(r);
+      }
+      const dropped = prior.length - _priorRows.length;
+      if (dropped) console.log(`resume ${TAG}: dropped ${dropped} stale row(s) from ${path.basename(partPath)} (other tree/version or not in this run) — they will be re-run, never credited`);
+      if (_priorRows.length) {
+        const before = list.length;
+        list = list.filter(m => !seenIds.has(String(m.id)));
+        console.log(`resuming ${TAG}: ${before - list.length} of ${before} rows already in ${path.basename(partPath)}, ${list.length} to run`);
+      }
     }
   }
 }
@@ -4420,34 +4466,24 @@ async function moduleProblem(file) {
   }
 }
 
-const treeVersion = (indexText.match(/const APP_VERSION = '([0-9.]+)';/) || [])[1] || 'unknown';
-// The tree's identity, not the path it happened to live at: name@version#sha256(index.html).
-// A record that says /downloads/... cannot be tied to the archive a reader actually holds, and
-// the features team's own record carries this form — so the merged record now speaks one language.
-const TREE = path.basename(APP_DIR) + '@' + treeVersion + '#' +
-  crypto.createHash('sha256').update(indexText).digest('hex').slice(0, 8);
 const sfx = TAG ? '.' + TAG : '';
 if (args.only && !args.tag) console.log('probe run: writing mutations.' + TAG + '.* — the canonical record is untouched');
 const CSV_PATH = path.join(OUT, 'mutations' + sfx + '.csv');
 const JSON_PATH = path.join(OUT, 'mutations' + sfx + '.json');
 const META_PATH = path.join(OUT, 'mutations' + sfx + '.meta.json');
 const meta = {
-  started_at: new Date().toISOString(), finished_at: null, tree: TREE, version: treeVersion,
+  started_at: new Date().toISOString(), finished_at: null, tree: TREE, version: treeVersion, sweep: SWEEP,
   mutations_defined: MUTATIONS.length, mutations_in_run: EXPECTED_ROWS, only: ONLY, tag: TAG,
   shard: SHARD, excluded_parked: MUTATIONS.filter(m => _parkedTargets.has(m.target)).map(m => m.id),
   partial: !!ONLY || !!SHARD, rows_written: 0, complete: false, killed: 0, verdicts: {},
   note: 'written row by row; complete:false means this file is a partial record, not a finished sweep',
 };
 const rows = [];
-// Resume: the rows already in this tag's part file are carried into this run, so re-running a cut chunk
-// rewrites the same record plus the new rows instead of replacing it with an empty one. (The first cut of
-// this feature lost three rows exactly that way - caught by running it twice before believing it.)
-if (TAG && fs.existsSync(JSON_PATH)) {
-  try {
-    const prior = JSON.parse(fs.readFileSync(JSON_PATH, 'utf8').replace(/\r\n/g,'\n'));
-    if (Array.isArray(prior)) rows.push(...prior.filter(r => r && r.id));
-  } catch (e) { console.error('resume: could not read ' + JSON_PATH + ' - starting that part empty: ' + (e && e.message || e)); }
-}
+// Resume: the validated prior rows (this tree, this run's ids — see _priorRows above) are
+// carried into this run, so re-running a cut chunk rewrites the same record plus the new rows
+// instead of replacing it with an empty one. (The first cut of this feature lost three rows
+// exactly that way - caught by running it twice before believing it.)
+rows.push(..._priorRows);
 const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
 function writeRecord() {
   const counts = {};
@@ -4523,7 +4559,7 @@ for (const m of list) {
   const verdict = mutated.status;
   // a kill: the case ran, at least one named check failed, and the untouched tree passes
   const ok = verdict === 'FAIL' && control.status === 'PASS' && (mutated.failed || []).length > 0;
-  const row = { id: m.id, name: m.name, target: m.target, guard: m.guard, verdict, ok, version: treeVersion, tree: TREE,
+  const row = { id: m.id, name: m.name, target: m.target, guard: m.guard, verdict, ok, version: treeVersion, tree: TREE, sweep: SWEEP,
     failures: mutated.failed || [], detail: mutated.detail || '',
     control_status: control.status, control_failures: control.failed || [] };
   rows.push(row);

@@ -70,6 +70,16 @@ CONTROLS = [
         "a_file_over_the_cap_is_refused_and_the_message_names_the_cap",
     ),
     (
+        # CI230: WHERE json_valid(data) did not stop SQLite evaluating json_type
+        # inside an OR branch on a corrupt row ("malformed JSON", cargo 53/54).
+        # Unguarding one json_type must make the balance test fail again.
+        "CI230",
+        "corrupt row: drop the CASE json_valid guard on one json_type in the balance aggregate",
+        "(store='invoices' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) NOT IN ('integer','real')",
+        "(store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real')",
+        "balance_totals_match_the_frontend_rules",
+    ),
+    (
         "R-075",
         "symlink: stop refusing a symlink that sits under a valid backup name",
         "        Ok(md) if md.file_type().is_symlink() => Err(format!(",

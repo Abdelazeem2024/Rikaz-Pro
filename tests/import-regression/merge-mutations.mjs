@@ -120,6 +120,14 @@ for (const p of parts) {
   const partRows = JSON.parse(fs.readFileSync(f, 'utf8').replace(/\r\n/g,'\n'));
   for (const r of partRows) rows.push({ ...r, suite: 'money' });
   const meta = JSON.parse(fs.readFileSync(mf, 'utf8').replace(/\r\n/g,'\n'));
+  // CI230: a fresh meta must not launder stale rows — every row must name the
+  // same tree/version as its shard meta, or the merge refuses by id.
+  for (const r of partRows) {
+    if (r.tree !== meta.tree || r.version !== meta.version || (meta.sweep && r.sweep !== meta.sweep)) {
+      console.error(`stale row in ${p}: ${r.id} tree=${r.tree} version=${r.version}, meta tree=${meta.tree} version=${meta.version} — re-run that shard, never merge a prior tree's kill`);
+      process.exit(1);
+    }
+  }
   metas.push(meta);
   shardMetas.push({ part: p, meta, rowCount: partRows.length,
     killed: partRows.filter(r => r.ok).length });

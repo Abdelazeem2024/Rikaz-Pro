@@ -211,7 +211,7 @@ independent; custody guidance-only; commission to collector.
 Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
 index.html sha256: 88c72a7202fa53067d11da5b29bf30b90219e967048020cff158638343121aad
 license.cjs sha256: 89785fed6cad3e2ea013327838bda1f6111ae6fb64f47f9ea8c25c5624212c51
-src-tauri/src/main.rs sha256: 6f14ad8813d589d45c67b259c05ed99397b3ed4209306919aaa1b628868e765d
+src-tauri/src/main.rs sha256: 6d821563ed8e8565b0a2534b6318eda47406ec76837a82dcb4ca4982d959e734
 src-tauri/tauri.conf.json sha256: f91adc02332b5e51bd8c387b8dbb486d9a3a13e0afa93c40298d85b1cce0dc9c
 Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.

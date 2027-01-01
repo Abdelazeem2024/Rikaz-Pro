@@ -893,9 +893,9 @@ export function printAndMoneyCases() {
             document.getElementById('adjAmount').value = String(amount);
             document.getElementById('adjReason').value = reason;
           };
-          openAdj('deduct', 100, 'خصم تصحيحي');
+          openAdj('deduct', 100, 'تصحيح أول'); // CI230/M97: neutral reasons — the label checks below must read the statement label, not the reason text
           await saveAdjustment();
-          openAdj('increase', 250, 'زيادة تصحيحية');
+          openAdj('increase', 250, 'تصحيح ثانٍ');
           await saveAdjustment();
           const expect = clRemain(cl.id);
           const sel = document.getElementById('stmType');
@@ -906,7 +906,8 @@ export function printAndMoneyCases() {
           await showStatement();
           const fin = (document.querySelector('#stmContent .stm-final')||{}).textContent || '';
           const txt = document.getElementById('stmContent').textContent.replace(/\s+/g,' ');
-          return { before, expect, fmtExpect: fmt(expect), fin, txt: txt.slice(0, 3000) };
+          const foot = ${FOOTING};
+          return { before, expect, fmtExpect: fmt(expect), fin, foot, txt: txt.slice(0, 3000) };
         `);
         ctx.check('the pair moved the balance by +150 net', Math.abs((r.expect - r.before) - 150) < 0.001, `${r.before} -> ${r.expect}`);
         ctx.check('the exact figures are 1000 -> 1150 (1000 - 100 deduct + 250 increase)',
@@ -916,6 +917,11 @@ export function printAndMoneyCases() {
         const digits = num;
         ctx.check('the detailed statement closes on clRemain', digits(r.fin).includes(digits(r.fmtExpect)), `closing [${r.fin}] expected ${r.fmtExpect}`);
         ctx.check('the increase is labelled as an increase', /زيادة/.test(r.txt), r.txt.slice(0, 300));
+        // CI230/M97: the closing figure alone cannot see a flipped adjustment line (the footer
+        // comes from the ledger). The columns must foot: debit 1000+250, credit 100, net 1150.
+        ctx.check('the debit column adds up to the footer debit', Math.abs(r.foot.colDr - r.foot.footDr) < 0.011, `${r.foot.colDr} vs ${r.foot.footDr}`);
+        ctx.check('the credit column adds up to the footer credit', Math.abs(r.foot.colCr - r.foot.footCr) < 0.011, `${r.foot.colCr} vs ${r.foot.footCr}`);
+        ctx.check('debit minus credit equals the closing figure (1000 - 100 + 250 = 1150)', Math.abs((r.foot.colDr - r.foot.colCr) - 1150) < 0.011, `${r.foot.colDr} - ${r.foot.colCr} vs 1150`);
         return { before: r.before, expect: r.expect, closing: r.fin };
       },
     },

@@ -1798,6 +1798,11 @@ fn kv_count(state: State<DbState>, store: String) -> Result<i64, String> {
 // build simply ignores them, so there is no schema-version bump and no
 // downgrade lock-out. Every expression is json_valid-guarded: one corrupt
 // row must never make index creation (and therefore startup) fail.
+// CI230: every json_extract/json_type on the raw data column carries its own
+// CASE WHEN json_valid(data) guard. A WHERE json_valid(data) filter is NOT
+// enough: SQLite evaluated json_type inside an OR branch on a corrupt row
+// first and the whole aggregate died with "malformed JSON"
+// (balance_totals_match_the_frontend_rules, cargo test 53/54).
 fn jn(field: &str) -> String {
     format!("(CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.{}') AS REAL) END)", field)
 }
@@ -1818,23 +1823,23 @@ fn ensure_perf_indexes(conn: &Connection) -> Result<(), String> {
     };
     let gen_cols: &[(&str, &str, &str)] = &[
         ("doc_valid", "INTEGER", "json_valid(data)"),
-        ("doc_num", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.num') AS REAL) END"),
-        ("doc_docnum", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.docNum') AS REAL) END"),
-        ("doc_date", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.date') AS TEXT) END"),
-        ("doc_client", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientId') AS TEXT) END"),
-        ("doc_delegate", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.delegateId') AS TEXT) END"),
-        ("doc_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.refNum') AS TEXT) END"),
-        ("doc_client_name", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.clientName') AS TEXT) END"),
-        ("doc_prefix", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.prefix') AS TEXT) END"),
-        ("doc_route", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.route') AS TEXT) END"),
-        ("doc_net", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.net') AS REAL) END"),
-        ("doc_paid", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.paid') AS REAL) END"),
-        ("doc_remain", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.remain') AS REAL) END"),
-        ("doc_total", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.total') AS REAL) END"),
-        ("doc_cash", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.cashRefunded') AS REAL) END"),
-        ("doc_reason", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.reason') AS TEXT) END"),
-        ("doc_manual_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.manualInvoiceRef') AS TEXT) END"),
-        ("doc_created", "REAL", "CASE WHEN json_valid(data) THEN CAST(json_extract(data,'$.createdAt') AS REAL) END")
+        ("doc_num", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.num') END) AS REAL) END"),
+        ("doc_docnum", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.docNum') END) AS REAL) END"),
+        ("doc_date", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT) END"),
+        ("doc_client", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.clientId') END) AS TEXT) END"),
+        ("doc_delegate", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.delegateId') END) AS TEXT) END"),
+        ("doc_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.refNum') END) AS TEXT) END"),
+        ("doc_client_name", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.clientName') END) AS TEXT) END"),
+        ("doc_prefix", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prefix') END) AS TEXT) END"),
+        ("doc_route", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.route') END) AS TEXT) END"),
+        ("doc_net", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.net') END) AS REAL) END"),
+        ("doc_paid", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.paid') END) AS REAL) END"),
+        ("doc_remain", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.remain') END) AS REAL) END"),
+        ("doc_total", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.total') END) AS REAL) END"),
+        ("doc_cash", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.cashRefunded') END) AS REAL) END"),
+        ("doc_reason", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.reason') END) AS TEXT) END"),
+        ("doc_manual_ref", "TEXT", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.manualInvoiceRef') END) AS TEXT) END"),
+        ("doc_created", "REAL", "CASE WHEN json_valid(data) THEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.createdAt') END) AS REAL) END")
     ];
     for (name, ty, expr) in gen_cols {
         if !existing.iter().any(|c| c == name) {
@@ -2127,12 +2132,12 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     // counting every bad row in all five stores on every call.
     let bad: i64 = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM kv_store WHERE json_valid(data) AND ( \
-           (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL \
-                               OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL)) \
-        OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL \
-                               OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL)) \
+           (store='invoices' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) IS NOT NULL \
+                               OR (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) IS NOT NULL)) \
+        OR (store='returns' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) IS NOT NULL \
+                               OR (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) IS NOT NULL)) \
         OR (store IN ('adjustments','collections','openings') \
-            AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL)))",
+            AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) IS NOT NULL)))",
         [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad > 0 {
         return Err("مبالغ غير رقمية في سجل على الأقل — الحساب الأصلي في الواجهة".to_string());
@@ -2216,7 +2221,7 @@ fn kv_balance_totals(state: State<DbState>) -> Result<Vec<BalanceRow>, String> {
 // Speed never decides a figure.
 fn sql_norm_date(field: &str) -> String {
     // isoDate() mirror: YYYY-MM-DD (real calendar date) or DD-MM-YYYY.
-    let raw = format!("TRIM(COALESCE(CAST(json_extract(data,'$.{}') AS TEXT),''))", field);
+    let raw = format!("TRIM(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END) AS TEXT),''))", field);
     format!(
         "(CASE WHEN {r} GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' AND date({r}) = {r} THEN {r} \
               WHEN {r} GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' \
@@ -2227,7 +2232,7 @@ fn sql_norm_date(field: &str) -> String {
     )
 }
 fn sql_money(field: &str) -> String {
-    format!("ROUND(COALESCE(CAST(json_extract(data,'$.{}') AS REAL),0),2)", field)
+    format!("ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{}') END) AS REAL),0),2)", field)
 }
 fn sql_ret_net() -> String {
     format!(
@@ -2266,7 +2271,7 @@ fn refuse_non_numeric_window(
         let conds: Vec<String> = fields
             .iter()
             .map(|f| format!(
-                "(json_type(data,'$.{f}') IS NOT NULL AND json_type(data,'$.{f}') NOT IN ('integer','real'))",
+                "((CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END) NOT IN ('integer','real'))",
                 f = f
             ))
             .collect();
@@ -2310,12 +2315,12 @@ fn refuse_odd_ids(conn: &Connection, checks: &[(&str, &str)]) -> Result<(), Stri
         // not. Canonical digit text and plain ASCII ids key identically.
         let sql = format!(
             "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND json_valid(data) \
-             AND json_type(data,'$.{f}')='text' \
-             AND CAST(json_extract(data,'$.{f}') AS TEXT) <> '' \
-             AND (CAST(json_extract(data,'$.{f}') AS TEXT) GLOB '*[^A-Za-z0-9._-]*' \
-                  OR (CAST(json_extract(data,'$.{f}') AS TEXT) NOT GLOB '*[^0-9]*' \
-                      AND CAST(CAST(json_extract(data,'$.{f}') AS INTEGER) AS TEXT) \
-                          <> CAST(json_extract(data,'$.{f}') AS TEXT)))",
+             AND (CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END)='text' \
+             AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS TEXT) <> '' \
+             AND (CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*' \
+                  OR (CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS TEXT) NOT GLOB '*[^0-9]*' \
+                      AND CAST(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS INTEGER) AS TEXT) \
+                          <> CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS TEXT)))",
             f = f
         );
         let bad: i64 = conn
@@ -2389,15 +2394,15 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
         let mut conds: Vec<String> = fields
             .iter()
             .map(|f| format!(
-                "((json_type(data,'$.{f}') IS NOT NULL AND json_type(data,'$.{f}') NOT IN ('integer','real')) \
-                  OR (json_type(data,'$.{f}') IN ('integer','real') \
-                      AND ABS(CAST(json_extract(data,'$.{f}') AS REAL) \
-                              - ROUND(CAST(json_extract(data,'$.{f}') AS REAL),2)) > 0.000000001))",
+                "(((CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END) NOT IN ('integer','real')) \
+                  OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.{f}') END) IN ('integer','real') \
+                      AND ABS(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS REAL) \
+                              - ROUND(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.{f}') END) AS REAL),2)) > 0.000000001))",
                 f = f
             ))
             .collect();
         conds.push(
-            "(json_type(data,'$.clientId')='text'               AND CAST(json_extract(data,'$.clientId') AS TEXT) <> ''               AND CAST(json_extract(data,'$.clientId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')"
+            "((CASE WHEN json_valid(data) THEN json_type(data,'$.clientId') END)='text'               AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.clientId') END) AS TEXT) <> ''               AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.clientId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')"
                 .to_string(),
         );
         let sql = format!(
@@ -2566,10 +2571,10 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
         Some((&req.month_start, &req.today)),
     )?;
     let bad_lines: i64 = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+        "SELECT EXISTS(SELECT 1 FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{\"items\":[]}' END) ELSE '{\"items\":[]}' END),'$.items') AS it \
          WHERE kv_store.store IN ('invoices','returns') AND json_valid(kv_store.data) \
            AND kv_store.doc_date >= ?1 AND kv_store.doc_date <= ?2 \
-           AND json_type(kv_store.data,'$.items')='array' \
+           AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
            AND (((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
              OR (json_type(it.value,'$.price') IS NOT NULL AND json_type(it.value,'$.price') NOT IN ('integer','real')) \
              OR (json_type(it.value,'$.total') IS NOT NULL AND json_type(it.value,'$.total') NOT IN ('integer','real')) \
@@ -2594,18 +2599,18 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
                   CAST(json_extract(it.value,'$.itemType') AS TEXT) AS item_type, \
                   SUM({lq}) AS sold_qty, SUM({lv}) AS sold_val, 0 AS ret_qty, 0 AS ret_val, \
                   COUNT(*) AS lines, 0 AS ret_lines \
-             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
             WHERE kv_store.store='invoices' AND json_valid(kv_store.data) \
-              AND json_type(kv_store.data,'$.items')='array' \
+              AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
               AND {d} >= ?1 AND {d} <= ?2 GROUP BY {pk} \
            UNION ALL \
            SELECT {pk}, CAST(json_extract(it.value,'$.prodId') AS TEXT), \
                   CAST(json_extract(it.value,'$.prodName') AS TEXT), \
                   CAST(json_extract(it.value,'$.itemType') AS TEXT), \
                   0, 0, SUM({lq}), SUM({lv}), 0, COUNT(*) \
-             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
             WHERE kv_store.store='returns' AND json_valid(kv_store.data) \
-              AND json_type(kv_store.data,'$.items')='array' \
+              AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
               AND {d} >= ?1 AND {d} <= ?2 GROUP BY {pk} \
          ) GROUP BY key",
         pk = prod_key, lq = line_qty, lv = line_val, d = d
@@ -2686,8 +2691,8 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
     {
         let mut stmt = conn
             .prepare(
-                "SELECT CAST(json_extract(data,'$.id') AS TEXT), \
-                        CAST(json_extract(data,'$.delegateId') AS TEXT) \
+                "SELECT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.id') END) AS TEXT), \
+                        CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.delegateId') END) AS TEXT) \
                  FROM kv_store WHERE store='clients' AND json_valid(data)",
             )
             .map_err(|e| e.to_string())?;
@@ -2726,16 +2731,16 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
         }
         Ok(())
     };
-    let ca = "COALESCE(CAST(json_extract(data,'$.createdAt') AS REAL),0)";
+    let ca = "COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.createdAt') END) AS REAL),0)";
     // openings (inventory) seq 0
     collect(format!(
         "SELECT {d}, 0, {ca}, 0, rowid, 0, 'opening', \
-                CAST(json_extract(data,'$.prodId') AS TEXT), \
-                ROUND(COALESCE(CAST(json_extract(data,'$.qty') AS REAL),0),2), \
-                NULL, NULL, NULL, NULL, '', CAST(json_extract(data,'$.date') AS TEXT), \
-                ((json_type(data,'$.qty') IS NOT NULL AND json_type(data,'$.qty') NOT IN ('integer','real')) OR (json_type(data,'$.prodId')='text' AND CAST(json_extract(data,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT), \
+                ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.qty') END) AS REAL),0),2), \
+                NULL, NULL, NULL, NULL, '', CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT), \
+                (((CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) NOT IN ('integer','real')) OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.prodId') END)='text' AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
          FROM kv_store WHERE store='openings' AND json_valid(data) \
-           AND CAST(json_extract(data,'$.openingType') AS TEXT)='inventory' \
+           AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.openingType') END) AS TEXT)='inventory' \
            AND {d} IS NOT NULL AND {d} <= ?1",
         d = d, ca = ca
     ), &mut events)?;
@@ -2745,29 +2750,29 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
             "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
                     CAST(json_extract(it.value,'$.prodId') AS TEXT), \
                     ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
-                    NULL, NULL, NULL, NULL, '', CAST(json_extract(kv_store.data,'$.date') AS TEXT), \
+                    NULL, NULL, NULL, NULL, '', CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.date') END) AS TEXT), \
                     ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
-             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
              WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
-               AND json_type(kv_store.data,'$.items')='array' \
+               AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
                AND {d} IS NOT NULL AND {d} <= ?1",
             d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
         ), &mut events)?;
     }
     // custody moves: load/transfer* seq 2, unload/damage/loss/correction seq 5
     collect(format!(
-        "SELECT {d}, CASE WHEN CAST(json_extract(data,'$.kind') AS TEXT) \
+        "SELECT {d}, CASE WHEN CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT) \
                            IN ('unload','damage','loss','correction') THEN 5 ELSE 2 END, \
                 {ca}, 3, rowid, 0, \
-                CAST(json_extract(data,'$.kind') AS TEXT), \
-                CAST(json_extract(data,'$.prodId') AS TEXT), \
-                ROUND(COALESCE(CAST(json_extract(data,'$.qty') AS REAL),0),2), \
-                CAST(json_extract(data,'$.delegateId') AS TEXT), \
-                CAST(json_extract(data,'$.toDelegateId') AS TEXT), \
-                CAST(json_extract(data,'$.fromDelegateId') AS TEXT), \
-                CAST(json_extract(data,'$.pairId') AS TEXT), '', \
-                CAST(json_extract(data,'$.date') AS TEXT), \
-                ((json_type(data,'$.qty') IS NOT NULL AND json_type(data,'$.qty') NOT IN ('integer','real')) OR (json_type(data,'$.prodId')='text' AND CAST(json_extract(data,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT), \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT), \
+                ROUND(COALESCE(CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.qty') END) AS REAL),0),2), \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.delegateId') END) AS TEXT), \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.toDelegateId') END) AS TEXT), \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.fromDelegateId') END) AS TEXT), \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.pairId') END) AS TEXT), '', \
+                CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.date') END) AS TEXT), \
+                (((CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) IS NOT NULL AND (CASE WHEN json_valid(data) THEN json_type(data,'$.qty') END) NOT IN ('integer','real')) OR ((CASE WHEN json_valid(data) THEN json_type(data,'$.prodId') END)='text' AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.prodId') END) AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
          FROM kv_store WHERE store='custodyMoves' AND json_valid(data) \
            AND {d} IS NOT NULL AND {d} <= ?1",
         d = d, ca = ca
@@ -2778,17 +2783,17 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
             "SELECT {d}, {seq}, {ca}, {src}, kv_store.rowid, it.key, '{kind}', \
                     CAST(json_extract(it.value,'$.prodId') AS TEXT), \
                     ROUND(COALESCE(CAST(json_extract(it.value,'$.qty') AS REAL),0),2), \
-                    CAST(json_extract(kv_store.data,'$.delegateId') AS TEXT), \
-                    CAST(json_extract(kv_store.data,'$.clientId') AS TEXT), \
-                    CAST(json_extract(kv_store.data,'$.delegateFrozenNone') AS TEXT), \
+                    CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.delegateId') END) AS TEXT), \
+                    CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.clientId') END) AS TEXT), \
+                    CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.delegateFrozenNone') END) AS TEXT), \
                     NULL, \
                     COALESCE(NULLIF(CAST(json_extract(it.value,'$.condition') AS TEXT),''), \
-                             CAST(json_extract(kv_store.data,'$.condition') AS TEXT), ''), \
-                    CAST(json_extract(kv_store.data,'$.date') AS TEXT), \
+                             CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.condition') END) AS TEXT), ''), \
+                    CAST((CASE WHEN json_valid(kv_store.data) THEN json_extract(kv_store.data,'$.date') END) AS TEXT), \
                     ((json_type(it.value,'$.qty') IS NOT NULL AND json_type(it.value,'$.qty') NOT IN ('integer','real')) OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')) \
-             FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+             FROM kv_store, json_each((CASE WHEN json_valid(kv_store.data) THEN (CASE WHEN json_type(kv_store.data,'$.items')='array' THEN kv_store.data ELSE '{{\"items\":[]}}' END) ELSE '{{\"items\":[]}}' END),'$.items') AS it \
              WHERE kv_store.store='{store}' AND json_valid(kv_store.data) \
-               AND json_type(kv_store.data,'$.items')='array' \
+               AND (CASE WHEN json_valid(kv_store.data) THEN json_type(kv_store.data,'$.items') END)='array' \
                AND {d} IS NOT NULL AND {d} <= ?1",
             d = d, ca = ca, seq = seq, src = src, kind = kind, store = store
         );
@@ -2830,9 +2835,9 @@ fn kv_stock_events_conn(conn: &Connection, as_of: &str) -> Result<StockOut, Stri
     {
         let mut stmt = conn
             .prepare(
-                "SELECT CAST(json_extract(data,'$.pairId') AS TEXT) FROM kv_store \
+                "SELECT CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.pairId') END) AS TEXT) FROM kv_store \
                  WHERE store='custodyMoves' AND json_valid(data) \
-                   AND CAST(json_extract(data,'$.kind') AS TEXT)='transferOut'",
+                   AND CAST((CASE WHEN json_valid(data) THEN json_extract(data,'$.kind') END) AS TEXT)='transferOut'",
             )
             .map_err(|e| e.to_string())?;
         let mut q = stmt.query([]).map_err(|e| e.to_string())?;
@@ -6197,6 +6202,22 @@ mod tests {
         let stock = kv_stock_events_conn(&conn, "2026-12-27").unwrap();
         assert_eq!(stock.total_qty, 115.0);
         assert!(stock.problems.is_empty());
+        // CI230: one corrupt row must not kill any aggregate with
+        // "malformed JSON" — it is skipped, figures unchanged.
+        conn.execute(
+            "INSERT INTO kv_store VALUES('invoices','broken','{broken')",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO kv_store VALUES('returns','broken2','{broken')",
+            [],
+        )
+        .unwrap();
+        let out2 = kv_dashboard_conn(&conn, &req).unwrap();
+        assert_eq!((out2.sales, out2.paid, out2.count), (400.0, 160.0, 1));
+        let stock2 = kv_stock_events_conn(&conn, "2026-12-27").unwrap();
+        assert_eq!(stock2.total_qty, 115.0);
         // A string amount refuses the aggregate (frontend fallback), never
         // a silently truncated figure.
         conn.execute(

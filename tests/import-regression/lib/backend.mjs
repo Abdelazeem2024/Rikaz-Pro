@@ -443,12 +443,12 @@ export class KvBackend {
   cmd_kv_balance_totals() {
     // note57 mirror: non-numeric amount types refuse -> frontend fallback
     const bad = this.db.prepare(`WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) AS n FROM v WHERE (
-        (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL
-                            OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL))
-     OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL
-                            OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL))
+        (store='invoices' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.net') END) IS NOT NULL
+                            OR (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.paid') END) IS NOT NULL))
+     OR (store='returns' AND ((CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.total') END) IS NOT NULL
+                            OR (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.cashRefunded') END) IS NOT NULL))
      OR (store IN ('adjustments','collections','openings')
-         AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL))`).get().n;
+         AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) NOT IN ('integer','real') AND (CASE WHEN json_valid(data) THEN json_type(data,'$.amount') END) IS NOT NULL))`).get().n;
     if (Number(bad) > 0) throw new Error('مبالغ غير رقمية في ' + bad + ' سجل — الحساب الأصلي في الواجهة');
     const money = f => `ROUND(COALESCE(${this._jn(f)},0),2)`;
     const t = money('total'), c = money('cashRefunded');
