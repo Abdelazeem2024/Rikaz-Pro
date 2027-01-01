@@ -1,5 +1,5 @@
 // app.mjs
-// Loads the app's real index.html in a DOM (jsdom), with window.__TAURI__.core.invoke
+// Loads the app's real index.html in a DOM (jsdom), with window.__TAURI_INTERNALS__.invoke
 // wired to the SQLite backend. Everything the page runs is the shipped code:
 // importData(), idbAtomic(), buildBackupData(), autoBackupRun(), refreshDash() ...
 // The only things replaced are the OS surfaces a headless test cannot have:
@@ -33,7 +33,7 @@ export async function loadApp({ html, backend, bootTimeoutMs = 25000, allowBootF
     pretendToBeVisual: true,
     virtualConsole: vc,
     beforeParse(win) {
-      win.__TAURI__ = { core: { invoke: (cmd, args) => backend.invoke(cmd, args || {}) } };
+      win.__TAURI_INTERNALS__ = { invoke: (cmd, args) => backend.invoke(cmd, args || {}) }; // Band E RK22: withGlobalTauri off
       // WebView2 has fetch and a web ReadableStream; jsdom does not. The download path
       // under test is the page's own, over a real HTTP server, so the runtime surface is
       // supplied here (same WHATWG API) instead of being re-implemented in the page.
@@ -108,6 +108,12 @@ export async function loadApp({ html, backend, bootTimeoutMs = 25000, allowBootF
       ]);
     } catch (_) {}
   }
+
+  // Band D replaced confirm() with the in-page appConfirm modal; the modal
+  // exists in the DOM, so an unanswered appConfirm hangs a case forever.
+  // Answer it exactly as confirm is answered (queue + dialog record), so a
+  // case stubbing window.confirm still sees the message it was asked.
+  win.appConfirm = async msg => !!win.confirm(String(msg == null ? 'متابعة؟' : msg));
 
   // capture the app's own user-visible toasts (they carry the import result text)
   win.showToast = msg => {

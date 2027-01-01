@@ -9,7 +9,7 @@ export function rustSurfaceCases() {
   return [
     {
       id: 'R8', group: 'R',
-      title: 'R-005 pin: Rust now allow-lists store names in kv_put and only applies an update whose hash was signature-verified; still no capability file',
+      title: 'R-005 pin: Rust allow-lists store names, update hash signature-verified, withGlobalTauri off + capabilities manifest (Band E RK22/RK23)',
       run: async ctx => {
         const dir = ctx.appDir || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
         const mainPath = process.env.RUST_MAIN || path.join(dir, 'src-tauri', 'src', 'main.rs');
@@ -34,11 +34,16 @@ export function rustSurfaceCases() {
           apply.slice(0, 160));
         ctx.check('the verified hash is stored by Rust after signature verification, not trusted from the page at apply time',
           /UpdateVerified/.test(apply) && /vhash/.test(apply), '');
-        ctx.check('there is no capabilities directory and no permissions directory',
-          !fs.existsSync(capDir) && !fs.existsSync(permDir),
-          JSON.stringify({ capabilities: fs.existsSync(capDir), permissions: fs.existsSync(permDir) }));
-        ctx.check('withGlobalTauri is on, so the page holds window.__TAURI__ and calls these commands',
-          /"withGlobalTauri"\s*:\s*true/.test(conf), '');
+        // Band E RK22/RK23: withGlobalTauri OFF + explicit capabilities manifest
+        // granting no core permission (custom commands only).
+        const capFile = path.join(capDir, 'default.json');
+        let cap = null; try { cap = JSON.parse(fs.readFileSync(capFile, 'utf8')); } catch (e) {}
+        ctx.check('capabilities manifest exists, covers both windows, grants no core permission',
+          !!cap && Array.isArray(cap.windows) && cap.windows.includes('main') && cap.windows.includes('loading')
+          && Array.isArray(cap.permissions) && cap.permissions.length === 0,
+          JSON.stringify(cap));
+        ctx.check('withGlobalTauri is off, so the page holds no window.__TAURI__ API surface',
+          /"withGlobalTauri"\s*:\s*false/.test(conf), '');
         return { kvCommands: (main.match(/^fn kv_/gm) || []).length };
       },
     },

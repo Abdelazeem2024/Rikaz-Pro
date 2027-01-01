@@ -14,7 +14,7 @@
 npm run tauri build -- --bundles msi --config src-tauri/tauri.light.conf.json
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) يبني light فقط ويرفعها
+GitHub Actions (`.github/workflows/tests.yml` — البناء مدمج فيه مع الاختبارات في تشغيل واحد؛ و`build.yml` القديم الباقي في المستودع يُحذف يدويًا عند الرفع لأن حزمة الملفات المعدّلة لا تحذف ملفات) يبني light فقط ويرفعها
 artifact واحدًا غير منشور، وبعد خطوة إثبات قناة التوقيع
 (`tools/update/verify-ci-artifact.mjs`). التحديث داخل البرنامج يستخدم
 نفس MSI الـlight موقّع المانيفست محليًا على جهاز المالك.

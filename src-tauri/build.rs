@@ -24,6 +24,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../tools/update/deploy-target.json");
     println!("cargo:rerun-if-env-changed=RIKAZ_UPDATE_PUBLIC_KEY");
     println!("cargo:rerun-if-env-changed=RIKAZ_REQUIRE_RELEASE");
+    println!("cargo:rerun-if-env-changed=RIKAZ_ALLOW_PRECHANNEL");
     println!("cargo:rerun-if-changed=../dist/.rikaz-build.json");
     for f in ["index.html", "app.js", "app.css", "license-module.js", "loading.html", "loading.css"] {
         println!("cargo:rerun-if-changed=../dist/{}", f);
@@ -40,8 +41,19 @@ fn main() {
         let stamp = std::fs::read_to_string(stamp_path).unwrap_or_else(|_| {
             panic!("dist/.rikaz-build.json missing: run `node copy-dist.js --release` before building a release binary")
         });
-        if require_release && stamp_field(&stamp, "mode").as_deref() != Some("release") {
+        let stamp_mode = stamp_field(&stamp, "mode").unwrap_or_default();
+        if !matches!(stamp_mode.as_str(), "test" | "local" | "release") {
+            panic!("dist stamp mode {:?} is not test/local/release: rerun copy-dist.js", stamp_mode);
+        }
+        if require_release && stamp_mode != "release" {
             panic!("RIKAZ_REQUIRE_RELEASE=1 but dist stamp mode is not release: rerun `node copy-dist.js --release`");
+        }
+        // Band E RK25: a release-profile binary must not silently carry a
+        // test/local stamp (no update channel). Prechannel CI opts in
+        // explicitly with RIKAZ_ALLOW_PRECHANNEL=1; everyone else stops here.
+        let allow_prechannel = std::env::var("RIKAZ_ALLOW_PRECHANNEL").map(|v| v == "1").unwrap_or(false);
+        if profile == "release" && stamp_mode != "release" && !allow_prechannel {
+            panic!("release build with {} dist stamp: rerun `node copy-dist.js --release`, or set RIKAZ_ALLOW_PRECHANNEL=1 for a prechannel build", stamp_mode);
         }
         let stamp_version = stamp_field(&stamp, "version").unwrap_or_default();
         if stamp_version != env!("CARGO_PKG_VERSION") {

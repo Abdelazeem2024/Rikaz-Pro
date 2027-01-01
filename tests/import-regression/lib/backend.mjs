@@ -247,7 +247,7 @@ export class KvBackend {
   cmd_kv_atomic_add({ token, ops }) {
     this._stageEnsure();
     if (ops.length > 10000) throw new Error('جزء الاستيراد أكبر من الحد المسموح (10000)');
-    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations'];
+    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations','quarantineReview','trashInvoices']; // mirror main.rs ALLOWED_STORES exactly
     const seen = new Set();
     for (const op of ops) {
       if (!ALLOWED.includes(op.store)) throw new Error('اسم مخزن غير مسموح: ' + op.store);
@@ -409,7 +409,15 @@ export class KvBackend {
       `SELECT COALESCE(MAX(${field === 'num' ? 'doc_num' : 'doc_docnum'}),0) AS m FROM kv_store WHERE store = ? AND doc_valid = 1`).get(store);
     return Number(r.m);
   }
-  cmd_wipe_app_files() {
+  cmd_wipe_confirm_token() {
+    // Band E RK28 mirror: one-time token, consumed by wipe_app_files
+    this._wipeToken = 'tok-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    return this._wipeToken;
+  }
+  cmd_wipe_app_files({ token } = {}) {
+    if (!token || token !== this._wipeToken)
+      return { deleted: [], errors: ['رمز تأكيد المسح غير صالح — لم يُمسح شيء'] };
+    this._wipeToken = null;
     // note57 mirror of wipe_app_files_in (main.rs)
     const dir = path.dirname(this.dbPath);
     const deleted = [], errors = [];
@@ -446,7 +454,8 @@ export class KvBackend {
     const t = money('total'), c = money('cashRefunded');
     const retNet = `(CASE WHEN ${t} >= 0 THEN ${t} - MIN(MAX(${c},0),${t}) ELSE ${t} - MAX(MIN(${c},0),${t}) END)`;
     const k = this._jt('kind'), rk = this._jt('reversalOrigKind'), v = money('amount');
-    const adjNet = `(CASE WHEN ${k} = 'reversal' THEN (CASE WHEN ${rk} = 'increase' THEN -${v} ELSE ${v} END) WHEN ${k} = 'increase' THEN -${v} ELSE ${v} END)`;
+    const lk = this._jt('legacyKindUnknown');
+    const adjNet = `(CASE WHEN ${lk} = '1' THEN 0 WHEN ${k} = 'reversal' THEN (CASE WHEN ${rk} = 'increase' THEN -${v} WHEN ${rk} IN ('deduct','discount') THEN ${v} ELSE 0 END) WHEN ${k} = 'increase' THEN -${v} WHEN ${k} IN ('deduct','discount') THEN ${v} ELSE 0 END)`; // RK06 mirror adjNet
     const cid = this._jt('clientId');
     const sql = `SELECT client_id AS clientId, SUM(sales) AS sales, SUM(paid) AS paid,
         SUM(returns) AS returns, SUM(cash) AS cashRefunded, SUM(adjustments) AS adjustments,
@@ -478,7 +487,7 @@ export class KvBackend {
   }
   cmd_kv_atomic({ ops }) {
     // B1: mirror Rust check_ops — allowlist, caps, duplicate keys (tests must fail like the device)
-    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations']; // EXT-182: mirror main.rs ALLOWED_STORES exactly
+    const ALLOWED=['clients','products','delegates','invoices','returns','adjustments','financiers','finTransactions','finSettlements','suppliers','purchases','purchaseReturns','expenses','expenseItems','collections','supplierPayments','commissionPayments','openings','custodyMoves','reminders','settings','license','drafts','counters','priceHistory','revocations','quarantineReview','trashInvoices']; // mirror main.rs ALLOWED_STORES exactly (Band E trash)
     if (ops.length > 250000) throw new Error('عدد العمليات أكبر من الحد المسموح (250000)');
     { const seen=new Set();
       for (const op of ops) {

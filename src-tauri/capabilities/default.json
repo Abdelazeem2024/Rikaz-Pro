@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Band E RK23: explicit permission manifest. The page uses NO core/plugin API (custom commands only, withGlobalTauri off), so no core permission is granted to either window.",
+  "windows": [
+    "main",
+    "loading"
+  ],
+  "permissions": []
+}

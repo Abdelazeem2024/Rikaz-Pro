@@ -83,6 +83,14 @@ function verifyLicenseCodeWithKey(code, currentMachineId, publicKeyPem, nowMs) {
 
   let payloadStr, signature;
   try {
+    // Band E RK24: strict canonical base64url — Node's decoder silently
+    // ignores foreign characters, so validate + re-encode before trusting.
+    for (const part of [parts[1], parts[2]]) {
+      if (!/^[A-Za-z0-9_-]+$/.test(part) || part.length % 4 === 1
+          || Buffer.from(part, 'base64url').toString('base64url') !== part) {
+        return { valid: false, message: 'صيغة كود التفعيل غير صحيحة' };
+      }
+    }
     payloadStr = Buffer.from(parts[1], 'base64url').toString('utf8');
     signature = Buffer.from(parts[2], 'base64url');
   } catch {

@@ -26,7 +26,7 @@ Prepared 20 Dec 2026. **Not pushed, no repository created, nothing uploaded, no 
 |---|---|---|
 | `.github/workflows/tests.yml` | repaired | Its `installer-acceptance` job could not have run: it built with `--release --feed-url ...` (the release path ignores the flags and requires the empty dependency set), so the job that was supposed to prove the installer never got to the installer. The repaired job carries the seeded-database steps and the debug build path the flags need. |
 | `.github/workflows/acceptance.yml` | new | The two conditions a hosted image does not have: WebView2 removed with no internet (R-033), and a kill inside the Roaming-to-Local copy (R-025). Dispatch only. |
-| `.github/workflows/build.yml` | push trigger removed, header added | This is the release path: it creates a GitHub release and pushes to the updates repository. It must not fire on a push while the repository is being set up. |
+| `.github/workflows/build.yml` | removed — build merged into `tests.yml` | Superseded: tests and build are one run in `tests.yml` (validation only, no publish/release step; the light MSI is uploaded as an artifact). The old `build.yml` still in the repository must be deleted manually on upload, since a modified-files package cannot delete files. |
 | `.github/ci/` | new | `msi-lib.ps1`, `kill-mid-copy.ps1`, `rust-negative-controls.py`, `app-version.mjs`, `bump-version.mjs`. |
 | `.gitignore` | new | `node_modules/`, `dist/`, `src-tauri/target/`, harness evidence and tmp, `*.pem`. Without it the first push commits a 2 GB `target/`. |
 

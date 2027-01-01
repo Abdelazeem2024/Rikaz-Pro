@@ -58,7 +58,7 @@ export function itemsStatementCases() {
             // owner short-labels: split sheet prints items net only (no ledger
             // cards/bridge); closing + adjustment sign are read on the summary
             // statement for the same client/period, same ledger.
-            const itemsNet=numTxt((pageText.match(/صافي مبيعات الفترة بعد خصم افتراضي [٠-٩0-9]+% على المغذي فقط = ([٠-٩٫٬.,]+) جنيه/)||[])[1]||'');
+            const itemsNet=numTxt((pageText.match(/الإجمالي النهائي: *([٠-٩٫٬.,]+)/)||[])[1]||'');
             go('statement');
             document.getElementById('stmType').value='summary';
             document.getElementById('stmClId').value=String(cl.id);
@@ -96,8 +96,8 @@ export function itemsStatementCases() {
           /زيادات تسوية.*٥٠٫٠٠/.test(r.inc.stmText) && r.inc.total===1050, r.inc.stmText.slice(0, 400));
         ctx.check('and the deduction of 50 as a credit-side خصومات تسوية line',
           /خصومات تسوية.*٥٠٫٠٠/.test(r.dec.stmText) && r.dec.total===950, r.dec.stmText.slice(0, 400));
-        ctx.check('the items figure is named a hypothetical period net after discount only, not a balance',
-          /صافي مبيعات الفترة بعد خصم افتراضي/.test(r.inc.blockText) && /\(غير مُرحَّل\)/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
+        ctx.check('one final total only, no hypothetical line (PDF11)',
+          /الإجمالي النهائي:/.test(r.inc.blockText) && !/صافي بعد خصم افتراضي/.test(r.inc.blockText), r.inc.blockText.slice(0, 400));
         ctx.check('owner order: إجمالي المغذي, نسبة الخصم, بعد الخصم, الحشري والفطري, الإجمالي النهائي = 1000',
           /إجمالي المغذي:\s*١٬٠٠٠٫٠٠.*نسبة الخصم على المغذي:\s*0%.*إجمالي المغذي بعد الخصم:\s*١٬٠٠٠٫٠٠.*الحشري والفطري:\s*٠٫٠٠.*الإجمالي النهائي:\s*١٬٠٠٠٫٠٠/.test(r.inc.blockText), r.inc.blockText.slice(0, 500));
         return { base: r.base.total, inc: r.inc.total, dec: r.dec.total, kinds: r.kinds };

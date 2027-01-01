@@ -101,6 +101,58 @@ fn stream_token() -> String {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     format!("{}-{}", t, n)
 }
+// Band C (RK02): read a backup file ONCE, hashing the same bytes that are
+// returned — the old backup_read read the whole file as text, then
+// re-read it for the fingerprint and statted it twice more.
+fn read_file_once_hash(path: &std::path::Path, cap: usize) -> Result<(String, String), String> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
+    let mut h = Sha256::new();
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
+        if n == 0 { break; }
+        if bytes.len() + n > cap {
+            return Err(format!("النسخة المقروءة أكبر من الحد المسموح ({} بايت)", cap));
+        }
+        h.update(&buf[..n]);
+        bytes.extend_from_slice(&buf[..n]);
+    }
+    let sha = h.finalize().iter().map(|b| format!("{:02x}", b)).collect();
+    let content = String::from_utf8(bytes)
+        .map_err(|_| "تعذّرت قراءة الملف: ترميز غير صالح".to_string())?;
+    Ok((content, sha))
+}
+// Band C (RK26): publish tmp -> final without ever overwriting. rename()
+// replaces an existing destination on some platforms, so the exists()
+// check before it was a race. hard_link fails atomically if the final
+// name exists; removing the tmp name then leaves exactly one file.
+fn publish_no_overwrite(tmp: &std::path::Path, final_path: &std::path::Path) -> Result<(), String> {
+    match std::fs::hard_link(tmp, final_path) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(tmp);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
+            "يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}",
+            final_path.display()
+        )),
+        Err(e) => Err(format!("تعذّر حفظ الملف: {}", e)),
+    }
+}
+// Band C (RK30): an empty/malformed expected fingerprint is a refusal,
+// never a skipped check.
+fn check_expected_sha256(expected: &str, actual: &str) -> Result<(), String> {
+    let e = expected.trim().to_lowercase();
+    if e.len() != 64 || !e.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("بصمة الملف المتوقعة فارغة أو غير صالحة — لم يُحفظ".to_string());
+    }
+    if e != actual {
+        return Err("بصمة الملف المكتوب لا تطابق محتواه — لم يُحفظ".to_string());
+    }
+    Ok(())
+}
 fn sha256_file(path: &std::path::Path) -> Result<String, String> {
     use std::io::Read;
     let mut f = std::fs::File::open(path).map_err(|e| format!("تعذّر قراءة الملف للتحقق: {}", e))?;
@@ -224,7 +276,7 @@ fn check_chunk(seq: u64, exists: bool, existing: u64, new_len: u64) -> Result<()
 const ALLOWED_STORES: &[&str] = &["clients","products","delegates","invoices","returns","adjustments",
     "financiers","finTransactions","finSettlements","suppliers","purchases","purchaseReturns",
     "expenses","expenseItems","collections","supplierPayments","commissionPayments","openings","custodyMoves","reminders",
-    "settings","license","drafts","counters","priceHistory","revocations"];
+    "settings","license","drafts","counters","priceHistory","revocations","quarantineReview","trashInvoices"]; // RK07 review store; Band E recycle bin
 
 fn check_store(store: &str) -> Result<(), String> {
     if store.trim().is_empty() {
@@ -447,8 +499,29 @@ fn lic_effective_now(rec: &serde_json::Value, now_ms: i64) -> i64 {
     }
 }
 fn b64url_decode(s: &str) -> Result<Vec<u8>, String> {
+    // Band E RK24: strict canonical base64url — url alphabet only, no padding,
+    // no whitespace/foreign characters, length %4 != 1, zero trailing bits.
+    if s.is_empty() || s.len() % 4 == 1
+        || !s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+        return Err("base64url غير صالح".to_string());
+    }
     let std_alphabet: String = s.chars().map(|c| match c { '-' => '+', '_' => '/', _ => c }).collect();
-    b64_decode(&std_alphabet)
+    let out = b64_decode(&std_alphabet)?;
+    // canonical check: re-encoding must reproduce the input exactly
+    const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut re = String::new();
+    for chunk in out.chunks(3) {
+        let n = chunk.len();
+        let v = ((chunk[0] as u32) << 16)
+            | if n > 1 { (chunk[1] as u32) << 8 } else { 0 }
+            | if n > 2 { chunk[2] as u32 } else { 0 };
+        re.push(ALPHA[(v >> 18) as usize & 63] as char);
+        re.push(ALPHA[(v >> 12) as usize & 63] as char);
+        if n > 1 { re.push(ALPHA[(v >> 6) as usize & 63] as char); }
+        if n > 2 { re.push(ALPHA[v as usize & 63] as char); }
+    }
+    if re != s { return Err("base64url غير قياسي".to_string()); }
+    Ok(out)
 }
 // Days from civil date (Howard Hinnant's algorithm), no chrono dependency.
 fn lic_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -805,6 +878,7 @@ fn lic_gate_evaluate(
 // for activation, matching the JS lock.
 const LIC_SETTINGS_ALLOWLIST: &[&str] = &[
     "loginFails", "loginLockUntil", "pwFails", "pwLockUntil",
+    "profitRecoveryFails", "profitRecoveryLockUntil", // Band E recovery lockout bookkeeping
     "updateLastCheck", "updateHighestSeen", "updateLaterVersion",
     "updateLaterUntil", "updateSkipVersion", "annLastCheck",
 ];
@@ -1531,6 +1605,16 @@ fn binary_save_kind(filename: &str, bytes: &[u8]) -> Result<&'static str, String
         }
         return Ok("xlsx");
     }
+    if lower.ends_with(".png") {
+        // WhatsApp invoice image: PNG magic + IEND tail must agree.
+        let magic: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        let tail_start = bytes.len().saturating_sub(64);
+        let has_iend = bytes[tail_start..].windows(4).any(|w| w == b"IEND");
+        if bytes.len() < 16 || bytes[0..8] != magic || !has_iend {
+            return Err("محتوى صورة PNG غير صالح — لم يُكتب شيء".to_string());
+        }
+        return Ok("png");
+    }
     if lower.ends_with(".pdf") {
         let tail_start = bytes.len().saturating_sub(1024);
         let has_eof = bytes[tail_start..].windows(5).any(|w| w == b"%%EOF");
@@ -1539,7 +1623,7 @@ fn binary_save_kind(filename: &str, bytes: &[u8]) -> Result<&'static str, String
         }
         return Ok("pdf");
     }
-    Err("الحفظ الثنائي لملفات Excel ‏(.xlsx) أو PDF ‏(.pdf) فقط".to_string())
+    Err("الحفظ الثنائي لملفات Excel ‏(.xlsx) أو PDF ‏(.pdf) أو صورة ‏(.png) فقط".to_string())
 }
 
 #[tauri::command]
@@ -1614,6 +1698,12 @@ fn apply_pragmas(conn: &Connection) -> Result<String, String> {
 // R-085: قراءة المخزن بترتيب محدّد. بلا ORDER BY كان ترتيب الصفوف يعتمد على الخطة، فلا يضمن أحد
 // أن نفس الاستعلام يُرجع نفس الترتيب مرتين.
 fn kv_rows_ordered(conn: &Connection, store: &str) -> Result<Vec<String>, String> {
+    // Band C (RK03): refuse from the aggregate BEFORE loading rows into
+    // memory — the old loop allocated up to the 256MiB cap, then failed.
+    let total_bytes: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(length(CAST(data AS BLOB))),0) FROM kv_store WHERE store = ?1",
+        params![store], |r| r.get(0)).map_err(|e| e.to_string())?;
+    check_total_bytes("حجم بيانات المخزن المرجعة", total_bytes.max(0) as usize, MAX_TOTAL_BYTES)?;
     let mut stmt = conn
         .prepare("SELECT data FROM kv_store WHERE store = ?1 ORDER BY id")
         .map_err(|e| e.to_string())?;
@@ -1639,6 +1729,46 @@ fn kv_get_all(state: State<DbState>, store: String) -> Result<Vec<String>, Strin
         .lock()
         .map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
     kv_rows_ordered(&conn, &store)
+}
+
+// Band C (RK03): paged form of kv_get_all — keyset pages with a byte
+// budget (same bounds as kv_raw_rows_page), so a store of any size is read
+// in bounded pieces instead of one whole-store Vec. kv_get_all itself
+// keeps its hard cap and now refuses before allocating (above).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct KvPage {
+    rows: Vec<String>,
+    next_after: Option<String>,
+    done: bool,
+}
+fn kv_get_all_page_conn(conn: &Connection, store: &str, after_id: Option<&str>, limit: usize) -> Result<KvPage, String> {
+    check_store(store)?;
+    let limit = limit.clamp(1, MAX_PAGE_ROWS);
+    let after = after_id.unwrap_or("");
+    let mut stmt = conn.prepare(
+        "SELECT id, data FROM kv_store WHERE store = ?1 AND id > ?2 ORDER BY id LIMIT ?3")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![store, after, (limit + 1) as i64], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    }).map_err(|e| e.to_string())?;
+    let mut out: Vec<String> = Vec::new();
+    let mut total = 0usize;
+    let mut more = false;
+    let mut last_id: Option<String> = None;
+    for r in rows {
+        let (id, v) = r.map_err(|e| e.to_string())?;
+        if out.len() >= limit || (!out.is_empty() && total + v.len() > MAX_PAGE_BYTES) { more = true; break; }
+        total += v.len();
+        last_id = Some(id);
+        out.push(v);
+    }
+    Ok(KvPage { done: !more, next_after: if more { last_id } else { None }, rows: out })
+}
+#[tauri::command]
+fn kv_get_all_page(state: State<DbState>, store: String, after_id: Option<String>, limit: usize) -> Result<KvPage, String> {
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    kv_get_all_page_conn(&conn, &store, after_id.as_deref(), limit)
 }
 
 // B1/R-005: kv_clear removed — no UI caller, and a whole-store wipe must never be one invoke away.
@@ -1726,6 +1856,7 @@ fn ensure_perf_indexes(conn: &Connection) -> Result<(), String> {
         ("idx_doc_ret_delegate3", "store, doc_valid, doc_delegate, doc_date DESC"),
         ("idx_doc_ret_search3", "store, doc_valid, doc_reason, doc_manual_ref, doc_num, doc_client, doc_delegate, doc_date, doc_route, doc_total, doc_cash"),
         ("idx_doc_num3", "store, doc_valid, doc_num"),
+        ("idx_doc_store_date3", "store, doc_valid, doc_date"),
         ("idx_doc_docnum3", "store, doc_valid, doc_docnum"),
     ];
     for (name, cols) in idx {
@@ -1992,17 +2123,19 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
     // field that is present but not a JSON number refuses the aggregate;
     // rebuildAllBalances then falls back to the original computation —
     // speed never decides a balance.
+    // Band C (PDF28): stop at the first bad row (EXISTS/LIMIT 1) instead of
+    // counting every bad row in all five stores on every call.
     let bad: i64 = conn.query_row(
-        "WITH v AS MATERIALIZED (SELECT store,data FROM kv_store WHERE json_valid(data)) SELECT COUNT(*) FROM v WHERE ( \
+        "SELECT EXISTS(SELECT 1 FROM kv_store WHERE json_valid(data) AND ( \
            (store='invoices' AND (json_type(data,'$.net') NOT IN ('integer','real') AND json_type(data,'$.net') IS NOT NULL \
                                OR json_type(data,'$.paid') NOT IN ('integer','real') AND json_type(data,'$.paid') IS NOT NULL)) \
         OR (store='returns' AND (json_type(data,'$.total') NOT IN ('integer','real') AND json_type(data,'$.total') IS NOT NULL \
                                OR json_type(data,'$.cashRefunded') NOT IN ('integer','real') AND json_type(data,'$.cashRefunded') IS NOT NULL)) \
         OR (store IN ('adjustments','collections','openings') \
-            AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL))",
+            AND json_type(data,'$.amount') NOT IN ('integer','real') AND json_type(data,'$.amount') IS NOT NULL)))",
         [], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad > 0 {
-        return Err(format!("مبالغ غير رقمية في {} سجل — الحساب الأصلي في الواجهة", bad));
+        return Err("مبالغ غير رقمية في سجل على الأقل — الحساب الأصلي في الواجهة".to_string());
     }
     let money = |field: &str| format!("ROUND(COALESCE({},0),2)", jn(field));
     let ret_net = format!(
@@ -2010,9 +2143,13 @@ fn kv_balance_totals_conn(conn: &Connection) -> Result<Vec<BalanceRow>, String> 
         t = money("total"),
         c = money("cashRefunded")
     );
+    // RK06: mirror adjNet exactly — unknown kind / unknown reversal origin
+    // / legacyKindUnknown moves no balance, never invented as deduct.
     let adj_net = format!(
-        "(CASE WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} ELSE {v} END) \
-          WHEN {k} = 'increase' THEN -{v} ELSE {v} END)",
+        "(CASE WHEN {lk} = '1' THEN 0 \
+          WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} WHEN {rk} IN ('deduct','discount') THEN {v} ELSE 0 END) \
+          WHEN {k} = 'increase' THEN -{v} WHEN {k} IN ('deduct','discount') THEN {v} ELSE 0 END)",
+        lk = jt("legacyKindUnknown"),
         k = jt("kind"),
         rk = jt("reversalOrigKind"),
         v = money("amount")
@@ -2100,9 +2237,12 @@ fn sql_ret_net() -> String {
     )
 }
 fn sql_adj_net() -> String {
+    // RK06: mirror adjNet exactly — unknown kind moves no balance.
     format!(
-        "(CASE WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} ELSE {v} END) \
-          WHEN {k} = 'increase' THEN -{v} ELSE {v} END)",
+        "(CASE WHEN {lk} = '1' THEN 0 \
+          WHEN {k} = 'reversal' THEN (CASE WHEN {rk} = 'increase' THEN -{v} WHEN {rk} IN ('deduct','discount') THEN {v} ELSE 0 END) \
+          WHEN {k} = 'increase' THEN -{v} WHEN {k} IN ('deduct','discount') THEN {v} ELSE 0 END)",
+        lk = jt("legacyKindUnknown"),
         k = jt("kind"),
         rk = jt("reversalOrigKind"),
         v = sql_money("amount")
@@ -2112,20 +2252,54 @@ fn sql_adj_net() -> String {
 // number (the frontend n2 reads string/Arabic-digit amounts exactly; SQL
 // CAST would not), or an id is text SQL cannot key identically to acctKey.
 fn refuse_non_numeric(conn: &Connection, checks: &[(&str, &[&str])]) -> Result<(), String> {
+    refuse_non_numeric_window(conn, checks, None)
+}
+// Band C (PDF28): one combined EXISTS/LIMIT-1 scan per store (was one full
+// COUNT scan per field), optionally bounded to a doc_date window when the
+// aggregate it guards only reads that window.
+fn refuse_non_numeric_window(
+    conn: &Connection,
+    checks: &[(&str, &[&str])],
+    window: Option<(&str, &str)>,
+) -> Result<(), String> {
     for (store, fields) in checks {
-        for f in *fields {
-            let sql = format!(
-                "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND json_valid(data) \
-                 AND json_type(data,'$.{}') IS NOT NULL \
-                 AND json_type(data,'$.{}') NOT IN ('integer','real')",
-                f, f
-            );
-            let bad: i64 = conn
-                .query_row(&sql, params![store], |r| r.get(0))
-                .map_err(|e| e.to_string())?;
-            if bad > 0 {
-                return Err(format!("قيم غير رقمية في {}.{} — الحساب الأصلي في الواجهة", store, f));
+        let conds: Vec<String> = fields
+            .iter()
+            .map(|f| format!(
+                "(json_type(data,'$.{f}') IS NOT NULL AND json_type(data,'$.{f}') NOT IN ('integer','real'))",
+                f = f
+            ))
+            .collect();
+        let (sql, bad) = match window {
+            Some((from, to)) => {
+                let sql = format!(
+                    "SELECT EXISTS(SELECT 1 FROM kv_store WHERE store=?1 AND doc_valid=1 \
+                     AND doc_date>=?2 AND doc_date<=?3 AND ({}))",
+                    conds.join(" OR ")
+                );
+                let bad: i64 = conn
+                    .query_row(&sql, params![store, from, to], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
+                (sql, bad)
             }
+            None => {
+                let sql = format!(
+                    "SELECT EXISTS(SELECT 1 FROM kv_store WHERE store=?1 AND json_valid(data) AND ({}))",
+                    conds.join(" OR ")
+                );
+                let bad: i64 = conn
+                    .query_row(&sql, params![store], |r| r.get(0))
+                    .map_err(|e| e.to_string())?;
+                (sql, bad)
+            }
+        };
+        let _ = sql;
+        if bad > 0 {
+            return Err(format!(
+                "قيم غير رقمية في {}.{} — الحساب الأصلي في الواجهة",
+                store,
+                fields.join("/")
+            ));
         }
     }
     Ok(())
@@ -2145,7 +2319,7 @@ fn refuse_odd_ids(conn: &Connection, checks: &[(&str, &str)]) -> Result<(), Stri
             f = f
         );
         let bad: i64 = conn
-            .query_row(&sql, params![store], |r| r.get(0))
+            .query_row(&format!("SELECT EXISTS({})", sql.replace("SELECT COUNT(*)", "SELECT 1")), params![store], |r| r.get(0))
             .map_err(|e| e.to_string())?;
         if bad > 0 {
             return Err(format!("معرّفات قديمة في {}.{} — الحساب الأصلي في الواجهة", store, f));
@@ -2185,9 +2359,23 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
     // which reads DD-MM-YYYY exactly.
     let from = req.days.first().cloned().unwrap_or_else(|| req.today.clone());
     let from = if req.month_start < from { req.month_start.clone() } else { from };
+    // Band C (PDF28): bounded refusal scan. The old COUNT walked every row
+    // of five stores on every dashboard open despite the window comment.
+    // A non-ISO date only matters here if the frontend isoDate() would
+    // place it inside the visible window (DD-MM-YYYY form), or it is not
+    // plain digits/dashes at all (Arabic digits etc., which isoDate reads
+    // but SQL cannot place). Garbage/old non-ISO dates are excluded by
+    // both sides identically, so they no longer force the slow fallback.
     let bad_dates: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM kv_store WHERE store IN ('invoices','returns','collections','adjustments','openings')            AND doc_valid=1 AND doc_date IS NOT NULL            AND doc_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'",
-        [], |r| r.get(0)).map_err(|e| e.to_string())?;
+        "SELECT EXISTS(SELECT 1 FROM kv_store \
+          WHERE store IN ('invoices','returns','collections','adjustments','openings') \
+            AND doc_valid=1 AND doc_date IS NOT NULL \
+            AND doc_date NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' \
+            AND (doc_date GLOB '*[^0-9-]*' \
+                 OR (doc_date GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]' \
+                     AND substr(doc_date,7,4)||'-'||substr(doc_date,4,2)||'-'||substr(doc_date,1,2) >= ?1 \
+                     AND substr(doc_date,7,4)||'-'||substr(doc_date,4,2)||'-'||substr(doc_date,1,2) <= ?2)))",
+        params![from, req.today], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad_dates > 0 {
         return Err("تواريخ قديمة الصيغة — الحساب الأصلي في الواجهة".to_string());
     }
@@ -2213,8 +2401,8 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
                 .to_string(),
         );
         let sql = format!(
-            "SELECT COUNT(*) FROM kv_store WHERE store=?1 AND doc_valid=1 \
-               AND doc_date>=?2 AND doc_date<=?3 AND ({})",
+            "SELECT EXISTS(SELECT 1 FROM kv_store WHERE store=?1 AND doc_valid=1 \
+               AND doc_date>=?2 AND doc_date<=?3 AND ({}))",
             conds.join(" OR ")
         );
         let bad: i64 = conn
@@ -2372,9 +2560,13 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
         }));
     }
     // Top products this month: acctProductLedger rows with lines.
-    refuse_non_numeric(conn, &[("invoices", &["net"]), ("returns", &["total"])])?;
+    refuse_non_numeric_window(
+        conn,
+        &[("invoices", &["net"]), ("returns", &["total"])],
+        Some((&req.month_start, &req.today)),
+    )?;
     let bad_lines: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM kv_store, json_each(kv_store.data,'$.items') AS it \
+        "SELECT EXISTS(SELECT 1 FROM kv_store, json_each(kv_store.data,'$.items') AS it \
          WHERE kv_store.store IN ('invoices','returns') AND json_valid(kv_store.data) \
            AND kv_store.doc_date >= ?1 AND kv_store.doc_date <= ?2 \
            AND json_type(kv_store.data,'$.items')='array' \
@@ -2383,7 +2575,7 @@ fn kv_dashboard_conn(conn: &Connection, req: &DashboardReq) -> Result<DashboardO
              OR (json_type(it.value,'$.total') IS NOT NULL AND json_type(it.value,'$.total') NOT IN ('integer','real')) \
              OR (json_type(it.value,'$.qty') IN ('integer','real') AND ABS(CAST(json_extract(it.value,'$.qty') AS REAL)-ROUND(CAST(json_extract(it.value,'$.qty') AS REAL),2))>0.000000001) OR (json_type(it.value,'$.prodId')='text' \
                  AND CAST(json_extract(it.value,'$.prodId') AS TEXT) <> '' \
-                 AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*'))",
+                 AND CAST(json_extract(it.value,'$.prodId') AS TEXT) GLOB '*[^A-Za-z0-9._-]*')))",
         params![req.month_start, req.today], |r| r.get(0)).map_err(|e| e.to_string())?;
     if bad_lines > 0 {
         return Err("بنود غير رقمية — الحساب الأصلي في الواجهة".to_string());
@@ -3950,12 +4142,34 @@ fn update_verify_signature(signed_text: &str, signature_b64: &str) -> Result<(),
     key.verify(signed_text.as_bytes(), &Signature::from_bytes(&sig_arr))
         .map_err(|_| "توقيع التحديث لا يطابق المفتاح العام — رُفض التثبيت".to_string())
 }
+// Band E RK27: Rust itself refuses an update that is not NEWER than the
+// running build — the page's version comparison is no longer the only gate.
+// Signed text: rikaz-update-v1\n<version>\n<sha256>\n<size>\n<url>[\n<issuedAt>]
+fn update_signed_version_newer(signed_text: &str, current: &str) -> bool {
+    let mut lines = signed_text.lines();
+    if lines.next() != Some("rikaz-update-v1") { return false; }
+    let parse = |v: &str| -> Option<(u64, u64, u64)> {
+        let mut it = v.trim().split('.');
+        let a: u64 = it.next()?.parse().ok()?;
+        let b: u64 = it.next()?.parse().ok()?;
+        let c: u64 = it.next()?.parse().ok()?;
+        if it.next().is_some() { return None; }
+        Some((a, b, c))
+    };
+    match (lines.next().and_then(parse), parse(current)) {
+        (Some(new), Some(cur)) => new > cur,
+        _ => false,
+    }
+}
 #[tauri::command]
 fn update_verify_sha256(app: tauri::AppHandle, path: String, signed_text: String, signature: String, expected_sha256: String) -> Result<String, String> {
     check_len("النص الموقّع", signed_text.len(), MAX_SIGNED_TEXT)?;
     check_len("التوقيع", signature.len(), MAX_SIGNATURE_B64)?;
     check_len("البصمة المتوقعة", expected_sha256.len(), MAX_EXPECTED_SHA)?;
     update_verify_signature(&signed_text, &signature)?;
+    if !update_signed_version_newer(&signed_text, env!("CARGO_PKG_VERSION")) {
+        return Err("إصدار التحديث ليس أحدث من الإصدار الحالي — رُفض".to_string());
+    }
     let p = update_path_checked(&app, &path)?;
     let digest = sha256_file(&p)?;
     if digest != expected_sha256.trim().to_lowercase() {
@@ -4913,8 +5127,33 @@ fn wipe_app_files_in(dir: &std::path::Path) -> WipeFilesResult {
     }
     WipeFilesResult { deleted, errors }
 }
+// Band E RK28: wipe_app_files needs a one-time confirmation token issued by
+// wipe_confirm_token (called only inside the page's double-confirmed wipe)
+// and consumed on use — a stray/direct call without the token deletes nothing.
+struct WipeToken(Mutex<Option<String>>);
 #[tauri::command]
-fn wipe_app_files(app_dir: State<AppDir>) -> WipeFilesResult {
+fn wipe_confirm_token(state: State<WipeToken>) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    let mut h = Sha256::new();
+    h.update(now.to_le_bytes());
+    h.update(std::process::id().to_le_bytes());
+    let token = format!("{:x}", h.finalize());
+    if let Ok(mut g) = state.0.lock() { *g = Some(token.clone()); }
+    token
+}
+#[tauri::command]
+fn wipe_app_files(app_dir: State<AppDir>, state: State<WipeToken>, token: String) -> WipeFilesResult {
+    let mut ok = false;
+    if let Ok(mut g) = state.0.lock() {
+        ok = g.as_deref() == Some(token.as_str()) && !token.is_empty();
+        if ok { *g = None; } // one-time: consumed even on success path
+    }
+    if !ok {
+        return WipeFilesResult { deleted: vec![],
+            errors: vec!["رمز تأكيد المسح غير صالح — لم يُمسح شيء".to_string()] };
+    }
     wipe_app_files_in(&app_dir.0)
 }
 
@@ -5115,6 +5354,7 @@ fn heavy_startup(handle: &tauri::AppHandle) {
             handle.manage(UpdatesDir(updates));
             handle.manage(AppDir(app_dir.clone()));
             handle.manage(UpdateVerified(std::sync::Mutex::new(None)));
+            handle.manage(WipeToken(Mutex::new(None)));
 }
 
 // C-03: a panic must leave a named crash log, not a silent disappearance.
@@ -5230,13 +5470,13 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            kv_get, kv_put, kv_delete, kv_get_all, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
+            kv_get, kv_put, kv_delete, kv_get_all, kv_get_all_page, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
             backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk,
             update_temp_file, update_write_chunk, update_abort, update_verify_sha256, update_cleanup, update_apply,
             hw_fingerprint, lic_anchor_read, lic_anchor_write, clipboard_write_text, startup_status, frontend_ready, revocation_apply, open_whatsapp, reveal_saved_file,
-            wipe_app_files, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
+            wipe_app_files, wipe_confirm_token, assistant_pack_status, assistant_pack_begin, assistant_pack_truncate, assistant_pack_write_chunk, assistant_pack_finalize, assistant_pack_infer
         ])
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| fail_startup(&std::env::temp_dir(), &format!("تعذّر تشغيل التطبيق: {}", e)));
@@ -5307,6 +5547,11 @@ fn kv_raw_rows(state: State<DbState>, store: String) -> Result<Vec<RawRow>, Stri
         .0
         .lock()
         .map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    // RK03: same pre-allocation aggregate refusal as kv_rows_ordered.
+    let total_bytes: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(length(CAST(data AS BLOB))),0) FROM kv_store WHERE store = ?1",
+        params![store], |r| r.get(0)).map_err(|e| e.to_string())?;
+    check_total_bytes("حجم الصفوف الخام المرجعة", total_bytes.max(0) as usize, MAX_TOTAL_BYTES)?;
     let mut stmt = conn
         .prepare("SELECT id, data FROM kv_store WHERE store = ?1 ORDER BY id")
         .map_err(|e| e.to_string())?;
@@ -5561,7 +5806,12 @@ fn backup_write(state: State<BackupDir>, dir: String, filename: String, content:
         let _ = std::fs::remove_file(&tmp_path);
         return Err("لم يُكتب الملف كاملاً".to_string());
     }
-    std::fs::rename(&tmp_path, &final_path).map_err(|e| format!("تعذّر حفظ الملف: {}", e))?;
+    // RK26: atomic no-overwrite publish (the exists() check above is only
+    // an early message; hard_link is the actual guarantee).
+    if let Err(e) = publish_no_overwrite(&tmp_path, &final_path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(e);
+    }
     sync_dir(&d);
     // E29: قراءة عكسية + بصمة تُرجع للواجهة
     let sha = sha256_file(&final_path)?;
@@ -5619,12 +5869,11 @@ fn backup_read(state: State<BackupDir>, dir: String, filename: String) -> Result
     if !p.is_file() {
         return Err(format!("الملف غير موجود: {}", filename));
     }
+    // RK02: one metadata size check, one read, fingerprint of the same bytes.
     let meta_len = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
     check_file_bytes(meta_len as usize, MAX_BACKUP_BYTES, "النسخة المقروءة")?;
-    let content = std::fs::read_to_string(&p).map_err(|e| format!("تعذّرت قراءة الملف: {}", e))?;
-    check_file_bytes(content.len(), MAX_BACKUP_BYTES, "النسخة المقروءة")?;
-    let bytes = std::fs::metadata(&p).map_err(|e| format!("تعذّر فحص الملف: {}", e))?.len();
-    let sha256 = sha256_file(&p)?;
+    let (content, sha256) = read_file_once_hash(&p, MAX_BACKUP_BYTES)?;
+    let bytes = content.len() as u64;
     Ok(FileReadResult { content, bytes, sha256 })
 }
 
@@ -5759,8 +6008,9 @@ fn stream_write_finish(sessions: State<StreamWriteState>, token: String, expecte
         return Err(fail(&sess, format!("حجم الملف المكتوب لا يطابق المتوقع ({} / {}) — لم يُحفظ", sess.bytes, expected_bytes)));
     }
     let sha: String = sess.hasher.clone().finalize().iter().map(|b| format!("{:02x}", b)).collect();
-    if !expected_sha256.is_empty() && sha != expected_sha256.to_lowercase() {
-        return Err(fail(&sess, "بصمة الملف المكتوب لا تطابق محتواه — لم يُحفظ".to_string()));
+    // RK30: empty expected fingerprint refuses, never skips the check.
+    if let Err(e) = check_expected_sha256(&expected_sha256, &sha) {
+        return Err(fail(&sess, e));
     }
     {
         let f = std::fs::OpenOptions::new().write(true).open(&sess.tmp)
@@ -5771,11 +6021,14 @@ fn stream_write_finish(sessions: State<StreamWriteState>, token: String, expecte
     if written != sess.bytes {
         return Err(fail(&sess, "لم يُكتب الملف كاملاً".to_string()));
     }
-    if sess.no_overwrite && sess.final_path.exists() {
-        return Err(fail(&sess, format!("يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}", sess.final_path.display())));
+    if sess.no_overwrite {
+        // RK26: atomic no-overwrite publish, no exists()-then-rename race.
+        publish_no_overwrite(&sess.tmp, &sess.final_path)
+            .map_err(|e| fail(&sess, e))?;
+    } else {
+        std::fs::rename(&sess.tmp, &sess.final_path)
+            .map_err(|e| fail(&sess, format!("تعذّر حفظ الملف: {}", e)))?;
     }
-    std::fs::rename(&sess.tmp, &sess.final_path)
-        .map_err(|e| fail(&sess, format!("تعذّر حفظ الملف: {}", e)))?;
     if let Some(parent) = sess.final_path.parent() { sync_dir(parent); }
     let disk_sha = sha256_file(&sess.final_path)?;
     if disk_sha != sha {
@@ -5952,6 +6205,62 @@ mod tests {
         )
         .unwrap();
         assert!(kv_dashboard_conn(&conn, &req).is_err());
+    }
+
+    // Band C: RK02/RK03/RK26/RK30 helpers, worked numbers.
+    #[test]
+    fn band_c_backup_read_once_publish_and_hash_gate() {
+        let dir = temp_dir_for("bandc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("rikaz_auto_backup_2026-12-27.json");
+        std::fs::write(&f, "{\"a\":1}").unwrap();
+        let (content, sha) = read_file_once_hash(&f, 1024).unwrap();
+        assert_eq!(content, "{\"a\":1}");
+        assert_eq!(sha, sha256_file(&f).unwrap());
+        assert!(read_file_once_hash(&f, 3).is_err()); // cap enforced while reading
+        // RK30: empty / malformed expected hash refuses, never skips
+        assert!(check_expected_sha256("", &sha).is_err());
+        assert!(check_expected_sha256("xyz", &sha).is_err());
+        assert!(check_expected_sha256(&"0".repeat(64), &sha).is_err());
+        assert!(check_expected_sha256(&sha, &sha).is_ok());
+        // RK26: publish never overwrites an existing final file
+        let tmp = dir.join("new.tmp");
+        std::fs::write(&tmp, "new").unwrap();
+        assert!(publish_no_overwrite(&tmp, &f).is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"a\":1}");
+        let fin = dir.join("rikaz_auto_backup_2026-12-28.json");
+        publish_no_overwrite(&tmp, &fin).unwrap();
+        assert_eq!(std::fs::read_to_string(&fin).unwrap(), "new");
+        assert!(!tmp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn band_c_kv_get_all_page_bounds() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE kv_store(store TEXT,id TEXT,data TEXT,PRIMARY KEY(store,id));",
+        )
+        .unwrap();
+        for i in 1..=5 {
+            conn.execute(
+                "INSERT INTO kv_store VALUES('invoices',?1,?2)",
+                rusqlite::params![i.to_string(), format!("{{\"id\":{}}}", i)],
+            )
+            .unwrap();
+        }
+        let page1 = kv_get_all_page_conn(&conn, "invoices", None, 2).unwrap();
+        assert_eq!(page1.rows.len(), 2);
+        assert!(!page1.done);
+        let page2 = kv_get_all_page_conn(&conn, "invoices", page1.next_after.as_deref(), 2).unwrap();
+        assert_eq!(page2.rows.len(), 2);
+        let page3 = kv_get_all_page_conn(&conn, "invoices", page2.next_after.as_deref(), 2).unwrap();
+        assert_eq!(page3.rows.len(), 1);
+        assert!(page3.done);
+        // limit is clamped, never unbounded
+        let all = kv_get_all_page_conn(&conn, "invoices", None, usize::MAX).unwrap();
+        assert_eq!(all.rows.len(), 5);
+        assert!(all.done);
     }
 
     #[test]
@@ -6720,6 +7029,21 @@ mod tests {
     }
 
     #[test]
+    fn band_e_b64url_strict_and_update_version() {
+        // RK24: padding, std alphabet, foreign chars, len%4==1, non-canonical
+        for bad in ["aGVsbG8=", "ab+c", "ab/c", "abc!", "a", "-_9", "aGVs bG8"] {
+            assert!(b64url_decode(bad).is_err(), "{}", bad);
+        }
+        assert_eq!(b64url_decode("-_8").unwrap(), vec![0xfb, 0xff]);
+        // RK27: only strictly newer signed versions pass
+        assert!(update_signed_version_newer("rikaz-update-v1\n1.3.49\nx", "1.3.48"));
+        assert!(!update_signed_version_newer("rikaz-update-v1\n1.3.48\nx", "1.3.48"));
+        assert!(!update_signed_version_newer("rikaz-update-v1\n1.3.47\nx", "1.3.48"));
+        assert!(!update_signed_version_newer("bogus\n9.9.9\nx", "1.3.48"));
+        assert!(!update_signed_version_newer("rikaz-update-v1\n1.3\nx", "1.3.48"));
+    }
+
+    #[test]
     fn lic_transition_immutables_and_forged_cache() {
         let old = lic_test_rec(serde_json::json!({}));
         // trialStart forward is clamped to the stored start.
@@ -6875,6 +7199,10 @@ mod tests {
         assert!(binary_save_kind("تقرير.xlsx", b"%PDF-1.4\n%%EOF\n").is_err());
         assert!(binary_save_kind("كشف حساب.pdf", b"%PDF-1.4 no eof").is_err());
         assert!(binary_save_kind("ملف.txt", b"%PDF-1.4\n%%EOF\n").is_err());
+        let png: &[u8] = b"\x89PNG\r\n\x1a\n....IEND....";
+        assert_eq!(binary_save_kind("فاتورة.png", png).unwrap(), "png");
+        assert!(binary_save_kind("فاتورة.png", b"%PDF-1.4\n%%EOF\n").is_err());
+        assert!(binary_save_kind("فاتورة.pdf", png).is_err());
         assert!(reveal_path_allowed("C:\\Reports\\كشف حساب.txt").is_err());
         assert!(reveal_path_allowed("C:\\Reports\\غير موجود.pdf").is_err());
     }

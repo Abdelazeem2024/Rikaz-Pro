@@ -2,3 +2,15 @@ body{font-family:sans-serif;background:#060f0b;color:#e8f5ef;display:flex;flex-d
 h1{color:#2dd885;margin:0}.bar{width:260px;height:8px;background:#112219;border-radius:4px;overflow:hidden}
 .bar i{display:block;height:100%;width:40%;background:#2dd885;animation:m 1.2s ease-in-out infinite alternate}
 @keyframes m{from{margin-right:0}to{margin-right:60%}}
+
+.rk-load-svg{width:170px;height:170px;overflow:visible}
+@keyframes rk-bounce{0%,100%{translate:0 36px}50%{translate:0 46px}}
+@keyframes rk-bounce2{0%,100%{translate:0 46px}50%{translate:0 56px}}
+@keyframes rk-umbral{0%{stop-color:#d3a5102e}50%{stop-color:rgba(211,165,16,.519)}100%{stop-color:#d3a5102e}}
+@keyframes rk-partciles{0%,100%{translate:0 16px}50%{translate:0 6px}}
+.rk-particles{animation:rk-partciles 4s ease-in-out infinite}
+.rk-animated-stop{animation:rk-umbral 4s infinite;stop-color:#d3a51054}
+.rk-stop-a{stop-color:#1e2026}.rk-stop-b{stop-color:#414750}.rk-stop-c{stop-color:#d3a51000}
+.rk-bounce{animation:rk-bounce 4s ease-in-out infinite;translate:0 36px}
+.rk-bounce2{animation:rk-bounce2 4s ease-in-out infinite;translate:0 46px;animation-delay:.5s}
+@media (prefers-reduced-motion:reduce){.rk-particles,.rk-animated-stop,.rk-bounce,.rk-bounce2,.bar i{animation:none}}
