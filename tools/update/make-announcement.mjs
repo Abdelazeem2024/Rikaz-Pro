@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 // tools/update/make-announcement.mjs — يبني ملف الإعلانات الموقّع محليًا.
+// Owner 2027-01-02: Rikaz is UPDATES ONLY. With the real deploy-target.json
+// (no announceHosts/announcePublicKey) this tool refuses by name and writes
+// nothing — the shipped app would never fetch announcements.json. It only
+// runs against a target that fully registers an announcement channel.
 //   node tools/update/make-announcement.mjs --key-file C:\keys\rikaz-announce-key.pem \
 //     --id new-product-1 --title "منتج جديد" --body "النص الكامل" \
 //     --image-url https://HOST/ann-new-product-1.png --out announcements.json
@@ -73,7 +77,7 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
 // The app only allows image hosts equal to the announce/feed URL hosts, so
 // the image belongs on the announcements host itself.
 {
-  let registered = '', hosts = [];
+  let registered = '', hosts = [], annHosts = [];
   try {
     const _dtPath = (args['deploy-target'] && args['deploy-target'] !== true)
       ? String(args['deploy-target'])
@@ -83,6 +87,7 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
     // note47: same rule as the program (annAllowedHosts): image host must
     // be the announce/feed host. Registered hosts + any announce/feed URL
     // hosts in the target all count; nothing registered = no image allowed.
+    annHosts = (t.announceHosts || []).map((h) => String(h).toLowerCase()).filter(Boolean);
     hosts = [...(t.announceHosts || []), ...(t.feedHosts || [])]
       .map((h) => String(h).toLowerCase()).filter(Boolean);
     for (const u of [t.announceUrl, t.feedUrl]) {
@@ -90,6 +95,9 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
         if (h && !hosts.includes(h)) hosts.push(h); } catch (e) {}
     }
   } catch (e) {}
+  if (!registered || !annHosts.length) {
+    die('updates-only: لا قناة إعلانات مسجّلة في deploy-target.json (announceHosts + announcePublicKey) — ريكاز تحديثات فقط بقرار المالك 2027-01-02، والبرنامج لن يجلب announcements.json. لم يُكتب أي ملف');
+  }
   const { key: _k } = loadPrivateKey({ keyFile: String(args['key-file']) });
   if (registered && registered !== publicKeyRawB64(_k)) {
     die('المفتاح العام المشتق من مفتاح الإعلانات لا يطابق المسجّل في deploy-target.json — لم يُكتب أي ملف');
@@ -99,9 +107,6 @@ items = [item, ...items].slice(0, 2);   // آخر إعلانين فقط
     const host = new URL(it.imageUrl).hostname.toLowerCase();
     if (!hosts.length) die('إعلان «' + it.id + '» له صورة على «' + host + '» ولا مضيف إعلانات مسجّل في deploy-target.json — سجّل announceHosts أولًا، البرنامج سيرفض صورة على مضيف غير مضيف الإعلانات. لم يُكتب أي ملف');
     if (!hosts.includes(host)) die('مضيف صورة الإعلان «' + host + '» ليس من مضيفي الإعلانات المسجّلين — الصورة على مضيف announcements.json نفسه. لم يُكتب أي ملف');
-  }
-  if (!registered && !hosts.length) {
-    console.error('⚠️ deploy-target.json فارغ: لم تُفحص مطابقة مفتاح الإعلانات المسجّل — املأه قبل أول إصدار حقيقي');
   }
 }
 const canonical = 'rikaz-announce-v1\n' + items.map((it) => [

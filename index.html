@@ -12363,10 +12363,12 @@ function updateNoticeUnconfigured(){
   return true;
 }
 
-// ═══ B7/N-40: الإعلانات — ملف موقّع، صورة فوق النص، ضغط يفتح كاملًا ═══════
-// الشكل: {version:1, items:[{id,title,body,imageUrl,publishedAt}], signature}
-// التوقيع Ed25519 على annSignedText بمفتاح الإعلانات العام المحقون وقت البناء
-// (أو مفتاح التحديث إن لم يُفصل). بلا قناة مضبوطة: لا جلب ولا وعد كاذب.
+// ═══ B7/N-40: الإعلانات — معطّلة بقرار المالك 2027-01-02 (تحديثات فقط) ═══
+// بناء الإصدار لا يحقن announceUrl/announcePublicKey أبدًا (build-config يرفض
+// حضورهما باسم updates-only)، فلا جلب ولا صوت ولا عدّاد إعلانات في أي نسخة
+// موزّعة، وأي إعلان قديم محفوظ في الجرس يُمسح عند بدء التشغيل/الاستيراد
+// (annPurgeIfDisabled). الكود يبقى خاملًا قابلًا للاختبار محليًا فقط، ومفتاح
+// التحديث لا يُستخدم بديلًا عن مفتاح إعلانات أبدًا.
 const ANN_EVERY=6*60*60*1000;
 function annSignedText(items){
   return 'rikaz-announce-v1\n'+(items||[]).map(it=>[
@@ -12403,7 +12405,7 @@ function annParseFeed(obj,allowedHosts){
 }
 function annVerify(items,signature){
   try{
-    const keyB64=UPDATE_CONFIG.announcePublicKey||UPDATE_CONFIG.publicKey;
+    const keyB64=UPDATE_CONFIG.announcePublicKey; // updates-only: لا بديل بمفتاح التحديث
     if(!keyB64) return {ok:false,reason:'no-public-key'};
     const pub=RikazLicShim.Buf.from(keyB64,'base64');
     const sig=RikazLicShim.Buf.from(String(signature||''),'base64');
@@ -12454,6 +12456,14 @@ async function annCheck(reason){
     try{ await settingsPatch({annLastCheck:Date.now()}); }catch(e){}
     return {status:'ok',count:items.length};
   } finally { _annBusy=false; }
+}
+function annPurgeIfDisabled(){
+  if(UPDATE_CONFIG.announceUrl) return 0;
+  let removed=0;
+  for(let i=NOTIFY_LIST.length-1;i>=0;i--)
+    if(NOTIFY_LIST[i]&&NOTIFY_LIST[i].kind==='announcement'){ NOTIFY_LIST.splice(i,1); removed++; }
+  if(removed){ try{ notifyPersist(); notifyRender(); }catch(e){} }
+  return removed;
 }
 async function annTick(reason){
   if(!UPDATE_CONFIG.announceUrl) return {status:'unconfigured'};
@@ -12510,6 +12520,7 @@ async function revocationCheck(reason){
 }
 
 function updateStart(){
+  annPurgeIfDisabled(); // updates-only: إعلانات قديمة لا تبقى في الجرس
   updateNoticeUnconfigured();
   updateUiStatus('',false);
   { const au=document.getElementById('setAutoUpdate'); if(au) au.checked=C.settings.autoUpdate!==false; }
@@ -23674,7 +23685,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 7; // v7 = old Rosetta export without app field (owner 2026-12-31); v<7 still refused
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.51';
+const APP_VERSION = '1.3.52';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -25100,7 +25111,7 @@ async function importText(fileText, sourceLabel, preParsed){
     // كل مفتاح نصي في الملف يُستعاد (لا قائمة بيضاء)، بنفس السقف وفحص الشكل للمفتاحين المعروفين
     const _localRes=b1LocalApply(_localPlan,localStorage,_localSnap);
     if(_localRes.ok){ try{ localStorage.removeItem('__rikaz_pending_import__'); }catch(e){} }
-    try{ notifyLoad(); finDepositYearScan(); notifyRender(); }catch(e){} // RK33 imported notify key is the live list now; stale memory must not overwrite it
+    try{ notifyLoad(); if(typeof annPurgeIfDisabled==='function') annPurgeIfDisabled(); finDepositYearScan(); notifyRender(); }catch(e){} // RK33 imported notify key is the live list now; stale memory must not overwrite it
     if(!_localRes.ok) notifyPush({key:'import-localstate',kind:'import',sev:'err',
       title:'الإعدادات المحلية لم تُطبَّق: '+_localRes.errors.join('، '),
       detail:_localRes.rolledBack

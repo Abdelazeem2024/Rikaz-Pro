@@ -121,13 +121,15 @@ test('WhatsApp invoice ON: buttons, stored record, PNG+PDF, stale refused, no co
     assert.ok(html.includes("'"+fn+"'"),fn+' allowlisted');
 });
 
-test('update channel code ON; registration all-four or honest refusal',()=>{
+test('update channel code ON updates-only; registration update-pair or honest refusal',()=>{
   assert.ok(html.includes("const UPDATE_CONFIG=/*__UPDATE_CONFIG__*/{feedUrl:'',publicKey:'',announceUrl:'',announcePublicKey:''}"),
     'config injected at release build, never hand-edited');
   assert.ok(html.includes('updateCheckNow')||html.includes('function updateCheck'));
   const target=JSON.parse(fs.readFileSync(path.join(root,'tools/update/deploy-target.json'),'utf8'));
-  const empty=!target.feedHosts.length&&!target.announceHosts.length&&!target.publicKey&&!target.announcePublicKey;
-  const registered=target.feedHosts.length>0&&target.announceHosts.length>0&&target.publicKey&&target.announcePublicKey;
+  const announcePresent=(target.announceHosts&&target.announceHosts.length)||target.announcePublicKey;
+  assert.ok(!announcePresent,'updates-only: no announcement fields in deploy-target');
+  const empty=!target.feedHosts.length&&!target.publicKey;
+  const registered=target.feedHosts.length>0&&!!target.publicKey;
   assert.ok(empty||registered,'never half-filled');
   const checklist=fs.readFileSync(path.join(root,'docs/auto-update-activation-checklist.md'),'utf8');
   assert.ok(checklist.includes('Rikaz-Updates'),'channel host named in checklist');

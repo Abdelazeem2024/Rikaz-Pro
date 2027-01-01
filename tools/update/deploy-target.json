@@ -1,7 +1,7 @@
 {
-  "_note": "PLACEHOLDERS — owner 2027-01-01: update channel ON, register at release: host abdelazeem2024.github.io (Rikaz-Updates) + owner-generated public keys, all four together or release build refuses. Private keys NEVER here or in GitHub — signing local only.",
-  "feedHosts": [],
-  "publicKey": "",
-  "announceHosts": [],
-  "announcePublicKey": ""
+  "_note": "REGISTERED 2027-01-02 (owner-generated locally, public key only; private key stays on owner machine in two safe places, never GitHub/chat). Rikaz UPDATES ONLY, no announcements: announcement fields must stay ABSENT; any announceHosts/announcePublicKey here or RIKAZ_ANNOUNCE_* variables is a named invalid state (updates-only) and stops the release build. Feed: https://abdelazeem2024.github.io/Rikaz-Updates/manifest.json — GitHub Variables RIKAZ_UPDATE_FEED_URL + RIKAZ_UPDATE_PUBLIC_KEY must match this file exactly for a release build; until both Variables are set, manual builds stay prechannel (named registered-target-vars-missing, not for customers), and require_release refuses by that name. Signed manifest must be published at the feed before customers can update.",
+  "feedHosts": [
+    "abdelazeem2024.github.io"
+  ],
+  "publicKey": "CoQmq8iqcSY4t45PVBqBUsStxLvcPtPxUBpGevfbDP0="
 }

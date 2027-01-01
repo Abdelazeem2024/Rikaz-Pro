@@ -57,8 +57,7 @@ test('make-manifest: يكتب مانيفست بالشكل المطلوب وتو�
 
   // 1.1.97: isolate from the real registration — gate must pass empty AND registered
   const dt = path.join(dir, 'deploy-target.json');
-  fs.writeFileSync(dt, JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub,
-    announceHosts: ['updates.example.test'], announcePublicKey: pub }), 'utf8');
+  fs.writeFileSync(dt, JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub }), 'utf8');
   const r = node(['tools/update/make-manifest.mjs', '--installer', msi, '--version', NEXT_VERSION, '--feed-url', FEED, '--out-dir', dir, '--key-file', keyPath, '--deploy-target', dt]);
   assert.equal(r.status, 0, String(r.stderr));
   assert.doesNotMatch(String(r.stdout), /PRIVATE/, 'المفتاح الخاص لم يُطبع');

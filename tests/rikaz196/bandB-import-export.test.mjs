@@ -158,7 +158,7 @@ test('Muse27 localStateSkipped known; U19 inventory; RK33 notify reload; composi
   const inv2=B.b1ExportInventory(data);
   assert.deepEqual(inv2.missingStores,[]); assert.ok(inv2.extraStores.includes('quarantineReview'));
   assert.ok(inv2.localKeys.includes('rikazNotify_v1'));
-  assert.ok(html.includes('notifyLoad(); finDepositYearScan(); notifyRender();'),'imported notify becomes live list');
+  assert.ok(html.includes('notifyLoad(); if(typeof annPurgeIfDisabled===\'function\') annPurgeIfDisabled(); finDepositYearScan(); notifyRender();'),'imported notify becomes live list, stale announcements purged (updates-only)');
   assert.ok(html.includes('_importFullOk'),'composite result');
   assert.ok(html.includes('✓ نجح الاستيراد')&&html.includes('✓ نجح التصدير'),'U20 marks');
   // localState apply failure is reported, rollback attempted

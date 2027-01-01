@@ -40,6 +40,7 @@ if (args.help) {
 // 1.1.99 validate label BEFORE writing any private key
 const label = String(args.label && args.label !== true ? args.label : '').toLowerCase();
 if (label && label !== 'update' && label !== 'announce') die('--label لازم update أو announce');
+if (label === 'announce') console.error('⚠️ updates-only: ريكاز تحديثات فقط بلا إعلانات (قرار المالك 2027-01-02) — مفتاح إعلانات لن يُستخدم في أي إصدار، وبناء الإصدار يرفض RIKAZ_ANNOUNCE_*');
 const outPath = path.resolve(String(args.out && args.out !== true ? args.out : 'rikaz-update-signing-key.pem'));
 if (fs.existsSync(outPath) && !args.force) {
   die('الملف موجود بالفعل: ' + outPath + '\n   لو أردت استبداله صراحةً أضف --force، وتذكّر أن المفتاح القديم يصبح غير صالح للنسخ المثبَّتة.');

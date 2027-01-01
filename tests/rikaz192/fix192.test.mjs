@@ -27,16 +27,20 @@ const data = {
     rows: [{ name: 'سماد ورقي', qty: 6 }], deductions: [{ label: 'تلف', name: 'سماد ورقي', qty: 2 }], warnings: [] }],
 };
 
-test('channel gate: empty OR correctly registered, half-filled refused', () => {
+test('channel gate updates-only: empty OR update-registered; announce present named invalid', () => {
   const k1 = Buffer.alloc(32, 7).toString('base64');
   const k2 = Buffer.alloc(32, 9).toString('base64');
+  assert.equal(channelState({ feedHosts: [], publicKey: '' }), 'empty');
   assert.equal(channelState({ feedHosts: [], publicKey: '', announceHosts: [], announcePublicKey: '' }), 'empty');
-  assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: k1,
-    announceHosts: ['abdelazeem2024.github.io'], announcePublicKey: k2 }), 'registered');
-  assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: '', announceHosts: [], announcePublicKey: '' }), 'invalid');
-  assert.equal(channelState({ feedHosts: ['https://x.io/path'], publicKey: k1, announceHosts: ['x.io'], announcePublicKey: k2 }), 'invalid');
-  assert.equal(channelState({ feedHosts: ['x.io'], publicKey: k1, announceHosts: ['x.io'], announcePublicKey: k1 }), 'invalid', 'same key twice refused');
-  assert.equal(channelState({ feedHosts: ['x.io'], publicKey: 'AAAA', announceHosts: ['x.io'], announcePublicKey: k2 }), 'invalid');
+  assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: k1 }), 'registered');
+  assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: '' }), 'invalid');
+  assert.equal(channelState({ feedHosts: ['https://x.io/path'], publicKey: k1 }), 'invalid');
+  assert.equal(channelState({ feedHosts: ['x.io'], publicKey: 'AAAA' }), 'invalid');
+  // Announcement fields present = named invalid, even beside a valid update pair.
+  assert.equal(channelState({ feedHosts: ['x.io'], publicKey: k1, announceHosts: ['x.io'], announcePublicKey: k2 }),
+    'invalid-announcements-present');
+  assert.equal(channelState({ feedHosts: [], publicKey: '', announcePublicKey: k2 }),
+    'invalid-announcements-present');
   assertChannelState(assert, JSON.parse(read('tools/update/deploy-target.json')));
 });
 
@@ -99,14 +103,18 @@ test('spelling ركاز/المناديب, custody hamza search, contrast, ann re
   assert.match(html, /reason!=='open'&&reason!=='online'/, 'announcement fetch on reconnect');
 });
 
-test('CSP: announcement image on feed host + pack hosts exact', () => {
+test('CSP updates-only: feed host + pack hosts exact; announce in release refused', () => {
   const require = createRequire(import.meta.url);
   const csp = require(path.join(root, 'tools/update/csp.cjs'));
   const policy = csp.buildCsp({
     feedUrl: 'https://abdelazeem2024.github.io/Rikaz-Updates/manifest.json',
+    release: true,
+    target: { feedHosts: ['abdelazeem2024.github.io'] } });
+  assert.throws(() => csp.buildCsp({
+    feedUrl: 'https://abdelazeem2024.github.io/Rikaz-Updates/manifest.json',
     announceUrl: 'https://abdelazeem2024.github.io/Rikaz-Updates/announcements.json',
     release: true,
-    target: { feedHosts: ['abdelazeem2024.github.io'], announceHosts: ['abdelazeem2024.github.io'] } });
+    target: { feedHosts: ['abdelazeem2024.github.io'] } }), /updates-only/);
   assert.match(policy, /img-src[^;]*https:\/\/abdelazeem2024\.github\.io/);
   assert.match(policy, /connect-src[^;]*https:\/\/huggingface\.co/);
   assert.match(policy, /connect-src[^;]*https:\/\/cdn-lfs\.huggingface\.co/);

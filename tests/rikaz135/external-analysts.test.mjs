@@ -316,7 +316,8 @@ test('note47-19 CI runs npm test and the identity gate', () => {
 test('note47-20 announcement tool enforces the program image-host rule', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rikaz-ann-'));
   try {
-    const { privateKey } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+    const pubB64 = publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64');
     const keyFile = path.join(dir, 'key.pem');
     fs.writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }));
     const tool = path.join(root, 'tools/update/make-announcement.mjs');
@@ -330,20 +331,21 @@ test('note47-20 announcement tool enforces the program image-host rule', () => {
         return 0;
       } catch (e) { return e.status; }
     };
-    // image with NO registered host -> refused (program would reject it)
-    assert.notEqual(run({ announceHosts: [], feedHosts: [] },
+    // updates-only (owner 2027-01-02): no registered announce channel -> refused, nothing written
+    assert.notEqual(run({ feedHosts: [], publicKey: '' },
       ['--image-url', 'https://evil.example/x.png']), 0);
+    assert.equal(fs.existsSync(path.join(dir, 'announcements.json')), false);
     // image on a foreign host -> refused
-    assert.notEqual(run({ announceHosts: ['ann.example.com'] },
+    assert.notEqual(run({ announceHosts: ['ann.example.com'], announcePublicKey: pubB64 },
       ['--image-url', 'https://evil.example/x.png']), 0);
-    // image on the registered announce host -> signed
-    assert.equal(run({ announceHosts: ['ann.example.com'] },
+    // image on the registered announce host -> signed (tool preserved, dormant)
+    assert.equal(run({ announceHosts: ['ann.example.com'], announcePublicKey: pubB64 },
       ['--image-url', 'https://ann.example.com/x.png']), 0);
     // retained item with a foreign image -> refused on the next publish
-    assert.notEqual(run({ announceHosts: ['other.example.com'] }, [], 'a2'), 0);
-    // no image, no hosts -> still allowed (warning only)
+    assert.notEqual(run({ announceHosts: ['other.example.com'], announcePublicKey: pubB64 }, [], 'a2'), 0);
+    // no image + updates-only target -> still refused by name
     fs.rmSync(path.join(dir, 'announcements.json'), { force: true });
-    assert.equal(run({ announceHosts: [], feedHosts: [] }), 0);
+    assert.notEqual(run({ feedHosts: [], publicKey: '' }), 0);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

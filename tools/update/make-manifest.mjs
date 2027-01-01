@@ -89,6 +89,11 @@ try {
       ? String(args['deploy-target'])
       : path.join(path.dirname(fileURLToPath(import.meta.url)), 'deploy-target.json');
     const t = JSON.parse(fs.readFileSync(_dtPath, 'utf8').replace(/\r\n/g,'\n'));
+    // Owner 2027-01-02 updates-only: a target carrying announcement fields is
+    // a named invalid state; signing against it would bless half-config.
+    if ((Array.isArray(t.announceHosts) && t.announceHosts.length)
+        || String(t.announcePublicKey || '').trim())
+      die('updates-only: deploy-target.json يحمل حقول إعلانات (announceHosts/announcePublicKey) — احذفها، ريكاز تحديثات فقط. لم يُكتب أي ملف');
     if (!registered) registered = String(t.publicKey || '');
     hosts = (t.feedHosts || []).map(h => String(h).toLowerCase());
   } catch (e) {}
@@ -100,7 +105,7 @@ try {
     const host = new URL(feedUrl).hostname.toLowerCase();
     if (!hosts.includes(host)) die('مضيف الـfeed «' + host + '» ليس من المضيفين المسجّلين — لم يُكتب أي ملف');
     // R-006: the installer URL itself must sit on a registered feed host. CSP
-    // connect-src only allows feed/announce hosts, so an installer behind a
+    // connect-src only allows feed hosts (updates-only), so an installer behind a
     // redirect to another host (e.g. release-asset CDN) is blocked at download
     // inside the app even though the manifest verifies.
     const artHost = new URL(manifest.url).hostname.toLowerCase();

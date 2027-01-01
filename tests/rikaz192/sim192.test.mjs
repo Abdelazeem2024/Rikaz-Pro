@@ -86,9 +86,10 @@ test('sim: pack download interrupt -> resume -> sha verify (mock store)', () => 
 
 test('sim: channel both states + accounting story invariant', () => {
   const k1 = Buffer.alloc(32, 3).toString('base64'), k2 = Buffer.alloc(32, 4).toString('base64');
-  assert.equal(channelState({ feedHosts: [], publicKey: '', announceHosts: [], announcePublicKey: '' }), 'empty');
+  assert.equal(channelState({ feedHosts: [], publicKey: '' }), 'empty');
+  assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: k1 }), 'registered');
   assert.equal(channelState({ feedHosts: ['abdelazeem2024.github.io'], publicKey: k1,
-    announceHosts: ['abdelazeem2024.github.io'], announcePublicKey: k2 }), 'registered');
+    announceHosts: ['abdelazeem2024.github.io'], announcePublicKey: k2 }), 'invalid-announcements-present');
   const before = snapshot(story());
   const after = snapshot(clone(story()));
   assert.deepEqual(after, before, 'accounting snapshot deterministic; 1.1.97 surfaces move no figure');

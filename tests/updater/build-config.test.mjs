@@ -76,6 +76,10 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
   assert.equal(fs.existsSync(path.join(tree, 'dist', 'index.html')), false, 'لا نسخة نهائية من بناء فاشل');
 
   const key = newSigningKey().publicKeyB64;
+  // Hermetic: the tree target is REGISTERED since 2027-01-02; this case is
+  // about an UNDECLARED target, so empty it explicitly in the temp tree.
+  fs.writeFileSync(path.join(tree, 'tools', 'update', 'deploy-target.json'),
+    JSON.stringify({ feedHosts: [], publicKey: '' }), 'utf8');
   // R-035: a release build now also needs a declared deploy target - the host and the key it may carry.
   const undeclared = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
     cwd: tree,
@@ -83,18 +87,15 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
     encoding: 'utf8',
   });
   assert.notEqual(undeclared.status, 0, 'بناء إصدار بلا هدف نشر معلن لازم يفشل');
-  // R-006: release requires BOTH channels; with only the feed pair the refusal
-  // names the missing announce pair before any deploy-target check.
-  assert.match(String(undeclared.stderr), /RIKAZ_ANNOUNCE_URL/, 'رسالة الفشل تسمّي قناة الإعلانات الناقصة');
-  const annKey = newSigningKey().publicKeyB64;
-  const ANN = 'https://ann.example.test/rikaz/announcements.json';
+  // Owner 2027-01-02 updates-only: feed pair alone is the whole requirement;
+  // the refusal here is the undeclared deploy target, NOT missing announcements.
+  assert.doesNotMatch(String(undeclared.stderr), /RIKAZ_ANNOUNCE/, 'لا مطالبة بإعلانات في الإصدار');
+  assert.match(String(undeclared.stderr), /deploy-target/, 'رسالة الفشل تسمّي هدف النشر الناقص');
   fs.writeFileSync(path.join(tree, 'tools', 'update', 'deploy-target.json'),
-    JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: key,
-      announceHosts: ['ann.example.test'], announcePublicKey: annKey }), 'utf8');
+    JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: key }), 'utf8');
   const ok = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
     cwd: tree,
-    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key,
-      RIKAZ_ANNOUNCE_URL: ANN, RIKAZ_ANNOUNCE_PUBLIC_KEY: annKey }),
+    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key }),
     encoding: 'utf8',
   });
   assert.equal(ok.status, 0, String(ok.stderr));
@@ -104,6 +105,19 @@ test('بناء الإصدار يفشل عند غياب المتغيّرات، و
   const injected = cfg.readInjected(dist);
   assert.equal(injected.feedUrl, FEED, 'النسخة النهائية تحمل عنوان القناة');
   assert.equal(injected.publicKey, key, 'النسخة النهائية تحمل المفتاح العام');
+  assert.equal(injected.announceUrl, '', 'updates-only: لا عنوان إعلانات محقون');
+  assert.equal(injected.announcePublicKey, '', 'updates-only: لا مفتاح إعلانات محقون');
+  // Stale announcement variables are a named invalid state, never injected.
+  const annKey = newSigningKey().publicKeyB64;
+  const withAnn = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
+    cwd: tree,
+    env: cleanEnv({ RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: key,
+      RIKAZ_ANNOUNCE_URL: 'https://ann.example.test/rikaz/announcements.json',
+      RIKAZ_ANNOUNCE_PUBLIC_KEY: annKey }),
+    encoding: 'utf8',
+  });
+  assert.notEqual(withAnn.status, 0, 'إعداد إعلانات في الإصدار لازم يفشل');
+  assert.match(String(withAnn.stderr), /updates-only/, 'الفشل مسمّى updates-only');
   const source = fs.readFileSync(path.join(tree, 'index.html'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(source.indexOf(cfg.MARKER + cfg.EMPTY_LITERAL) > 0, 'الملف المصدر بقي بلا قيم');
 });

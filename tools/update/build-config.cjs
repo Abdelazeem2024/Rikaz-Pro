@@ -45,13 +45,10 @@ function assertAnnounceAllowed(url, opts) {
   try { host = new URL(url).hostname.toLowerCase(); } catch (e) { host = ''; }
   const loopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
   if (opts && opts.release) {
-    const t = deployTarget();
-    const hosts = (t.announceHosts || []).map(h => String(h).toLowerCase());
-    if (!hosts.length) throw new BuildConfigError('بناء الإصدار موقوف: tools/update/deploy-target.json لا يحدد مضيف إعلانات (announceHosts)');
-    if (!hosts.includes(host)) throw new BuildConfigError('بناء الإصدار موقوف: مضيف الإعلانات «' + host + '» ليس مسجّلًا في announceHosts');
-    const want = String(t.announcePublicKey || '').trim();
-    if (!want) throw new BuildConfigError('بناء الإصدار موقوف: deploy-target.json لا يحدد مفتاح الإعلانات العام');
-    return want;
+    // Owner 2027-01-02: Rikaz is updates-only. An announcement channel in a
+    // release build is not "optional" — it is a named invalid state, so a
+    // stale RIKAZ_ANNOUNCE_* variable can never silently re-enable fetching.
+    throw new BuildConfigError('بناء الإصدار موقوف (updates-only): ريكاز تحديثات فقط بلا إعلانات — احذف RIKAZ_ANNOUNCE_URL و RIKAZ_ANNOUNCE_PUBLIC_KEY من متغيرات GitHub');
   }
   if (!loopback) throw new BuildConfigError('بناء محلي موقوف: عنوان الإعلانات «' + host + '» ليس مضيفًا محليًا');
   return '';
@@ -62,6 +59,10 @@ function assertFeedAllowed(url, opts) {
   const loopback = host === '127.0.0.1' || host === 'localhost' || host === '::1';
   if (opts && opts.release) {
     const t = deployTarget();
+    if ((Array.isArray(t.announceHosts) && t.announceHosts.length)
+        || String(t.announcePublicKey || '').trim()) {
+      throw new BuildConfigError('بناء الإصدار موقوف (updates-only): tools/update/deploy-target.json يحمل announceHosts/announcePublicKey — ريكاز تحديثات فقط، احذف حقلي الإعلانات من الملف');
+    }
     const hosts = (t.feedHosts || []).map(h => String(h).toLowerCase());
     if (!hosts.length) throw new BuildConfigError('بناء الإصدار موقوف: tools/update/deploy-target.json لا يحدد أي مضيف للتحديث — يُملأ بمراجعة قبل أي إصدار');
     if (!hosts.includes(host)) throw new BuildConfigError('بناء الإصدار موقوف: مضيف قناة التحديث «' + host + '» ليس مضيف النشر المسجّل (' + hosts.join('، ') + ')');
@@ -115,14 +116,20 @@ function validateUpdateConfig(input, opts) {
   const publicKey = typeof (input && input.publicKey) === 'string' ? input.publicKey.trim() : '';
   const announceUrl = typeof (input && input.announceUrl) === 'string' ? input.announceUrl.trim() : '';
   const announcePublicKey = typeof (input && input.announcePublicKey) === 'string' ? input.announcePublicKey.trim() : '';
+  if (o.release && (announceUrl || announcePublicKey)) {
+    throw new BuildConfigError(
+      'بناء الإصدار موقوف (updates-only): ريكاز تحديثات فقط بلا إعلانات — RIKAZ_ANNOUNCE_URL/RIKAZ_ANNOUNCE_PUBLIC_KEY موجودة ويجب حذفها',
+      'راجع docs/updates-release-checklist.md — متغيرا التحديث فقط في GitHub Variables (ليست Secrets) ويطابقان deploy-target.json');
+  }
   if (!!announceUrl !== !!announcePublicKey) {
     throw new BuildConfigError('قناة الإعلانات ناقصة: العنوان والمفتاح العام لازم يكونا معًا أو لا شيء');
   }
-  // R-006: a release build must carry BOTH channels. Announcements used to be
-  // both-or-neither, so a release with only the feed pair shipped with
-  // announcements silently unconfigured while the checklist claimed the build
-  // refuses until everything is filled. Owner rule: announcements in every
-  // program — so release requires the announce pair, named when missing.
+  // Owner 2027-01-02 (supersedes R-006 both-channels): Rikaz is UPDATES ONLY
+  // («لا اريد نسخه للاعلانات فقط التحديثات»). A release build requires the
+  // update pair ONLY; announcement values present in a release build are a
+  // named invalid state (below), never silently injected or silently dropped.
+  // The announce pair remains valid only on the explicit local/test path
+  // (loopback), where the dormant runtime code stays testable.
   const any = !!feedUrl || !!publicKey;
   if (!any && announceUrl) throw new BuildConfigError('قناة إعلانات وحدها بلا قناة تحديث — مرفوضة');
   if (!any) {
@@ -136,11 +143,6 @@ function validateUpdateConfig(input, opts) {
   }
   if (!feedUrl || !publicKey) {
     throw new BuildConfigError('قناة التحديث ناقصة: العنوان والمفتاح لازم يكونا معًا (المتوفر: ' + (feedUrl ? 'العنوان فقط' : 'المفتاح فقط') + ')');
-  }
-  if (o.release && !announceUrl) {
-    throw new BuildConfigError(
-      'بناء الإصدار بلا قناة إعلانات: RIKAZ_ANNOUNCE_URL و RIKAZ_ANNOUNCE_PUBLIC_KEY مطلوبان مع قناة التحديث',
-      'راجع docs/updates-release-checklist.md — المتغيرات الأربعة في GitHub Variables (ليست Secrets) وتطابق deploy-target.json');
   }
   const cleanUrl = validateFeedUrl(feedUrl);
   const cleanKey = validatePublicKey(publicKey);

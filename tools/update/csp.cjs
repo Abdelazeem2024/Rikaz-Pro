@@ -105,20 +105,21 @@ function buildCsp(opts) {
     }
   }
 
-  // NEW-L7: announcement fetch + image + sound origins, named narrowly — the
-  // exact configured announce host(s) only, never a bare https:.
+  // Owner 2027-01-02: updates-only. A release policy must never name an
+  // announcement origin; present announce config in release is invalid, named.
+  if (release && (announceUrl
+      || (Array.isArray(target.announceHosts) && target.announceHosts.length)
+      || String(target.announcePublicKey || '').trim())) {
+    throw new CspError('بناء الإصدار موقوف (updates-only): إعداد إعلانات حاضر (announceUrl/announceHosts/announcePublicKey) وريكاز تحديثات فقط — احذفه');
+  }
+  // NEW-L7 (local/test path only now): announcement origins, named narrowly.
   if (announceUrl) {
     let u;
     try { u = new URL(announceUrl); } catch (e) {
       throw new CspError('عنوان قناة الإعلانات ليس رابطًا صالحًا: ' + announceUrl);
     }
     if (release) {
-      const allowed = (target.announceHosts || []).map((h) => String(h).toLowerCase());
-      if (!allowed.length) throw new CspError('بناء الإصدار موقوف: deploy-target.json لا يحدد announceHosts، فسياسة الأمان ستحجب الإعلانات');
-      if (!allowed.includes(u.hostname.toLowerCase())) {
-        throw new CspError('بناء الإصدار موقوف: مضيف الإعلانات «' + u.hostname + '» ليس من announceHosts المسجّلة');
-      }
-      for (const h of allowed) annHosts.push('https://' + h);
+      throw new CspError('بناء الإصدار موقوف (updates-only): لا قناة إعلانات في الإصدار');
     } else {
       if (!isLoopback(u.hostname)) throw new CspError('بناء محلي موقوف: عنوان الإعلانات «' + u.hostname + '» ليس مضيفًا محليًا');
       annHosts.push(u.origin);

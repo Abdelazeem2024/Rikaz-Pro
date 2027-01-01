@@ -38,22 +38,14 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   // not about the gate, which has its own tests. So it seeds the deploy target it is building for: the same host
   // and the same key it passes on the command line. Without this the test asserts the pre-R-035 behaviour, a
   // release build succeeding with any https host.
-  // R-006: release requires the announce pair too; seed a throwaway announce key.
-  const annKeyPath = path.join(tree, 'keys', 'announce.pem');
-  const annGen = node(['tools/update/keygen.mjs', '--out', annKeyPath, '--label', 'announce']);
-  assert.equal(annGen.status, 0, String(annGen.stderr));
-  assert.match(String(annGen.stdout), /RIKAZ_ANNOUNCE_PUBLIC_KEY/);
-  const annPub = (normalizeSubprocessText(annGen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
+  // Owner 2027-01-02 updates-only: the update pair alone registers a release.
   fs.writeFileSync(path.join(tree, 'tools', 'update', 'deploy-target.json'),
-    JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub,
-      announceHosts: ['ann.example.test'], announcePublicKey: annPub }, null, 2), 'utf8');
+    JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub }, null, 2), 'utf8');
 
+  const env = { ...process.env, RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: pub };
+  delete env.RIKAZ_ANNOUNCE_URL; delete env.RIKAZ_ANNOUNCE_PUBLIC_KEY;
   const built = spawnSync(process.execPath, ['copy-dist.js', '--release'], {
-    cwd: tree,
-    env: { ...process.env, RIKAZ_UPDATE_FEED_URL: FEED, RIKAZ_UPDATE_PUBLIC_KEY: pub,
-      RIKAZ_ANNOUNCE_URL: 'https://ann.example.test/rikaz/announcements.json',
-      RIKAZ_ANNOUNCE_PUBLIC_KEY: annPub },
-    encoding: 'utf8',
+    cwd: tree, env, encoding: 'utf8',
   });
   assert.equal(built.status, 0, String(built.stderr));
 

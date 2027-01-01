@@ -46,11 +46,19 @@ const injected = readInjected(app);
 if (!injected) die('UPDATE_CONFIG غير مقروء من dist/app.js');
 const target = JSON.parse(fs.readFileSync(path.join(root, 'tools/update/deploy-target.json'), 'utf8').replace(/\r\n/g,'\n'));
 const env = process.env;
+// Owner 2027-01-02: updates-only artifact proof — update pair required and
+// registered; announcement values must be ABSENT in the injected config, the
+// workflow Variables and deploy-target.json. Any present value is named.
+if (injected.announceUrl || injected.announcePublicKey)
+  die('updates-only: النسخة المبنية تحمل قناة إعلانات محقونة — ريكاز تحديثات فقط');
+if (env.RIKAZ_ANNOUNCE_URL || env.RIKAZ_ANNOUNCE_PUBLIC_KEY)
+  die('updates-only: RIKAZ_ANNOUNCE_* موجودة في متغيرات GitHub — احذفها، ريكاز تحديثات فقط');
+if ((Array.isArray(target.announceHosts) && target.announceHosts.length)
+    || String(target.announcePublicKey || '').trim())
+  die('updates-only: deploy-target.json يحمل حقول إعلانات — احذف announceHosts/announcePublicKey');
 const pairs = [
   ['feedUrl', env.RIKAZ_UPDATE_FEED_URL, null],
   ['publicKey', env.RIKAZ_UPDATE_PUBLIC_KEY, target.publicKey],
-  ['announceUrl', env.RIKAZ_ANNOUNCE_URL, null],
-  ['announcePublicKey', env.RIKAZ_ANNOUNCE_PUBLIC_KEY, target.announcePublicKey],
 ];
 for (const [field, fromEnv, registered] of pairs) {
   if (!injected[field]) die(`قناة التوقيع ناقصة في النسخة المبنية: ${field} فاضي`);
@@ -60,7 +68,7 @@ for (const [field, fromEnv, registered] of pairs) {
   if (registered !== null && injected[field] !== String(registered || '').trim())
     die(`${field} المحقون لا يطابق المسجّل في deploy-target.json`);
 }
-for (const field of ['publicKey', 'announcePublicKey']) {
+for (const field of ['publicKey']) {
   if (Buffer.from(injected[field], 'base64').length !== 32)
     die(`${field} لا يفك إلى مفتاح Ed25519 عام (32 بايت)`);
 }

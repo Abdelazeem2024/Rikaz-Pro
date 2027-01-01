@@ -95,7 +95,9 @@ test('CI batch: pins, windows-2025, long paths, retention, cancel, scoped update
   assert.ok(!build.includes("Select-String -Path index.html"), 'B-07 no fragile Select-String');
   assert.ok(build.includes('run: npm test'), 'build gate is the full suite');
   // B-06 registered-state preflight, not existence-only
-  for (const s of ['host format', 'canonical 32-byte Ed25519', 'must be distinct',
+  // updates-only (owner 2027-01-02): no distinct-keys check — announcement
+  // config present is refused by name instead.
+  for (const s of ['host format', 'canonical 32-byte Ed25519', 'updates-only',
                    'does not match deploy-target.json', 'is not registered in deploy-target.json'])
     assert.ok(build.includes(s), 'B-06 preflight: ' + s);
   // M-03 Cargo.lock artifact warns instead of failing the build

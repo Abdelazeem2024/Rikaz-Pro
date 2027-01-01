@@ -17,26 +17,32 @@ const read = (p) => fs.readFileSync(path.join(APP, p), 'utf8').replace(/\r\n/g,'
 const require = createRequire(import.meta.url);
 const cfg = require(path.join(APP, 'tools', 'update', 'build-config.cjs'));
 
-test('R-006 release requires announce pair; local/test paths unaffected', () => {
+test('updates-only release: feed pair only; announce present refused by name', () => {
   const key = Buffer.alloc(32, 7).toString('base64');
   const feed = 'https://updates.example.test/rikaz/manifest.json';
+  // Feed-only release reaches the deploy-target check (registered in tree
+  // since 2027-01-02: example host/key mismatch refuses) — it is NOT
+  // refused for missing announcements (owner 2027-01-02).
   assert.throws(
     () => cfg.validateUpdateConfig({ feedUrl: feed, publicKey: key }, { required: true, release: true }),
-    /RIKAZ_ANNOUNCE_URL/);
-  // Explicit-flag local/test path (required, not release) stays feed-only.
+    (e) => /مسجّل|deploy-target/.test(e.message) && !/RIKAZ_ANNOUNCE/.test(e.message));
+  // Announcement pair present in release = named invalid state.
   assert.throws(
-    () => cfg.validateUpdateConfig({ feedUrl: feed, publicKey: key }, { required: true }),
-    (e) => !/RIKAZ_ANNOUNCE_URL/.test(e.message));
+    () => cfg.validateUpdateConfig({ feedUrl: feed, publicKey: key,
+      announceUrl: 'https://ann.example.test/announcements.json',
+      announcePublicKey: Buffer.alloc(32, 9).toString('base64') },
+      { required: true, release: true }),
+    /updates-only/);
   assert.deepEqual(cfg.validateUpdateConfig({}, {}),
     { feedUrl: '', publicKey: '', announceUrl: '', announcePublicKey: '' });
 });
 
-test('R-006 checklist doc: exact four Variables, local signing, edition choice', () => {
+test('updates-only checklist doc: exact two Variables, local signing, edition choice', () => {
   const doc = read('docs/updates-release-checklist.md');
-  for (const v of ['RIKAZ_UPDATE_FEED_URL', 'RIKAZ_UPDATE_PUBLIC_KEY',
-      'RIKAZ_ANNOUNCE_URL', 'RIKAZ_ANNOUNCE_PUBLIC_KEY']) {
+  for (const v of ['RIKAZ_UPDATE_FEED_URL', 'RIKAZ_UPDATE_PUBLIC_KEY']) {
     assert.ok(doc.includes(v), v);
   }
+  assert.match(doc, /updates-only|تحديثات فقط/);
   assert.match(doc, /Variables/);
   assert.match(doc, /light|خفيفة/);
   assert.match(doc, /light فقط/); // owner: small edition only, full deferred

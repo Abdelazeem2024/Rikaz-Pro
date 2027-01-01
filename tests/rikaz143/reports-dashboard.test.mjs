@@ -120,8 +120,8 @@ test('dashboard card: returns-today replaced by total debts excluding blacklist'
   assert.ok(!/getElementById\('s7'\)[^;]*returnsGross/.test(dash));
 });
 
-test('version bumped to 1.3.51',()=>{
+test('version bumped to 1.3.52',()=>{
   const pkg=JSON.parse(fs.readFileSync(new URL('../../package.json',import.meta.url),'utf8'));
-  assert.equal(pkg.version,'1.3.51');
-  assert.ok(html.includes("const APP_VERSION = '1.3.51';"));
+  assert.equal(pkg.version,'1.3.52');
+  assert.ok(html.includes("const APP_VERSION = '1.3.52';"));
 });

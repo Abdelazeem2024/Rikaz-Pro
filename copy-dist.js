@@ -5,7 +5,8 @@ const path = require('path');
 const { applyUpdateConfig, validateUpdateConfig } = require('./tools/update/build-config.cjs');
 
 // ── قناة التحديث: تُحقن هنا فقط، ولا تُكتب باليد في index.html ────────────────
-// --release          : القيم مطلوبة من متغيّرات البناء؛ أي نقص يوقف البناء.
+// --release          : قيم التحديث فقط مطلوبة من متغيّرات البناء؛ أي نقص يوقف البناء،
+//                      وأي RIKAZ_ANNOUNCE_* حاضرة توقفه باسمها (updates-only، قرار المالك 2027-01-02).
 // --feed-url= --public-key= : قناة صريحة لبناء محلي (اختياري، وبإرادة المطوّر).
 // بدون أي منهما     : لا حقن، والنسخة تبقى unconfigured (لا فحص ولا تنزيل).
 function readUpdateConfig(argv, env) {

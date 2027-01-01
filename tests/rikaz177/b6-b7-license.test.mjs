@@ -199,12 +199,16 @@ test('static guards: hw fingerprint, local signing, lock, no version bump', () =
   const manifestLib = fs.readFileSync(path.join(root, 'tools/update/lib/manifest.mjs'), 'utf8').replace(/\r\n/g,'\n');
   assert.ok(!manifestLib.includes('RIKAZ_UPDATE_PRIVATE_KEY'), 'private key never from env');
   const csp = require(path.join(root, 'tools/update/csp.cjs'));
+  // updates-only (owner 2027-01-02): release CSP names the feed host only;
+  // announcement config in release is refused by name.
   const policy = csp.buildCsp({ feedUrl: 'https://upd.example.test/manifest.json',
+    release: true, target: { feedHosts: ['upd.example.test'] } });
+  assert.match(policy, /connect-src[^;]*https:\/\/upd\.example\.test/);
+  assert.ok(!policy.includes('ann.example.test'), 'no announcement origin in release CSP');
+  assert.throws(() => csp.buildCsp({ feedUrl: 'https://upd.example.test/manifest.json',
     announceUrl: 'https://ann.example.test/announcements.json', release: true,
-    target: { feedHosts: ['upd.example.test'], announceHosts: ['ann.example.test'] } });
-  assert.match(policy, /connect-src[^;]*https:\/\/ann\.example\.test/);
-  assert.match(policy, /img-src[^;]*https:\/\/ann\.example\.test/);
-  assert.match(policy, /media-src[^;]*https:\/\/ann\.example\.test/);
+    target: { feedHosts: ['upd.example.test'], announceHosts: ['ann.example.test'] } }),
+    /updates-only/);
   assert.ok(!/https:(;| )/.test(policy), 'no bare https: in CSP');
   assert.ok(html.includes("APP_VERSION = '"+APP_VERSION+"'"));
   assert.ok(html.includes('licGuardWrite()'), 'lock reaches save paths');
