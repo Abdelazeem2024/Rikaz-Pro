@@ -11,6 +11,7 @@ import test from 'node:test';
 import { APP, createUpdater, makeFetch } from './harness.mjs';
 import { canonicalText, validateManifestShape } from '../../tools/update/lib/manifest.mjs';
 import { NEXT_VERSION } from '../app-version.mjs';
+import { normalizeSubprocessText } from '../subprocess-lines.mjs';
 
 const FEED = 'https://updates.example.test/rikaz/manifest.json';
 
@@ -33,7 +34,7 @@ test('keygen: يكتب المفتاح الخاص ويطبع المفتاح ال�
   assert.equal(fs.existsSync(keyPath), true, 'ملف المفتاح الخاص أُنشئ');
   assert.doesNotMatch(String(r.stdout), /PRIVATE/, 'المفتاح الخاص لم يُطبع');
   assert.doesNotMatch(String(r.stderr), /PRIVATE/);
-  const b64 = (String(r.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
+  const b64 = (normalizeSubprocessText(r.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(b64, 'المفتاح العام مطبوع كـ base64 بطول 44');
   assert.equal(Buffer.from(b64, 'base64').length, 32);
   const pem = fs.readFileSync(keyPath, 'utf8').replace(/\r\n/g,'\n');
@@ -51,7 +52,7 @@ test('make-manifest: يكتب مانيفست بالشكل المطلوب وتو�
   const gen = node(['tools/update/keygen.mjs', '--out', keyPath]);
   assert.equal(gen.status, 0, String(gen.stderr));
   // المفتاح العام من نفس زوج المفاتيح الذي سيوقّع — لا زوج آخر
-  const pub = (String(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
+  const pub = (normalizeSubprocessText(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(pub, 'المفتاح العام مطبوع');
 
   // 1.1.97: isolate from the real registration — gate must pass empty AND registered

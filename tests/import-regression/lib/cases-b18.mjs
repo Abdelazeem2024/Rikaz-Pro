@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { seedStore } from './backend.mjs';
 import { readPrinted, printedPeriod, dayFirst, yearFirst } from './print-pdf.mjs';
+import { splitSubprocessLines } from '../../subprocess-lines.mjs';
 
 // One parser for every number read out of rendered text. Arabic-Indic digits become ASCII,
 // the Arabic decimal separator becomes a full stop, the thousands separator and the invisible
@@ -526,7 +527,7 @@ export function printAndMoneyCases() {
         }
         const runCheck = () => spawnSync(process.execPath, ['--no-warnings', 'version.mjs', '--check'], { cwd: app, encoding: 'utf8' });
         const clean = runCheck();
-        ctx.check('the gate passes when the three files carry the one constant', clean.status === 0, `exit ${clean.status}: ${String(clean.stdout || '').trim().split('\n').pop()}`);
+        ctx.check('the gate passes when the three files carry the one constant', clean.status === 0, `exit ${clean.status}: ${splitSubprocessLines(clean.stdout || '').pop()}`);
         const confPath = path.join(app, 'src-tauri', 'tauri.conf.json');
         const conf = JSON.parse(fs.readFileSync(confPath, 'utf8').replace(/\r\n/g,'\n'));
         conf.version = '1.1.74';

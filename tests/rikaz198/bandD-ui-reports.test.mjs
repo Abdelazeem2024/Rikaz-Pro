@@ -354,8 +354,8 @@ test('U4/U5/U8/U9 surfaces',()=>{
 test('PDF35 archive identity changelog and hashes',()=>{
   const identity=fs.readFileSync(path.join(root,'ARCHIVE-IDENTITY.txt'),'utf8');
   const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
-  assert.equal(version,'1.3.49');
-  for(const v of ['1.3.45','1.3.46','1.3.47','1.3.48','1.3.49'])
+  assert.equal(version,'1.3.50');
+  for(const v of ['1.3.45','1.3.46','1.3.47','1.3.48','1.3.49','1.3.50'])
     assert.match(identity,new RegExp('^'+v.replace(/\./g,'\\.')+':','m'),v);
   const hashes={};
   for(const f of ['index.html','license.cjs','src-tauri/src/main.rs','src-tauri/tauri.conf.json']){
@@ -367,6 +367,6 @@ test('PDF35 archive identity changelog and hashes',()=>{
   }
   assert.deepEqual(D.archiveIdentityProblems(identity,version,hashes),[]);
   // negative controls
-  assert.ok(D.archiveIdentityProblems(identity.replace('1.3.49:','1.3.47:'),version,{}).length);
+  assert.ok(D.archiveIdentityProblems(identity.replace('1.3.50:','1.3.47:'),version,{}).length);
   assert.ok(D.archiveIdentityProblems(identity,version,{'index.html':'0'.repeat(64)}).length);
 });

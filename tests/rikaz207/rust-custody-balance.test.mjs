@@ -14,6 +14,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { splitSubprocessLines } from '../subprocess-lines.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 const rsPath = process.env.RIKAZ207_MAIN_RS
@@ -208,7 +209,7 @@ print('before', odd_refusals())
 c.execute("INSERT INTO kv_store VALUES('invoices','b1',?)",(json.dumps({'clientId':1,'net':10,'date':'27-12-2026'}),))
 print('inwindow', odd_refusals())
 `;
-  const out = execFileSync('python3', ['-c', py], { encoding: 'utf8' }).trim().split('\n');
+  const out = splitSubprocessLines(execFileSync('python3', ['-c', py], { encoding: 'utf8' }));
   assert.equal(out[0], '300.0 0 75.0'); // sales 300 not 900/1500, future collection 0, openings 50+25
   // ancient odd dates (2020 DD-MM/Arabic, garbage) do not refuse; the two
   // December openings are odd-form dates INSIDE the window, so they do.

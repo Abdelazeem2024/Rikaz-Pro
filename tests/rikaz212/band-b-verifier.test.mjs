@@ -14,6 +14,7 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { splitSubprocessLines } from '../subprocess-lines.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const html = fs.readFileSync(process.env.RIKAZ212_INDEX
   || path.join(root, 'index.html'), 'utf8').replace(/\r\n/g, '\n');
@@ -382,8 +383,8 @@ print('scan-future-bounded', c.execute(scan_sql, ('2027-01-31',)).fetchone()[0])
 c.execute("INSERT INTO kv_store VALUES('invoices','i1','null')")
 print('scan-null-record', c.execute(scan_sql, ('2027-01-31',)).fetchone()[0])
 `;
-  const out = execFileSync('python3', ['-c', py, JSON.stringify([badId, qty2, scan])],
-    { encoding: 'utf8' }).trim().split('\n');
+  const out = splitSubprocessLines(execFileSync('python3',
+    ['-c', py, JSON.stringify([badId, qty2, scan])], { encoding: 'utf8' }));
   assert.equal(out[0], 'badid [1, 0, 1]', 'true/12.5 refuse, 0012 readable');
   assert.equal(out[1], 'qty2 [1, 0]', '1.234 refuses, 1.23 readable');
   assert.equal(out[2], 'scan-clean 0');

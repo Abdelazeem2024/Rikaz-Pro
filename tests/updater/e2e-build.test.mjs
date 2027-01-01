@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { APP } from './harness.mjs';
+import { normalizeSubprocessText, splitSubprocessLines } from '../subprocess-lines.mjs';
 
 const FEED = 'https://updates.example.test/rikaz/manifest.json';
 
@@ -30,7 +31,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   const keyPath = path.join(tree, 'keys', 'signing.pem');
   const gen = node(['tools/update/keygen.mjs', '--out', keyPath]);
   assert.equal(gen.status, 0, String(gen.stderr));
-  const pub = (String(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
+  const pub = (normalizeSubprocessText(gen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   assert.ok(pub, 'المفتاح العام مطبوع');
   // R-035: a release build must match tools/update/deploy-target.json, and the project's own file is empty on
   // purpose until the owner fills it in with review. This test is about the chain - build, manifest, update code -
@@ -42,7 +43,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
   const annGen = node(['tools/update/keygen.mjs', '--out', annKeyPath, '--label', 'announce']);
   assert.equal(annGen.status, 0, String(annGen.stderr));
   assert.match(String(annGen.stdout), /RIKAZ_ANNOUNCE_PUBLIC_KEY/);
-  const annPub = (String(annGen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
+  const annPub = (normalizeSubprocessText(annGen.stdout).match(/^[A-Za-z0-9+/]{43}=$/m) || [])[0];
   fs.writeFileSync(path.join(tree, 'tools', 'update', 'deploy-target.json'),
     JSON.stringify({ feedHosts: ['updates.example.test'], publicKey: pub,
       announceHosts: ['ann.example.test'], announcePublicKey: annPub }, null, 2), 'utf8');
@@ -70,7 +71,7 @@ test('السلسلة كاملة: حقن البناء ⇒ مانيفست الأد
 
   const run = node(['tests/updater/e2e-runtime.mjs', path.join(tree, 'dist'), path.join(outDir, 'manifest.json'), msi]);
   assert.equal(run.status, 0, String(run.stdout) + String(run.stderr));
-  const result = JSON.parse(String(run.stdout).trim().split('\n').pop());
+  const result = JSON.parse(splitSubprocessLines(run.stdout).pop());
   assert.equal(result.feedUrl, FEED, 'النسخة المبنية تحمل قناة التحديث من البناء');
   assert.equal(result.publicKeyBytes, 32);
   assert.equal(result.tick, 'available');

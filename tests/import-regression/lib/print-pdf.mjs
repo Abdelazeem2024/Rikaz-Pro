@@ -3,6 +3,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { resolveChrome, resolvePdftotext } from '../../chrome-bin.mjs';
+import { normalizeSubprocessText } from '../../subprocess-lines.mjs';
 
 // Use the exact print iframe produced by the app. The base only resolves its bundled fonts.
 // 1.3.12: headless Chrome print-to-pdf is the one external process in the mutation
@@ -28,10 +29,10 @@ export function readPrinted(ctx, name, html) {
     } catch (e) { lastErr = e; }
   }
   if (lastErr) throw lastErr;
-  const out = execFileSync(resolvePdftotext(), ['-layout', pdf, '-'], {encoding:'utf8', timeout:15000});
+  const out = normalizeSubprocessText(execFileSync(resolvePdftotext(), ['-layout', pdf, '-'], {encoding:'utf8', timeout:15000}));
   if(!out.trim()) throw Error('Empty text from printed PDF: '+name);
   const text = out.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'');
-  const coords=execFileSync(resolvePdftotext(),['-bbox-layout',pdf,'-'],{encoding:'utf8',timeout:15000});
+  const coords=normalizeSubprocessText(execFileSync(resolvePdftotext(),['-bbox-layout',pdf,'-'],{encoding:'utf8',timeout:15000}));
   return {text,coords};
 }
 
