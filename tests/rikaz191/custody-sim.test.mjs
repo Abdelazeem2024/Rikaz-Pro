@@ -58,8 +58,8 @@ test('custody sim: every day reconciles custody + warehouse by hand', () => {
   const wa = C.custodyReportText({ delegateName: 'أحمد', date: '2026-12-22', loadedToday: c.loadedToday,
     oldRows: c.oldRows, deductions: c.deductions, rows: c.rows, warnings: c.warnings });
   assert.match(wa, /خصم من العهدة اليوم \(بدون فاتورة\):/);
-  assert.match(wa, /تلف — لا يرجع للمخزن — مبيد — 1 لتر — تسريب/);
-  assert.match(wa, /إرجاع للمخزن — سليم — كالسيوم — 4 عبوة/);
+  assert.match(wa, /تلف — مبيد — 1 لتر — تسريب/);
+  assert.match(wa, /إرجاع للمخزن — كالسيوم — 4 عبوة/);
 });
 
 test('custody sim: edit/delete/transfer/correction/loss recalculate exactly', () => {

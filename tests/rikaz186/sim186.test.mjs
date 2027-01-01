@@ -149,7 +149,7 @@ test('SIM186-6 __proto__ in business records rejected before normalization',()=>
     +'"items":[{"prodId":100,"__proto__":{"polluted":2}}]}]}');
   assert.ok(B1.b1FindDangerKeys(evil,'$',[]).length>=2,'deep scan finds both');
   // importText validates danger keys BEFORE b1NormalizeLegacy / acctNormRec copies
-  const imp=seg('async function importText(fileText, sourceLabel){','async function abDefaultDir');
+  const imp=seg('async function importText(fileText, sourceLabel, preParsed){','async function abDefaultDir');
   const dangerAt=imp.search(/b1FindDangerKeys\(data/);
   assert.ok(dangerAt>=0,'importText scans parsed data');
   assert.ok(dangerAt<imp.indexOf('b1NormalizeLegacy(data)'),'scan before legacy normalize');
@@ -166,7 +166,7 @@ test('SIM186-6 __proto__ in business records rejected before normalization',()=>
 test('SIM186-7 importText reschedules pending draft save on fail/cancel',()=>{
   assert.match(html,/let _draftPending=null/,'pending draft object retained');
   assert.match(html,/_draftPending=draft/);
-  const imp=seg('async function importText(fileText, sourceLabel){','async function abDefaultDir');
+  const imp=seg('async function importText(fileText, sourceLabel, preParsed){','async function abDefaultDir');
   assert.match(imp,/cancelDraftTimer\(\)/,'still cancels before restore');
   assert.match(imp,/finally \{[^}]*_draftPending[^}]*_draftToDb\(_draftPending\)/,
     'finally reschedules when import did not commit');
@@ -174,7 +174,7 @@ test('SIM186-7 importText reschedules pending draft save on fail/cancel',()=>{
 });
 
 test('SIM186-8 abRestore/importText refuse writes during trial lock',()=>{
-  const imp=seg('async function importText(fileText, sourceLabel){','async function abDefaultDir');
+  const imp=seg('async function importText(fileText, sourceLabel, preParsed){','async function abDefaultDir');
   const head=imp.slice(0,600);
   assert.match(head,/if\(!licGuardWrite\(\)\) return false;/,'importText guarded at entry');
   const ab=seg('async function abRestore(filename){','async function abPickFolder()');

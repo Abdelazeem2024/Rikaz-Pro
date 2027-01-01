@@ -62,8 +62,8 @@ test('report: separate named deduction section, screen + WhatsApp, equation foot
   const text = C.custodyReportText({ delegateName: 'أحمد', date: D, loadedToday: c.loadedToday,
     oldRows: c.oldRows, deductions: c.deductions, rows: c.rows, warnings: c.warnings });
   assert.match(text, /خصم من العهدة اليوم \(بدون فاتورة\):/);
-  assert.match(text, /تلف — لا يرجع للمخزن — كالسيوم — 2 عبوة — عبوة مكسورة/);
-  assert.match(text, /إرجاع للمخزن — سليم — كالسيوم — 3 عبوة/);
+  assert.match(text, /تلف — كالسيوم — 2 عبوة — عبوة مكسورة/);
+  assert.match(text, /إرجاع للمخزن — كالسيوم — 3 عبوة/);
   // owner 2026-12-26: only new-loaded, deduct-today, in-car — in this order
   assert.ok(text.indexOf('البضاعة الجديدة المحمّلة اليوم') < text.indexOf('خصم من العهدة اليوم') &&
     text.indexOf('خصم من العهدة اليوم') < text.indexOf('اللي في العربية دلوقتي'), 'section order');
@@ -73,13 +73,22 @@ test('report: separate named deduction section, screen + WhatsApp, equation foot
   assert.match(html, /deductions:comp\.deductions/, 'WhatsApp snapshot carries deductions');
 });
 
-test('negative custody warning after over-deduction; validation', () => {
+test('owner: over-deduction floors custody at 0, no negative displayed; validation', () => {
   const over = [...moves, { id: 'x', kind: 'damage', delegateId: 5, prodId: 100,
     prodName: 'كالسيوم', unit: 'عبوة', qty: 9, date: D, note: 'تلف إضافي' }];
   const c = cust(over);
-  assert.equal(c.rows[0].qty, -4);
-  assert.ok(c.warnings.some(w => w.includes('عهدة سالبة') && w.includes('كالسيوم')));
-  assert.match(html, /kind==='damage'\|\|kind==='unload'[\s\S]{0,400}عهدة سالبة/, 'save warns');
+  assert.equal(c.rows[0].qty, 0);
+  assert.ok(!c.warnings.some(w => w.includes('عهدة سالبة')));
+  assert.ok(!html.includes('عهدة سالبة'), 'negative custody never displayed (owner)');
+  // owner 2026-12-28: negative warning lines are filler in the report —
+  // screen/print/PDF/WhatsApp show the negative quantity only, no warning
+  // lines; the internal warning/toast at entry stays.
+  const negText = C.custodyReportText({ delegateName: 'أحمد', date: D,
+    loadedToday: c.loadedToday, deductions: c.deductions, rows: c.rows, warnings: c.warnings });
+  assert.match(negText, /كالسيوم — 0 عبوة/, 'custody floored at zero');
+  assert.ok(!negText.includes('عهدة سالبة') && !negText.includes('راجع التحميل'), 'no warning filler in WhatsApp text');
+  const repFn = html.slice(html.indexOf('function custodyReportHtml'), html.indexOf('async function custodyRenderPage'));
+  assert.ok(!repFn.includes('warnings'), 'no warnings block in report HTML/print/PDF');
   const ctx = { delegateIds: [5], productIds: [100], today: D };
   for (const k of ['damage','loss','correction']) assert.deepEqual(C.custodyValidateMove({ kind: k, delegateId: 5, prodId: 100, qty: 1, date: D }, ctx), [], k+' note optional (owner 2026-12-25)');
   assert.ok(html.includes('ملاحظة / سبب (اختياري)'), 'note labelled optional');

@@ -1,5 +1,5 @@
 {
-  "_note": "PLACEHOLDERS — fill with review before any release. feedHosts/announceHosts: exact https hosts a release may fetch updates/announcements (and announcement images) from. publicKey/announcePublicKey: raw Ed25519 public keys (base64). Private keys NEVER go here or in GitHub — signing is local on the owner's device only. Empty = release build refuses.",
+  "_note": "PLACEHOLDERS — owner 2027-01-01: update channel ON, register at release: host abdelazeem2024.github.io (Rikaz-Updates) + owner-generated public keys, all four together or release build refuses. Private keys NEVER here or in GitHub — signing local only.",
   "feedHosts": [],
   "publicKey": "",
   "announceHosts": [],

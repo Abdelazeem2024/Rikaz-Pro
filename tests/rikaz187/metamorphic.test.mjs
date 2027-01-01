@@ -289,7 +289,7 @@ function backupFile(book, settings = {}) {
     extraStores: { license: [{ id: 'main', code: 'LIC-CODE', installId: 'A'.repeat(32) }],
       drafts: [], priceHistory: [],
       counters: [{ id: 'nextInvNum', value: 3 }, { id: 'nextColNum', value: 2 }],
-      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }] },
+      revocations: [{ id: 'main', entries: [{ codeSha256: 'b'.repeat(64) }] }], trashInvoices: [] },
     localState: { rikazLic_v1: JSON.stringify({ code: 'LIC-CODE' }),
       rikazNotify_v1: '[]', rosettaHCLog_v3: '[]', rosettaDraft: '{}' } };
   for (const st of B1.B1_STORES) data[st] = clone(book[st] || []);
@@ -536,8 +536,10 @@ test('R21 equivalent paths: opening≡increase, overpay, aging return≡discount
 });
 
 test('R22 backdated return before its invoice: figures unchanged, validity named (not silent)', () => {
-  const b = story(); b.returns[0].date = '2026-01-03'; // invoice is 2026-01-05
-  sameSnap(S, snapshot(b), 'figures');
+  const b = story(); b.returns[0].date = '2026-01-03'; // invoice 2026-01-05, load 2026-01-04
+  // Owner custody rule is chronological: return before any load goes to
+  // warehouse (+1 stock, -1 custody); every money figure is unchanged.
+  assert.deepEqual(diffSnap(S, snapshot(b)), ['stock.100: 30 != 31', 'custody.7.100: 16 != 15']);
   const probs = C.acctConsumptionProblems(b.invoices, b.returns, b.collections, {});
   assert.ok(probs.length >= 2, 'named: ' + probs.join(' | '));
 });

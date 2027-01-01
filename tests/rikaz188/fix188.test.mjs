@@ -4,6 +4,43 @@ import { C, B1, B67, CUST, WA, story, snapshot, html, readTree } from './lib.mjs
 
 const baseBackup=(over={})=>Object.assign({app:'Rikaz Pro',version:10,settings:{company:'شركة'},clients:[],products:[],delegates:[],invoices:[],returns:[],adjustments:[],financiers:[],finTransactions:[],finSettlements:[],suppliers:[],purchases:[],purchaseReturns:[],expenses:[],expenseItems:[],collections:[],supplierPayments:[],commissionPayments:[],openings:[],custodyMoves:[]},over);
 
+// Draft guards rewritten behaviourally (2027-01-01, قاعدة اليقين): the old
+// text guards demanded _draftToDb within 900 chars of saveDraft and a
+// _draftUpdatedOk helper; the draft root fix replaced that shape with
+// _draftMeaningful/clearDraft/seq ordering, so the guards now run the real
+// extracted draft slice, with negative controls reintroducing each defect.
+const _DRAFT_SRC=(()=>{ const a=html.indexOf("const DRAFT_STORE='drafts';");
+  const b=html.indexOf('//  ↩️ RETURNS SYSTEM',a);
+  assert.ok(a>0&&b>a,'draft slice anchors found');
+  return html.slice(a,html.lastIndexOf('// ═',b)); })();
+function draftHarness({src=_DRAFT_SRC,lsThrows=false}={}){
+  const els={}; const state={db:null,ls:new Map(),puts:[],dels:0,dialogs:0,rows:[],timers:[]};
+  const el=id=>els[id]||(els[id]={value:'',textContent:'',innerHTML:'',dataset:{}});
+  const fn=new Function('document','localStorage','idbGet','idbPut','idbDel','getInvRows','appConfirm','showToast','licLocked','go','editInvoice','C','acctSameId','addRow','calcTotals','setTimeout','clearTimeout','console','_editInvId','_invEditBase','_invEditStamp','_opHolder',
+    'let rowCnt=0;\n'+src+';return {saveDraft,clearDraft,loadDraft,_draftMeaningful,_pickDraft};');
+  const api=fn({getElementById:el,querySelector:()=>el('__q')},
+    {getItem:k=>state.ls.has(k)?state.ls.get(k):null,
+     setItem:(k,v)=>{ if(lsThrows) throw new Error('quota'); state.ls.set(k,String(v)); },
+     removeItem:k=>state.ls.delete(k)},
+    async()=>state.db,
+    async(store,row)=>{ state.puts.push(row); state.db=row; },
+    async()=>{ state.dels++; state.db=null; },
+    ()=>state.rows,
+    async()=>{ state.dialogs++; return false; },
+    ()=>{},()=>false,()=>{},async()=>{},
+    {clients:[],settings:{invPrefix:'INV',nextInvNum:1001}},(a,b)=>String(a)===String(b),
+    ()=>{},()=>{},
+    // clearTimeout is a no-op on purpose: flush() runs even already-queued
+    // callbacks, so only the generation guard can stop a resurrection.
+    cb=>{ state.timers.push(cb); return state.timers.length; },()=>{},
+    {warn:()=>{},log:()=>{}},null,null,null,null);
+  const flush=async()=>{ for(const cb of state.timers.splice(0)) await cb(); };
+  return {state,el,api,flush};
+}
+const setForm=(h,{rows=[],paid='',cl='',dl='',ref=''}={})=>{
+  h.state.rows=rows; h.el('invPaidIn').value=paid; h.el('invClId').value=cl;
+  h.el('invDl').value=dl; h.el('invRefNum').value=ref; };
+
 test('H1 settings type schema never bricks',()=>{
   for(const bad of [123,{},[],true]) {
     const v=B1.b1ValidateBackup(baseBackup({settings:{company:bad}}));
@@ -69,9 +106,9 @@ test('M3 validation completeness',()=>{
   const u=B1.b1ValidateBackup(baseBackup({mysteryField:1}));
   assert.ok(u.warnings.some(w=>/mysteryField|غير معروف/.test(w)),JSON.stringify(u));
 });
-test('L1 bidi strip + wa surrogate',()=>{
+test('L1/RK04 names literal import (no strip) + wa surrogate',()=>{
   const s=B1.b1SanitizeSettings({company:'شركة‮abc⁦'},{},true);
-  assert.ok(!/[‪-‮⁦-⁩]/.test(s.settings.company));
+  assert.equal(s.settings.company,'شركة‮abc⁦','RK04 literal: name kept exactly as written');
   assert.ok(C.acctValidateDoc('client',{name:'‮'}).length,'name only bidi = empty');
   const r=WA.waBuildUrl('201012345678','سلام \uD800 عالم');
   assert.ok(r.ok); assert.ok(!decodeURIComponent(r.url.split('text=')[1]).includes('\uD800'));
@@ -109,7 +146,7 @@ test('Chaos2 clock monotonic',()=>{
   assert.ok(p.trialStart>=t0-2*day,'trialStart clamped '+new Date(p.trialStart));
   assert.match(html,/installSeen/);
 });
-test('Chaos4/5/6/7/8 static guards',()=>{
+test('Chaos4/5/6/7/8 static guards',async ()=>{
   assert.match(html,/acctLoadBook[\s\S]{0,600}throw new Error\([^)]*تعذّر قراءة/);
   assert.match(html,/acctNextId[\s\S]{0,400}throw/);
   assert.ok(!/idbAll\('collections'\)\.catch\(\(\)=>\[\]\)/.test(html),'collections catch blind');
@@ -117,7 +154,38 @@ test('Chaos4/5/6/7/8 static guards',()=>{
   assert.ok(cv.some(m=>/مستقبل/.test(m)),JSON.stringify(cv));
   const comp=CUST.custodyCompute({moves:[],invoices:[],returns:[],products:[],clients:[],delegateId:7,cutoff:'2999-01-01',today:'2026-01-01'});
   assert.ok(comp.warnings.some(m=>/مستقبل|cutoff|تاريخ التقرير/.test(m)),JSON.stringify(comp.warnings));
-  assert.match(html,/function saveDraft\(\) \{[\s\S]{0,900}_draftToDb\(draft\)/);
+  // Chaos6 behaviourally: localStorage quota throws, the DB draft is still
+  // scheduled and written (separate tries, DB first). Meaningful-only: a
+  // header-only/emptied form clears instead of persisting a phantom.
+  {
+    const rows=[{prodId:7,prodName:'مبيد',qty:2,price:500}];
+    const q=draftHarness({lsThrows:true}); setForm(q,{rows,paid:'600',cl:'1'});
+    q.api.saveDraft(); await q.flush();
+    assert.equal(q.state.puts.length,1,'LS quota must not kill the DB draft');
+    assert.equal(q.state.puts[0].items[0].qty*q.state.puts[0].items[0].price,1000,'2 x 500 = 1000');
+    assert.equal(q.state.puts[0].paid,'600');
+    // Negative control: the old single-try, LS-first shape loses the draft.
+    const old=_DRAFT_SRC.replace("try{ _draftToDb(draft); }catch(e){ console.warn('[DRAFT] تعذّر جدولة مسودة القاعدة:',e); }\n  try{ localStorage.setItem('rosettaDraftSeq',String(_draftSeq)); localStorage.setItem('rosettaDraft',JSON.stringify(draft)); }",
+      "try{ localStorage.setItem('rosettaDraft',JSON.stringify(draft)); _draftToDb(draft); }");
+    assert.notEqual(old,_DRAFT_SRC,'single-try mutation anchor present');
+    const bad=draftHarness({src:old,lsThrows:true}); setForm(bad,{rows,paid:'600'});
+    bad.api.saveDraft(); await bad.flush();
+    assert.equal(bad.state.puts.length,0,'negative control: LS-first single try loses draft on quota — guard catches it');
+    // Owner empties a meaningful form: ghost cleaned, queued write cannot resurrect.
+    const g=draftHarness(); setForm(g,{rows,paid:'600',cl:'1',dl:'2',ref:'A-5'});
+    g.api.saveDraft(); assert.ok(g.state.ls.has('rosettaDraft'),'meaningful draft mirrored');
+    setForm(g,{rows:[{prodId:null,prodName:'',qty:'',price:''}],paid:'',cl:'1',dl:'2',ref:'A-5'});
+    g.api.saveDraft(); await g.flush();
+    assert.equal(g.state.puts.length,0,'emptied form: no DB write resurrects the ghost');
+    assert.ok(!g.state.ls.has('rosettaDraft'),'mirror cleared');
+    assert.ok(g.state.dels>=1&&g.state.db===null,'db draft cleared');
+    // Negative control: dropping the meaningful gate persists the phantom.
+    const noGate=_DRAFT_SRC.replace('if(!_draftMeaningful(draft)){ clearDraft(); return; }','');
+    assert.notEqual(noGate,_DRAFT_SRC,'meaningful-gate mutation anchor present');
+    const ph=draftHarness({src:noGate}); setForm(ph,{rows:[],cl:'1',dl:'2',ref:'A-5'});
+    ph.api.saveDraft(); await ph.flush();
+    assert.equal(ph.state.puts.length,1,'negative control: header-only phantom persisted — guard catches it');
+  }
   assert.ok(!/localStorage\.setItem\('rosettaDraft'[^;]*;\s*_draftToDb/.test(html.replace(/\n/g,' ')) || /try\{ localStorage\.setItem\('rosettaDraft'/.test(html),'draft LS separate try');
   assert.match(html,/notifyPersist[\s\S]{0,500}notify.*fail|_notifyPersistFailed|تعذّر حفظ التنبيهات/);
   // backdating floor + future named in bookProblems
@@ -126,7 +194,25 @@ test('Chaos4/5/6/7/8 static guards',()=>{
   assert.ok(C.acctValidateDoc('invoice',{date:'1900-01-01',clientId:1,net:0,paid:0,items:[]},{today:'2026-01-31'}).length,'backdate floor');
   assert.match(html,/pwLockUntil[\s\S]{0,200}Math\.max|_pwMono|lock.*monotonic|أقصى وقت شوهد/);
   assert.match(html,/notifyLoad[\s\S]{0,600}Math\.min\(.*at|at>now/);
-  assert.match(html,/draft.*updatedAt.*future|updatedAt.*Date\.now\(\)\+|_draftUpdatedOk/);
+  // Future-stamp behaviourally (was the _draftUpdatedOk text guard): seq,
+  // not the clock, orders drafts; a legacy no-seq future stamp is distrusted.
+  {
+    const now=Date.now(),day=86400000;
+    const mk=(qty,seq,updatedAt)=>({items:[{prodId:7,prodName:'مبيد',qty,price:500}],paid:'',seq,updatedAt});
+    const {api}=draftHarness();
+    assert.equal(api._pickDraft(mk(2,10,now+3*day),mk(3,11,now-5000),null).items[0].qty,3,'higher seq (3 x 500) wins despite db future stamp');
+    assert.equal(api._pickDraft(mk(2,11,now-5000),mk(3,10,now+3*day),null).items[0].qty,2,'future stamp never beats higher seq');
+    assert.equal(api._pickDraft(mk(2,0,now+3*day),mk(3,0,now-5000),null).items[0].qty,3,'legacy no-seq: future stamp distrusted');
+    assert.equal(api._pickDraft(mk(2,0,now-5000),mk(3,0,now-5000),null).items[0].qty,3,'legacy tie: mirror wins');
+    const ghost={clId:1,dlId:2,items:[],paid:'',seq:99,updatedAt:now};
+    assert.equal(api._pickDraft(mk(2,1,now-5000),ghost,null).items[0].qty,2,'newer ghost never swallows a meaningful draft');
+    // Negative control: raw-clock ordering revives future-stamp swallowing.
+    const clock=_DRAFT_SRC.replace('return m.sort((a,b)=>(seq(b.x)-seq(a.x))||(b.i-a.i))[0].x;',
+      'return m.sort((a,b)=>((Number(b.x.updatedAt)||0)-(Number(a.x.updatedAt)||0))||(b.i-a.i))[0].x;');
+    assert.notEqual(clock,_DRAFT_SRC,'clock-order mutation anchor present');
+    const bad=draftHarness({src:clock}).api;
+    assert.equal(bad._pickDraft(mk(2,10,now+3*day),mk(3,11,now-5000),null).items[0].qty,2,'negative control: clock ordering swallows newer seq — guard catches it');
+  }
   assert.match(html,/_invEditStamp|editStamp|stale.*edit|تغيّرت.*أثناء التعديل|DATA_VER/);
   assert.ok(C.acctEditStale,'acctEditStale pure');
   assert.equal(C.acctEditStale({id:1,net:100,updatedAt:5},{id:1,net:200,updatedAt:9}),true);
