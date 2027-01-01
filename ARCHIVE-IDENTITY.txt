@@ -1,6 +1,11 @@
 Rikaz Pro / Rosetta ERP — ARCHIVE IDENTITY
-version: 1.3.50
-Supersedes 1.3.49 — cumulative vs repo 1.3.49 (b5fb69e); never upload older packages.
+version: 1.3.51
+Supersedes 1.3.50 — cumulative vs repo 1.3.50 (a45fba7); never upload older packages.
+1.3.51: CI #236 root fix 2027-01-01. Windows unit gate 968/969: the
+rikaz221 guard wrote explicit CRLF through Python text stdout, which
+translates LF again on Windows giving CR CR LF. Helper now collapses
+any CR run before LF to one ending; guard emits binary-exact CRLF and
+also proves the text-mode double-CR path. No product-code change.
 1.3.50: CI #234 root fix 2027-01-01. Windows unit gate failed 2/966:
 Python text stdout is CRLF on Windows, so rikaz207/rikaz212 exact line
 assertions kept a trailing CR. All subprocess line parsing now routes
@@ -224,10 +229,10 @@ Modified-only vs uploaded 1.3.22 repo. Small/light only. PROD-003 + PROD-009;
 trial 30 days then lock except Settings. No costs/profits; expenses
 independent; custody guidance-only; commission to collector.
 Assistant pack; llama.cpp b12977 bundled in light installer (note 40).
-index.html sha256: 11f361cc3cefc014fb99a552b5fbeda426225921c719b763a1fee36e51ed13de
+index.html sha256: edc6f06446115bc942e767c647307a8901f71348307bbb30a108c9e03d518a44
 license.cjs sha256: 89785fed6cad3e2ea013327838bda1f6111ae6fb64f47f9ea8c25c5624212c51
 src-tauri/src/main.rs sha256: 056c5b5512b49b21444c29e827a7a3e7d1366a2c85433c7c4da2e73100d16735
-src-tauri/tauri.conf.json sha256: 29f6d58a056573d1d689d4d796f9fa0f26a69335c78634b0bc0d425690d36631
+src-tauri/tauri.conf.json sha256: 9e14b886aecce201d2b7aedda0e203762fc65af2f620c92ab0f1f4f165c4ebc0
 Cargo.lock synced 1.3.6, version.mjs --check. Channel setup AFTER
 successful build; private keys local only, never GitHub. Nothing uploaded.
 No filler/explanatory text anywhere in the program, short labels only —

@@ -19,10 +19,10 @@ const seg = (a, b) => {
   return html.slice(i, j);
 };
 
-test('version bumped to 1.3.50 on package + APP_VERSION', () => {
+test('version bumped to 1.3.51 on package + APP_VERSION', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.version, '1.3.50');
-  assert.ok(html.includes("const APP_VERSION = '1.3.50';"));
+  assert.equal(pkg.version, '1.3.51');
+  assert.ok(html.includes("const APP_VERSION = '1.3.51';"));
 });
 
 test('licHwValue is fresh-hardware only: no installId, no stored bound value', () => {

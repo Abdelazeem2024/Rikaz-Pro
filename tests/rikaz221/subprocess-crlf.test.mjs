@@ -13,14 +13,25 @@ import { normalizeSubprocessText, splitSubprocessLines } from '../subprocess-lin
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 test('CRLF subprocess lines are exact, old split is the negative control', () => {
+  // Binary write: exact CRLF bytes on every platform (text mode would
+  // translate the LF again on Windows and emit '\r\r\n' — CI #236).
   const raw = execFileSync('python3', ['-c',
-    "import sys; sys.stdout.write('300.0 0 75.0\\r\\nbadid [1, 0, 1]\\r\\nscan-clean 0\\r\\n')"],
+    "import sys; sys.stdout.buffer.write(b'300.0 0 75.0\\r\\nbadid [1, 0, 1]\\r\\nscan-clean 0\\r\\n')"],
     { encoding: 'utf8' });
   assert.deepEqual(splitSubprocessLines(raw),
     ['300.0 0 75.0', 'badid [1, 0, 1]', 'scan-clean 0']);
   // Negative control: the pre-#234 form really does keep the carriage return.
   assert.equal(raw.trim().split('\n')[0], '300.0 0 75.0\r');
   assert.notEqual(raw.trim().split('\n')[1], 'badid [1, 0, 1]');
+  // Text-mode explicit CRLF: '\r\n' on Linux, '\r\r\n' on Windows; both exact.
+  const textRaw = execFileSync('python3', ['-c',
+    "import sys; sys.stdout.write('300.0 0 75.0\\r\\nbadid [1, 0, 1]\\r\\nscan-clean 0\\r\\n')"],
+    { encoding: 'utf8' });
+  assert.deepEqual(splitSubprocessLines(textRaw),
+    ['300.0 0 75.0', 'badid [1, 0, 1]', 'scan-clean 0']);
+  // Double/triple CR before LF is one ending, never blank lines (#236).
+  assert.equal(normalizeSubprocessText('a\r\r\nb\r\r\r\nc'), 'a\nb\nc');
+  assert.deepEqual(splitSubprocessLines('a\r\r\n\r\nb'), ['a', '', 'b']);
   // Mixed endings and a lone CR normalize the same way; content is untouched.
   assert.equal(normalizeSubprocessText('a\r\nb\nc\rd'), 'a\nb\nc\nd');
 });
@@ -37,8 +48,8 @@ test('class scan: no subprocess stdout is split on bare LF anywhere', () => {
         // The guard's own negative control above is the one allowed literal.
         if (p.endsWith(path.join('rikaz221', 'subprocess-crlf.test.mjs'))) continue;
         for (const [i, line] of src.split('\n').entries()) {
-          if (/(stdout|execFileSync|spawnSync|execSync)/.test(line)
-              && line.includes("split('\\n')"))
+          if (/(stdout|stderr|execFileSync|spawnSync|execSync)/.test(line)
+              && /split\(\s*(['"]\\n['"]|\/\\n\/)/.test(line))
             offenders.push(path.relative(root, p) + ':' + (i + 1));
         }
       }
