@@ -213,7 +213,7 @@ test('numbers owned by trash + import counters/warnings + JSON round-trip', asyn
     { id: 'trash.purchase.p1', kind: 'purchase', store: 'purchases', deletedAt: '2027-01-01T00:00:00Z',
       doc: { id: 'p1', num: 3, supplierId: 2, net: 900 } }];
   const free = make('_freeDocNum', {
-    invoke: async () => 1, idb: { objectStoreNames: { contains: () => true } },
+    invoke: async (cmd,args) => cmd==='kv_trash_doc_max'?({returns:7,collections:12,purchases:3}[args.store]||0):1, idb: { objectStoreNames: { contains: () => true } },
     idbAll: async () => trash,
   });
   assert.equal(await free('returns', 'num', 7), 8);
@@ -262,9 +262,9 @@ test('entity deletes blocked by new trash kinds (client/product/delegate/supplie
     appConfirm: async () => true,
     idbDel: async () => { base.deleted = true; },
   };
-  for (const [fn, id, re] of [['deleteClient', 1, /مرتجعات في سلة المحذوفات 1/],
-      ['deleteProduct', 10, /مشتريات في سلة المحذوفات 1/],
-      ['deleteDelegate', 7, /مرتجعات في سلة المحذوفات 1/],
+  for (const [fn, id, re] of [['deleteClient', 1, /مرتجع في سلة المحذوفات 1/],
+      ['deleteProduct', 10, /فاتورة مشتريات في سلة المحذوفات 1/],
+      ['deleteDelegate', 7, /مرتجع في سلة المحذوفات 1/],
       ['acctDeleteSupplier', 2, /لا يُحذف مورد/]]) {
     base.deleted = false; base.toast = '';
     await make(fn, base)(id);

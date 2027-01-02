@@ -134,17 +134,23 @@ fn publish_no_overwrite(tmp: &std::path::Path, final_path: &std::path::Path) -> 
             let _ = std::fs::remove_file(tmp);
             Ok(())
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!(
-            "يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}",
-            final_path.display()
-        )),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = std::fs::remove_file(tmp);
+            Err(format!(
+                "يوجد ملف بنفس الاسم — لم يُكتب فوقه: {}",
+                final_path.display()
+            ))
+        }
         // RN-06: exFAT/FAT/network/cloud folders may not support hard
         // links — fall back to create_new (still no overwrite) + copy +
         // fsync, removing the partial file on any failure.
         Err(_) => {
             use std::io::Write;
-            let mut src = std::fs::File::open(tmp)
-                .map_err(|e| format!("تعذّر حفظ الملف: {}", e))?;
+            let mut src = match std::fs::File::open(tmp) {
+                Ok(f) => f,
+                Err(e) => { let _ = std::fs::remove_file(tmp);
+                    return Err(format!("تعذّر حفظ الملف: {}", e)); }
+            };
             let mut dst = std::fs::OpenOptions::new().write(true).create_new(true)
                 .open(final_path)
                 .map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists {
@@ -2147,6 +2153,38 @@ fn kv_doc_max(state: State<DbState>, store: String, field: String) -> Result<f64
     let sql = format!(
         "SELECT COALESCE(MAX({}),0) FROM kv_store WHERE store = ?1 AND doc_valid = 1",
         col
+    );
+    conn.query_row(&sql, params![store], |r| r.get::<_, f64>(0))
+        .map_err(|e| e.to_string())
+}
+
+// rikaz319 N6: highest trashed document number for a store, in SQLite —
+// saving an invoice must not parse the whole 3-month trash in the WebView.
+#[tauri::command]
+fn kv_trash_doc_max(state: State<DbState>, store: String, field: String) -> Result<f64, String> {
+    check_store(&store)?;
+    if field != "num" && field != "docNum" {
+        return Err("حقل رقم مستند غير مسموح".to_string());
+    }
+    let conn = state.0.lock().map_err(|e| format!("تعذّر الوصول إلى قاعدة البيانات: {}", e))?;
+    let path = if field == "num" { "$.doc.num" } else { "$.doc.docNum" };
+    let legacy = if field == "num" { "$.invoice.num" } else { "$.invoice.docNum" };
+    // rikaz319 certainty: legacy {invoice:{num}} rows and numeric-string
+    // numbers still own their number — count both, integer values only.
+    let sql = format!(
+        "SELECT COALESCE(MAX(v),0) FROM ( \
+           SELECT CAST(json_extract(data,'{p}') AS REAL) AS v FROM kv_store \
+             WHERE store='trashInvoices' AND doc_valid=1 AND json_extract(data,'$.store')=?1 \
+               AND ((json_type(data,'{p}')='integer') \
+                 OR (json_type(data,'{p}')='text' AND trim(json_extract(data,'{p}')) GLOB '[0-9]*' \
+                     AND trim(json_extract(data,'{p}')) NOT GLOB '*[^0-9]*')) \
+           UNION ALL \
+           SELECT CAST(json_extract(data,'{l}') AS REAL) FROM kv_store \
+             WHERE store='trashInvoices' AND doc_valid=1 AND ?1='invoices' \
+               AND ((json_type(data,'{l}')='integer') \
+                 OR (json_type(data,'{l}')='text' AND trim(json_extract(data,'{l}')) GLOB '[0-9]*' \
+                     AND trim(json_extract(data,'{l}')) NOT GLOB '*[^0-9]*')))",
+        p = path, l = legacy
     );
     conn.query_row(&sql, params![store], |r| r.get::<_, f64>(0))
         .map_err(|e| e.to_string())
@@ -5861,6 +5899,12 @@ fn wipe_confirm_token(state: State<WipeToken>) -> String {
     let mut h = Sha256::new();
     h.update(now.to_le_bytes());
     h.update(std::process::id().to_le_bytes());
+    {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        h.update(RandomState::new().build_hasher().finish().to_le_bytes());
+        h.update(RandomState::new().build_hasher().finish().to_le_bytes());
+    }
     let token = format!("{:x}", h.finalize());
     if let Ok(mut g) = state.0.lock() { *g = Some(token.clone()); }
     token
@@ -6209,7 +6253,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            kv_get, kv_put, kv_delete, kv_get_all, kv_get_all_page, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_stage_checksum, kv_store_checksum, kv_total_data_bytes, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
+            kv_get, kv_put, kv_delete, kv_get_all, kv_get_all_page, kv_count, kv_atomic, kv_atomic_begin, kv_atomic_add, kv_atomic_commit, kv_atomic_abort, kv_stage_checksum, kv_store_checksum, kv_total_data_bytes, kv_list_stores, kv_raw_rows, kv_raw_rows_page, kv_doc_page, kv_doc_max, kv_trash_doc_max, kv_balance_totals, kv_dashboard, kv_stock_events,
             save_file_dialog, save_file_dialog_base64,
             backup_pick_folder, backup_default_dir, backup_write, backup_read, backup_list, backup_delete,
             backup_write_begin, save_dialog_write_begin, stream_write_chunk, stream_write_finish, stream_write_abort, backup_stat, backup_read_chunk, email_send_backup,
@@ -7052,8 +7096,11 @@ fn dns_read_name(buf: &[u8], mut off: usize, depth: u8) -> Result<(String, usize
     }
 }
 fn dns_mx_query(resolver: &str, domain: &str) -> Result<Vec<(u16, String)>, String> {
-    let id = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos()).unwrap_or(0) & 0xFFFF) as u16;
+    let id = {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        (RandomState::new().build_hasher().finish() & 0xFFFF) as u16
+    };
     let mut q: Vec<u8> = Vec::new();
     q.extend_from_slice(&id.to_be_bytes());
     q.extend_from_slice(&[0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]);

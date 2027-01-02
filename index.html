@@ -268,12 +268,16 @@ body.lic-locked #page-settings .card:not(#licCardSettings):not(#updateCardSettin
    shortcut words 800; the number itself stays 900. Dashboard-scoped only. */
 #page-dashboard .sc .sl,#page-dashboard .sc .sv span,#page-dashboard .qb{font-weight:800}
 #page-dashboard .sc .sv{font-weight:900}
+#page-dashboard .sc::before,#page-dashboard .qb::before,#page-reports .qb::before{content:'';position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;opacity:0;transition:opacity .25s ease;background:radial-gradient(180px circle at var(--gx,50%) var(--gy,50%),rgba(240,200,74,.95),rgba(45,216,133,.75) 40%,transparent 70%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+#page-dashboard .sc:hover::before,#page-dashboard .qb:hover::before,#page-dashboard .sc.rk-tilt-on::before,#page-dashboard .qb.rk-tilt-on::before,#page-reports .qb:hover::before,#page-reports .qb.rk-tilt-on::before{opacity:1}
+#page-reports .qb{position:relative;overflow:hidden;transition:border-color .2s ease,box-shadow .25s ease}
+#page-reports .qb:hover{border-color:var(--gol);box-shadow:0 0 22px rgba(240,200,74,.35)}
 #page-dashboard .sc::after,#page-dashboard .qb::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .25s ease;background:radial-gradient(240px circle at var(--gx,50%) var(--gy,50%),rgba(45,216,133,.30),rgba(240,200,74,.13) 45%,transparent 70%)}
-#page-dashboard .sc:hover,#page-dashboard .qb:hover,#page-dashboard .sc.rk-tilt-on,#page-dashboard .qb.rk-tilt-on{transform:perspective(700px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-1px) scale(1.02);border-color:var(--g);box-shadow:0 18px 34px rgba(0,0,0,.45),0 0 24px rgba(45,216,133,.20)}
+#page-dashboard .sc:hover,#page-dashboard .qb:hover,#page-dashboard .sc.rk-tilt-on,#page-dashboard .qb.rk-tilt-on{transform:perspective(700px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-3px) scale(1.04);border-color:var(--g);box-shadow:0 18px 34px rgba(0,0,0,.45),0 0 24px rgba(45,216,133,.20)}
 #page-dashboard .sc:hover::after,#page-dashboard .qb:hover::after,#page-dashboard .sc.rk-tilt-on::after,#page-dashboard .qb.rk-tilt-on::after{opacity:1}
 #page-dashboard .si,#page-dashboard .qi{transition:transform .18s ease-out,filter .18s ease-out}
 #page-dashboard .sc:hover .si,#page-dashboard .qb:hover .qi,#page-dashboard .sc.rk-tilt-on .si,#page-dashboard .qb.rk-tilt-on .qi{transform:scale(1.18);filter:drop-shadow(0 6px 10px rgba(45,216,133,.45))}
-@media (prefers-reduced-motion:reduce){#page-dashboard .sc,#page-dashboard .qb,#page-dashboard .si,#page-dashboard .qi{transition:none}#page-dashboard .sc:hover,#page-dashboard .qb:hover,#page-dashboard .sc.rk-tilt-on,#page-dashboard .qb.rk-tilt-on{transform:none;box-shadow:none}#page-dashboard .sc:hover .si,#page-dashboard .qb:hover .qi,#page-dashboard .sc.rk-tilt-on .si,#page-dashboard .qb.rk-tilt-on .qi{transform:none;filter:none}#page-dashboard .sc::after,#page-dashboard .qb::after{display:none}}
+/* owner 2027-01-02: dashboard motion always on, Windows reduced-motion must not kill it */
 /*RK218-CSS-END*/
 .chart-bars{display:flex;align-items:flex-end;gap:5px;height:75px;padding:4px 0}
 .cbw{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px}
@@ -1194,6 +1198,7 @@ img{max-width:100%}
       <!-- ════ CLIENTS ══════════════════════════════════════ -->
       <div class="page" id="page-clients">
         <div class="page-title">👥 إدارة العملاء</div>
+        <button class="btn bb bsm" style="float:left" data-fn-click="openRoutesModal">🛣️ إضافة خط سير</button>
         <button class="rk-space-btn" id="clLastInvBtn" data-act-click="19"><span class="rk-space-stars" aria-hidden="true"><span class="rk-space-stars-in"></span></span><span class="rk-space-glow" aria-hidden="true"><span class="rk-space-circle"></span><span class="rk-space-circle"></span></span><strong>🔍 آخر فاتورة للعميل</strong></button>
         <div class="card">
           <div class="card-title" id="clTitle">➕ إضافة عميل جديد</div>
@@ -1205,7 +1210,7 @@ img{max-width:100%}
             <div class="fg"><label>المندوب المسؤول ✱ <span style="font-weight:400;color:var(--tm)">(إلزامي للعميل الجديد)</span></label><select class="fc" id="clDl"><option value="">-- اختر مندوب --</option></select></div>
           </div>
           <div class="fr2">
-            <div class="fg"><label>خط السير ✱ <span style="font-weight:400;color:var(--tm)">(إلزامي للعميل الجديد)</span></label><input class="fc" id="clRoute" list="dlRoutes" autocomplete="off" placeholder="مثال: خط الجيزة"></div>
+            <div class="fg"><label>خط السير ✱ <span style="font-weight:400;color:var(--tm)">(إلزامي للعميل الجديد)</span></label><select class="fc" id="clRoute"><option value="">-- اختر خط السير --</option></select></div>
             <div class="fg"><label>ملاحظات</label><input class="fc" id="clNotes"></div>
           </div>
           <div class="fg">
@@ -1341,7 +1346,7 @@ img{max-width:100%}
           <div class="qb" data-act-click="114" style="padding:16px"><span class="qi">💰</span>تقرير الأرصدة</div>
           <div class="qb" data-act-click="115" style="padding:16px"><span class="qi">⚠️</span>الفواتير المتأخرة</div>
           <div class="qb" data-act-click="116" style="padding:16px"><span class="qi">↩️</span>تقرير المرتجعات</div>
-          <div class="qb" data-act-click="117" style="padding:16px;border:2px solid var(--gold)"><span class="qi">📊</span>كشف حساب بالأصناف</div>
+          <div class="qb" data-act-click="117" style="padding:16px"><span class="qi">📊</span>كشف حساب بالأصناف</div>
           <div class="qb" data-act-click="118" style="padding:16px"><span class="qi">📅</span>تصفية العملاء</div>
           <div class="qb" data-act-click="119" style="padding:16px"><span class="qi">📈</span>تقييم الأداء</div>
           <div class="qb" data-act-click="121" style="padding:16px"><span class="qi">💸</span>تقرير المصروفات</div>
@@ -1432,7 +1437,7 @@ img{max-width:100%}
         </div>
 
         <!-- ════ كشف حساب بالأصناف ════ -->
-        <div class="card rep-panel" id="rpanel-splitrep" style="border:2px solid var(--gold)">
+        <div class="card rep-panel" id="rpanel-splitrep">
           <div class="card-title" style="color:var(--gol)">📊 كشف حساب بالأصناف (مغذي / حشري وفطري)</div>
           <div class="fr4">
             <div class="fg"><label>المندوب ✱</label><select class="fc" id="rSplitDl" data-act-change="144"><option value="">-- الكل --</option></select></div>
@@ -2219,6 +2224,14 @@ function _bumpData(stores){
   if(!list.length||list.some(s=>!_DATA_VER_IGNORE_STORES.has(s))) DATA_VER++;
   if(list.some(s=>AB_EDIT_STORES.includes(s))
      &&typeof scheduleAutoBackup==='function'){ try{ scheduleAutoBackup(); }catch(e){} }
+  // rikaz319 N1: any business write invalidates the profits screen cache;
+  // if profits page is open it re-renders now, never stale until re-entry.
+  if(list.some(s=>AB_EDIT_STORES.includes(s))){
+    if(typeof _profLast!=='undefined') _profLast=null;
+    const _pp=typeof document!=='undefined'&&document.getElementById('page-profits');
+    if(_pp&&_pp.classList.contains('active')&&typeof profitsRender==='function')
+      setTimeout(()=>{ try{ profitsRender(); }catch(e){} },0);
+  }
 }
 // note55: parsed-book cache. acctLoadBook used to ship every store over IPC
 // and JSON.parse it on EVERY call (dashboard, reports, edit guards), which is
@@ -2440,7 +2453,8 @@ const _TRASH_KINDS={invoice:{store:'invoices',label:'فاتورة',prefix:'INV',
   opening:{store:'openings',label:'رصيد افتتاحي',prefix:'OPEN',counter:null,numField:null,docKind:'opening'},
   custody:{store:'custodyMoves',label:'حركة عهدة',prefix:'CUST',counter:null,numField:null,docKind:'custody'},
   finTx:{store:'finTransactions',label:'حركة ممول',prefix:'FIN',counter:null,numField:null,docKind:'finTx'},
-  finSettlement:{store:'finSettlements',label:'تسوية ممول',prefix:'FSET',counter:null,numField:null,docKind:'finSettlement'}};
+  finSettlement:{store:'finSettlements',label:'تسوية ممول',prefix:'FSET',counter:null,numField:null,docKind:'finSettlement'},
+  financier:{store:'financiers',label:'ممول',prefix:'FINR',counter:null,numField:null,docKind:'financier'}};
 function _trashDocOf(row){
   if(!row||typeof row!=='object') return null;
   if(row.doc&&typeof row.doc==='object'&&_TRASH_KINDS[row.kind]
@@ -2467,11 +2481,25 @@ function _trashPutOp(kind,doc,nowIso){
     data:{id:_trashKey(kind,doc.id),kind,store:meta.store,deletedAt:now,
       expiresAt:new Date(_trashExpiryMs(now)).toISOString(),doc}};
 }
+// rikaz317: EVERY trash kind counts when deleting a master record — a
+// supplier payment / customer settlement / purchase return / commission
+// payout sitting in the trash still belongs to its party; deleting the
+// party would make it unrestorable. Returns named labels with counts.
+async function _trashLinkedLabels(match){
+  const by={};
+  for(const r of await idbAll('trashInvoices')){ const t=_trashDocOf(r);
+    if(t&&match(t)) by[t.kind]=(by[t.kind]||0)+1; }
+  return Object.keys(by).map(k=>_TRASH_KINDS[k].label+' في سلة المحذوفات '+by[k]);
+}
 async function _trashStuck(kind,id){
   const norm=v=>{ const t=String(v==null?'':v).trim();
     return /^\d+$/.test(t)?String(Number(t)):t; };
-  return (await idbAll('trashInvoices')).some(r=>{ const t=_trashDocOf(r);
-    return t&&t.kind===kind&&norm(t.doc.id)===norm(id); });
+  // rikaz319 N6: targeted key reads, never parse the whole trash on delete.
+  for(const key of [_trashKey(kind,id),String(id)]){
+    try{ const r=await idbGet('trashInvoices',key); const t=r&&_trashDocOf(r);
+      if(t&&t.kind===kind&&norm(t.doc.id)===norm(id)) return true; }catch(e){}
+  }
+  return false;
 }
 function _trashExpired(row,nowMs){
   const t=Date.parse(String((row&&row.deletedAt)||''));
@@ -2504,10 +2532,15 @@ async function _freeDocNum(store, field, start){
     // (fail-open issued 50 over a trashed 50); refuse like acctNextId.
     // Owner 2027-01-01: returns/collections/purchases join the trash, so a
     // trashed document of ANY of these kinds still owns its number.
-    let trash; try{ trash=await idbAll('trashInvoices'); }
-    catch(e){ throw new Error('تعذّر قراءة سلة المحذوفات لتوليد رقم جديد — لم يُصدر رقم قد يصطدم بمستند في السلة: '+String((e&&e.message)||e)); }
-    for(const r of trash){ const t=_trashDocOf(r);
-      if(t&&t.store===store) top=Math.max(top,_strict(t.doc&&t.doc[field])); }
+    try{ const _tm=Number(await invoke('kv_trash_doc_max',{store,field}));
+      if(Number.isFinite(_tm)&&_tm>0) top=Math.max(top,Math.floor(_tm));
+    }catch(e){
+      // older backend without the command: full read, still fail-closed
+      let trash; try{ trash=await idbAll('trashInvoices'); }
+      catch(e2){ throw new Error('تعذّر قراءة سلة المحذوفات لتوليد رقم جديد — لم يُصدر رقم قد يصطدم بمستند في السلة: '+String((e2&&e2.message)||e2)); }
+      for(const r of trash){ const t=_trashDocOf(r);
+        if(t&&t.store===store) top=Math.max(top,_strict(t.doc&&t.doc[field])); }
+    }
   }
   const _start=Number(start);
   return Math.max(Number.isFinite(_start)&&_start>0?Math.ceil(_start):1, top+1);
@@ -2565,11 +2598,23 @@ function unreadableDatesNote(list,clientId){
     +names.join('، ')+(rows.length>10?' … وباقي '+(rows.length-10):'');
 }
 function excludedDateDocsNote(book,clientId){
-  const out=[];
-  for(const st of ['invoices','returns','adjustments','collections','openings'])
-    for(const r of ((book&&book[st])||[]))
+  const out=[],future=[]; const _today=(typeof localDayStr==='function')?localDayStr():'9999-12-31';
+  for(const st of ['invoices','returns','adjustments','collections','openings','purchases','purchaseReturns','expenses','supplierPayments','commissionPayments'])
+    for(const r of ((book&&book[st])||[])){
       if(r&&!isoDate(r.date)) out.push({store:st,id:r.id,num:r.num,date:r.date,clientId:r.clientId});
-  return unreadableDatesNote(out,clientId);
+      else if(r&&isoDate(r.date)>_today) future.push({store:st,id:r.id,num:(r.num!=null?r.num:r.docNum),date:r.date,clientId:r.clientId,
+        // signed balance effect: invoice/opening +, return/collection -, adjNet signed
+        amount:n2(st==='returns'?-(typeof retNet==='function'?retNet(r):r.total)
+          :st==='collections'?-n2(r.amount)
+          :st==='adjustments'?(typeof adjNet==='function'?adjNet(r):r.amount)
+          :(r.net!=null?r.net:(r.total!=null?r.total:r.amount)))});
+    }
+  let note=unreadableDatesNote(out,clientId);
+  const fut=future.filter(r=>clientId===undefined||acctSameId(r.clientId,clientId));
+  if(fut.length) note+=(note?' · ':'')+'مستقبلي مستثنى من رصيد اليوم: '
+    +fmt(fut.reduce((a,r)=>a+r.amount,0))+' جنيه ('+fut.length+' مستند: '
+    +fut.slice(0,10).map(r=>r.num+' بتاريخ '+r.date).join('، ')+')';
+  return note;
 }
 async function idbInvByDate(f, t) {
   const all = await idbAll('invoices');
@@ -2780,7 +2825,7 @@ function _unlockSave() {
 //      BAL[cid].paid        = Σ(inv.paid)    ← مجموع المدفوع على الفواتير
 //      BAL[cid].returns     = Σ(ret.total)   ← مجموع قيم المرتجعات
 //      BAL[cid].adjustments = Σ(adj.amount)  ← مجموع تسويات/خصومات العميل اليدوية
-//      remain = sales − paid − returns − adjustments
+//      remain = opening + sales − paid − returns − adjustments
 // ═══════════════════════════════════════════════════════════
 const BAL = new Map(); // Map<clientId, {sales, paid, returns, adjustments}>
 
@@ -3711,6 +3756,16 @@ function acctAllocationShapeErrors(rec){
     errs.push('مجموع توزيع التحصيل '+sum+' أكبر من مبلغ السند '+n2(sign*amt));
   return errs;
 }
+// rikaz317 speed (v2 design): batch passes (export check, import, quarantine)
+// build id Sets ONCE and hand them in ctx.idx. Single saves pass no idx and
+// scan the live list as before — live lists mutate in place, so a remembered
+// Set there would go stale and reject a just-added client/product.
+function acctRefIndex(ctx){
+  const idx={};
+  for(const n of ['clients','delegates','suppliers','products'])
+    if(Array.isArray(ctx&&ctx[n])) idx[n]=new Set(ctx[n].map(r=>acctKey(r&&r.id)).filter(k=>k!==''));
+  return idx;
+}
 function acctValidateDoc(kind,rec,ctx){
   ctx=ctx||{}; const errs=[]; const bad=(field,msg)=>errs.push({field,msg});
   if(!rec||typeof rec!=='object'||Array.isArray(rec)){ bad('المستند','المستند ليس سجلًا صالحًا'); return errs; }
@@ -3922,15 +3977,19 @@ function acctValidateDoc(kind,rec,ctx){
   if(ctx.requireMethod&&['purchase','purchaseReturn','invoice','return'].includes(kind)
       &&n2(rec.paid||rec.cashRefunded||0)>0&&!_method)
     bad('طريقة الدفع','طريقة الدفع مطلوبة للمبلغ المدفوع/المسترد: نقدي/بنك/غير نقدي');
-  // referential integrity when the caller supplies the book
-  if(Array.isArray(ctx.clients)&&rec.clientId!=null&&rec.clientId!==''&&!ctx.clients.some(c=>acctSameId(c.id,rec.clientId)))
+  // referential integrity when the caller supplies the book (ctx.idx only
+  // from a batch pass; otherwise live scan, never a remembered Set).
+  const _has=(name,arr,id)=>(ctx.idx&&ctx.idx[name])
+    ?ctx.idx[name].has(acctKey(id))
+    :(arr||[]).some(r=>acctSameId(r.id,id));
+  if(Array.isArray(ctx.clients)&&rec.clientId!=null&&rec.clientId!==''&&!_has('clients',ctx.clients,rec.clientId))
     bad('العميل','المستند يشير لعميل غير موجود ('+String(rec.clientId)+')');
-  if(ctx.delegates&&rec.delegateId!=null&&rec.delegateId!==''&&!ctx.delegates.some(d=>acctSameId(d.id,rec.delegateId)))
+  if(ctx.delegates&&rec.delegateId!=null&&rec.delegateId!==''&&!_has('delegates',ctx.delegates,rec.delegateId))
     bad('مندوب مبيعات','المستند يشير لمندوب غير موجود ('+String(rec.delegateId)+')');
-  if(ctx.suppliers&&rec.supplierId!=null&&rec.supplierId!==''&&!ctx.suppliers.some(s=>acctSameId(s.id,rec.supplierId)))
+  if(ctx.suppliers&&rec.supplierId!=null&&rec.supplierId!==''&&!_has('suppliers',ctx.suppliers,rec.supplierId))
     bad('المورد','المستند يشير لمورد غير موجود ('+String(rec.supplierId)+')');
   if(ctx.products&&items) items.forEach((it,ix)=>{
-    if(it&&it.prodId&&!ctx.products.some(p=>acctSameId(p.id,it.prodId))
+    if(it&&it.prodId&&!_has('products',ctx.products,it.prodId)
        &&!(ctx.legacyItems||[]).some(li=>li&&acctSameId(li.prodId,it.prodId)))
       bad('صنف غير مسجّل','بند '+(ix+1)+' «'+String(it.prodName||it.name||'بلا اسم')+'» يشير لصنف غير مسجّل ('+String(it.prodId)+') — اختر صنفًا من صفحة الأصناف');
   });
@@ -5898,7 +5957,7 @@ function acctFinTxCap(transactions,settlements,candidate){
 }
 // ── quarantine register: named legacy violations, no silent deletion ────────
 function acctQuarantine(book,ctx){
-  ctx=ctx||{}; const out=[];
+  ctx=ctx||{}; const idx=acctRefIndex(ctx); const out=[];
   const add=(store,rec,rule,amount)=>out.push({store,id:rec&&rec.id,num:rec&&rec.num,rule,amount:n2(amount||0),
     includedInTotals:true,action:'صحّح المستند أو احذفه يدويًا — لم يُحذف ولم يُخفَ من الإجماليات'});
   const kinds={invoices:'invoice',returns:'return',adjustments:'adjustment',purchases:'purchase',
@@ -5909,7 +5968,7 @@ function acctQuarantine(book,ctx){
   for(const [store,kind] of Object.entries(kinds)){
     for(const rec of (book[store]||[])){
       // legacy future dates are named, not refused retroactively
-      acctValidateDoc(kind,rec,Object.assign({},ctx,{allowFuture:false}))
+      acctValidateDoc(kind,rec,Object.assign({idx},ctx,{allowFuture:false}))
         .forEach(e=>add(store,rec,e.msg,rec.net!=null?rec.net:(rec.total!=null?rec.total:rec.amount)));
     }
   }
@@ -6314,12 +6373,21 @@ function acctProblemSeverity(msg){
     ||excess(new RegExp('توزيع النقد المردود '+num+' لا يساوي النقد المردود '+num),false)
     ||{key:'exact:'+m,severity:1};
 }
+const _acctPartsCache=new WeakMap();
 function acctEditGuardProblems(bookBefore,bookAfter,ctx){
   // Any NEW or WORSENED breakage the edit/delete/reversal would create is
   // named and refused. Pre-existing quarantined breakage at the same or a
   // lower severity does not block an unrelated (or improving) correction.
   const before=new Map();
-  const _partsBefore=acctBookProblemParts(bookBefore,ctx);
+  // rikaz317 speed: the BEFORE verdict for the same loaded book object is
+  // reused across edits (book identity changes on reload/write), halving
+  // the guard at 50k without weakening any check.
+  const _today=(ctx&&ctx.today)||'';
+  let _partsBefore=_acctPartsCache.get(bookBefore);
+  if(!_partsBefore||_partsBefore.today!==_today){
+    _partsBefore={today:_today,parts:acctBookProblemParts(bookBefore,ctx)};
+    _acctPartsCache.set(bookBefore,_partsBefore); }
+  _partsBefore=_partsBefore.parts;
   const _probsBefore=acctBookProblems(bookBefore,ctx,{book:bookBefore,parts:_partsBefore});
   for(const m of _probsBefore){
     const {key,severity}=acctProblemSeverity(m);
@@ -7881,8 +7949,8 @@ async function deleteFinancier(id){
   const fin=FIN.financiers.find(f=>String(f.id)===String(id)); if(!fin)return;
   const txCount=FIN.transactions.filter(t=>String(t.finId)===String(id)).length;
   const msg = txCount>0
-    ? `⚠️ هذا الممول "${esc(fin.name)}" لديه ${esc(txCount)} حركة مسجّلة. حذفه سيحذف كل حركاته وتسوياته نهائياً ولا يمكن التراجع.\n\nاكتب اسم الممول بالكامل لتأكيد الحذف:`
-    : `هل تريد حذف الممول "${esc(fin.name)}"؟`;
+    ? `⚠️ هذا الممول "${esc(fin.name)}" لديه ${esc(txCount)} حركة مسجّلة. سيروح هو وكل حركاته وتسوياته سلة المحذوفات ٣ شهور وتقدر تسترجعهم منها، وبعدها يُحذفون نهائيًا.\n\nاكتب اسم الممول بالكامل لتأكيد الحذف:`
+    : `هل تريد حذف الممول "${esc(fin.name)}"؟ هيروح سلة المحذوفات ٣ شهور وتقدر تسترجعه منها.`;
   if(txCount>0){
     const typed=prompt(msg);
     if(typed!==fin.name) return showToast('❌ تم إلغاء الحذف — الاسم غير مطابق');
@@ -7892,17 +7960,22 @@ async function deleteFinancier(id){
   // F12b: حذف الممول وحركاته وتسوياته كان سجلًا سجلًا — أي انقطاع يترك حركات يتيمة لا تظهر في أي شاشة.
   // الآن معاملة واحدة: كلها تُحذف أو لا شيء.
   {
-    const ops=[{op:'delete',store:'financiers',key:String(id)}];
-    FIN.transactions.filter(t=>String(t.finId)===String(id)).forEach(t=>ops.push({op:'delete',store:'finTransactions',key:t.id}));
-    FIN.settlements.filter(s=>String(s.finId)===String(id)).forEach(s=>ops.push({op:'delete',store:'finSettlements',key:s.id}));
-    await idbAtomic(ops);
+    // rikaz317: financier + movements + settlements go to trash together
+    // (3 months, restorable), never permanent deletion in one press.
+    if(await _trashStuck('financier',fin.id))
+      return showToast('🚫 في نسخة عالقة من هذا الممول في السلة — استرجعها أو احذفها نهائيًا أولًا');
+    const _now=new Date().toISOString();
+    const ops=[_trashPutOp('financier',fin,_now),{op:'delete',store:'financiers',key:String(id)}];
+    FIN.transactions.filter(t=>String(t.finId)===String(id)).forEach(t=>{ ops.push(_trashPutOp('finTx',t,_now)); ops.push({op:'delete',store:'finTransactions',key:t.id}); });
+    FIN.settlements.filter(s=>String(s.finId)===String(id)).forEach(s=>{ ops.push(_trashPutOp('finSettlement',s,_now)); ops.push({op:'delete',store:'finSettlements',key:s.id}); });
+    await idbAtomicSingle(ops,'حذف ممول لسلة المحذوفات');
   }
   FIN.financiers=FIN.financiers.filter(f=>String(f.id)!==String(id));
   FIN.transactions=FIN.transactions.filter(t=>String(t.finId)!==String(id));
   FIN.settlements=FIN.settlements.filter(s=>String(s.finId)!==String(id));
   document.getElementById('finDetailCard').style.display='none';
   finDepositYearScan();
-  showToast('✅ تم حذف الممول وكل بياناته');
+  showToast('✅ اتنقل الممول وحركاته وتسوياته لسلة المحذوفات — الاسترجاع متاح ٣ شهور');
   renderFinanciers(); refreshFinStats();
 }
 
@@ -9673,8 +9746,7 @@ async function _runHealthCheckInner(silent=false) {
     }catch(e){}
     if(_q.length) notifyPush({key:'acct-quarantine',kind:'health',sev:'warn',
       title:'حجر محاسبي: '+_q.length+' مخالفة',
-      detail:_q.slice(0,3).map(x=>'['+x.store+(x.num!=null?' '+x.num:'')+'] '+x.rule).join('؛ ')
-        +(_q.length>3?' …':'')+' — صحّحها من المحاسبة.',
+      detail:_q.map(x=>'['+x.store+(x.num!=null?' '+x.num:'')+'] '+x.rule).join('؛ ')+' — صحّحها من المحاسبة.',
       target:{type:'page',page:'accounting',label:'فتح المحاسبة والحجر'}});
   }catch(e){}
   if (!silent) showToast('🔍 جارٍ فحص سلامة البيانات...');
@@ -9794,7 +9866,7 @@ function showOrphanInvoices(list){
 
 async function deleteOrphanInvoice(id){
   if(!licGuardWrite()) return;
-  const _oinv=await idbGet('invoices',String(id)); if(!_oinv) return;
+  const _oinv=await idbGet('invoices',String(id)); if(!_oinv) return showToast('❌ الفاتورة غير موجودة — ربما حُذفت بالفعل');
   if(_oinv.kind==='reversal') return showToast('❌ المستند العكسي لا يُحذف — صحّح بمستند جديد');
   if(!await appConfirm('⚠️ حذف الفاتورة اليتيمة INV-'+(_oinv.num||'—')+'؟\n\nهتروح سلة المحذوفات ٣ شهور وتقدر تسترجعها منها لو عاد عميلها، وبعدها تُحذف نهائيًا.'))return;
   if(await _trashStuck('invoice',_oinv.id))
@@ -13225,8 +13297,7 @@ async function acctDeleteSupplier(id){
   const linked=['purchases','purchaseReturns','supplierPayments'].some(st=>
     (book[st]||[]).some(r=>acctSameId(r.supplierId,id)))
     ||(book.openings||[]).some(o=>acctSameId(o.supplierId,id))
-    ||(await idbAll('trashInvoices')).some(r=>{ const t=_trashDocOf(r);
-        return t&&t.kind==='purchase'&&acctSameId(t.doc.supplierId,id); });
+    ||(await _trashLinkedLabels(t=>acctSameId(t.doc.supplierId,id))).length>0; // rikaz317 every kind
   if(linked) return showToast('🚫 لا يُحذف مورد مرتبط بمستندات — رصيده وتاريخه محفوظان');
   if(!await appConfirm('حذف المورد؟')) return;
   await idbDel('suppliers',id); showToast('✅ تم حذف المورد'); acctRenderPage(); scheduleAutoBackup();
@@ -14782,7 +14853,9 @@ function asstAnswerCtx(q,data,ctxIn){
   if((any('كام فاتوره','كام فاتورة','عدد الفواتير','عدد فواتير','فواتير النهارده كام','فواتير امبارح كام','فواتير الشهر كام')
      ||(has('فواتير')&&any('كام')&&_barePeriod))
      &&!any('متاخر','متاخره','اخر فاتوره','آخر فاتوره','فوق','اقل من','أقل من')){
-    const pk=_barePeriod||'today';
+    if(!_barePeriod) return done('عدد كل الفواتير عندك: '+(data.totalInvoices||0)+' فاتورة، منها النهارده '+(data.todayInvoices||0)+'.',
+      {topic:'sales',metric:'invoiceCount',periodKey:'all'});
+    const pk=_barePeriod;
     return done('عدد فواتير '+_periodLabel[pk]+': '+_countFor(pk)+' فاتورة.',
       {topic:'sales',metric:'invoiceCount',periodKey:pk});
   }
@@ -16089,7 +16162,7 @@ function asstAnswerCtx(q,data,ctxIn){
       +((hit.warnings&&hit.warnings.length)?(' ⚠️ '+hit.warnings.filter(w=>!/سالب|-\d/.test(String(w))).join('؛ ')):'')+'.',{topic:'custody',delegateName:hit.name});
   }
   const cl=nameHit(clients);
-  if(cl&&(any('رصيد','عليه','عليها','مديون','حساب')||t===asstNorm(cl.name)))
+  if(cl&&!any('مندوب','المندوب')&&(any('رصيد','عليه','عليها','مديون','حساب')||t===asstNorm(cl.name)))
     return done(pre+'رصيد '+cl.name+': '+money(cl.remain)+(Number(cl.remain)>0?' (مدين)':Number(cl.remain)<0?' (دائن)':' (مصفّى)')+'.',{topic:'client',clientName:cl.name});
   if(any('ارباح','ربح','تكلفه','هامش')) return done('غير مصرح لي أن أتكلم فيها');
   let pr=nameHit(products);
@@ -16105,6 +16178,12 @@ function asstAnswerCtx(q,data,ctxIn){
   if(pr) return done(pre+_stockStalePre+pr.name+': السعر '+money(pr.price)+'، المخزون '+(Number(pr.stockDerived!==undefined?pr.stockDerived:pr.stock)||0)+'.',{topic:'product',productName:pr.name});
   if(any('فاتوره جديده','اعمل فاتوره','اضيف فاتوره')) return done(pre+'من صفحة «فاتورة جديدة» في القائمة 🧾');
   if(any('مرتجع')) return done(pre+'من صفحة «مرتجع عميل» في القائمة ↩️');
+  if(any('رصيد المندوب','مستحق المندوب','عموله المندوب','عمولة المندوب')||(any('مندوب')&&any('رصيد','مستحق','عليه','ليه'))){
+    const dl=nameHit(delegates)||(delegates.length===1?delegates[0]:null);
+    if(dl) return done(pre+'رصيد المندوب '+dl.name+': متبقي عمولة مستحق '+money(dl.payable||0)
+      +' (عمولة متراكمة '+money(dl.comm||0)+'، مصروف له '+money(dl.paidCommissionAll||0)+').',
+      {topic:'delegates',delegateName:dl.name});
+    return done(pre+'رصيد مين من المناديب؟ قولي اسمه زي ما هو مسجل.',{topic:'delegates'}); }
   if(any('المندوب','مندوب','المناديب')) return done(pre+'المندوب: مندوب الشركة/الموزّع 🧑‍💼 المورد كيان منفصل.',{topic:'delegates'});
   if(any('المورد','مورد')) return done(pre+'المورد كيان منفصل 🏭 «المحاسبة والموردون».',{topic:'suppliers'});
   if(any('ارباح','ربح','تكلفه','هامش')) return done('غير مصرح لي أن أتكلم فيها');
@@ -16499,7 +16578,7 @@ async function asstDataCompute(){
     const name=c?c.name:('عميل يتيم ('+cid+')');
     if(!(c&&c.blacklisted)&&r>0&&(!topDebtor||r>topDebtor.remain)) topDebtor={name,remain:r}; }); }catch(e){}
   const _clients=C.clients.map(c=>({id:c.id,name:c.name,phone:c.phone||'',route:c.route||'',remain:clRemain(c.id),blacklisted:!!c.blacklisted}));
-  return {todaySales,todayInvoices,yesterdaySales,yesterdayInvoices,expensesToday,expensesTotal,frozenNote,topDebtor,totalDebt:(typeof totalDebt==='function'?totalDebt():0),
+  return {totalInvoices:(book.invoices||[]).filter(i=>i.kind!=='reversal').length,todaySales,todayInvoices,yesterdaySales,yesterdayInvoices,expensesToday,expensesTotal,frozenNote,topDebtor,totalDebt:(typeof totalDebt==='function'?totalDebt():0),
     monthCompare,compare2m:_compare2m,delegateRoutes:_delegateRoutes,delegatePeriods:_delegatePeriods,clientPeriods:_clientPeriods,delegateClients:_delegateClients,overdue,topSalesClients,clientSales,delegateSales,periods,invoices:_invoices,suppliers:_suppliers,supplierRows:_supplierRows,routes:_routes,returnsRows:_returnsRows,collectionsRows:_collectionsRows,expensesRows:_expensesRows,today:td(),
     debtRank:_clients.filter(c=>!c.blacklisted)
       .map(({name,remain})=>[Number(remain),name]).filter(([v])=>v>0)
@@ -16510,7 +16589,10 @@ async function asstDataCompute(){
       stockDerived:(p._stockDerived!==undefined&&p._stockDerived!==null)?p._stockDerived:p.stock,
       minStock:p.minStock,lastSaleDays:_ls?acctAgeDays(_ls,td()):null}; }),
     stockStale:(typeof _stockDerivedStale!=='undefined'&&!!_stockDerivedStale),
-    delegates:C.delegates.map(d=>({id:d.id,name:d.name})),custody:_custody};
+    delegates:(()=>{ let _rows=[]; try{ _rows=acctDelegateLedger(book,null,null).rows; }catch(e){}
+      return C.delegates.map(d=>{ const r=_rows.find(x=>acctSameId(x.delegateId,d.id))||{};
+        return {id:d.id,name:d.name,payable:r.payable||0,comm:r.comm||0,paidCommissionAll:r.paidCommissionAll||0}; }); })(),
+    custody:_custody};
 }
 async function asstAsk(q){ asstInit(); asstPush('me',q);
   const data=await asstData(); const r=await asstResolve(q,data,_asstCtx); _asstCtx=r.ctx;
@@ -17152,7 +17234,7 @@ async function profitsRender(){
     +heads.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+(rows||'<tr><td colspan="'+heads.length+'" style="text-align:center">لا توجد بيانات</td></tr>')+'</tbody></table></div>';
   const dlRows=led.delegates.filter(r=>r.sales||r.returns||r.commission||r.adjustments).slice().sort((a,b)=>(b.profitComplete-a.profitComplete)||(a.profitComplete?(b.netProfit-a.netProfit):String(a.name).localeCompare(String(b.name),'ar'))).map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ تكلفة ناقصة':(r.estimatedLines?' ⚠️ تقديري':''))+'</td><td>'+money(r.netSales)+(r.missingLines?'<div style="font-size:.72rem;color:var(--tm)">مبيعات بلا تكلفة '+money(r.missingSales)+(r.missingReturns?' · مرتجعات بلا تكلفة '+money(r.missingReturns):'')+'</div>':'')+'</td><td>'+(r.profitComplete?money(r.cost):money(r.cost)+'<div style="font-size:.72rem;color:var(--tm)">للمحسوب فقط</div>')+'</td><td>'+(r.profitComplete?money(r.grossProfit):money(r.grossProfit)+'<div style="font-size:.72rem;color:var(--tm)">جزئي فقط</div>')+'</td><td>'+(r.profitComplete?pct(r.margin):'—')+'</td><td>'+money(r.adjustments)+'</td><td>'+money(r.commission)+'</td><td><b>'+knownOrUnknown(r,r.netProfit)+'</b></td></tr>').join('');
   const itemRows=rows=>rows.map(r=>'<tr><td><b>'+esc(r.name)+'</b>'+(r.missingLines?' ⚠️ لم يتم إدخال تكلفة':(r.estimatedLines?' ⚠️ تقديري':(r.headerDiff?' ⚠️ فرق رأس':'')))+'</td><td>'+fmtQty(r.netQty)+'</td><td>'+money(r.netSales)+'</td><td>'+(r.profitComplete?money(r.cost):'— غير معروف')+'</td><td><b>'+(r.rankable?money(r.grossProfit):knownOrUnknown(r,r.grossProfit))+'</b></td><td>'+(r.rankable?pct(r.margin):'—')+'</td></tr>').join('');
-  out.innerHTML=closedBanner+noSales+warn+est
+  out.innerHTML=closedBanner+noSales+warn+est+(excludedDateDocsNote(book)?'<div class="alert ae" style="display:block;font-weight:700">⚠️ '+esc(excludedDateDocsNote(book))+'</div>':'')
     +'<div id="profSecCompany"><div class="sg">'+card('صافي المبيعات',money(t.netSales),(incomplete?'مبيعات بلا تكلفة '+money(t.missingSales)+(t.missingReturns?' · مرتجعات بلا تكلفة '+money(t.missingReturns):''):'')+(t.cashRefunded?' · منها مسترد نقدًا '+money(t.cashRefunded)+'':''))
     +card(incomplete?'تكلفة المبيعات المحسوبة فقط':'تكلفة البضاعة المباعة',money(t.cost),incomplete?'تكلفة غير المحسوب غير معروفة':'')
     +card(incomplete?'إجمالي ربح المبيعات المحسوبة فقط':'إجمالي الربح',money(t.grossProfit),incomplete?'جزئي':(t.estimatedLines?'يشمل تكلفة تقديرية':''))
@@ -17480,7 +17562,7 @@ function onStmDlChange(){ document.getElementById('stmClSearch').value=''; docum
 
 // ═══════════════════════════════════════════════════════════
 //  ADJUSTMENT — تسوية عميل (خصم/تسوية يدوية مستقلة عن الفواتير والتحصيلات)
-//  القاعدة: remain = sales − paid − returns − adjustments
+//  القاعدة: remain = opening + sales − paid − returns − adjustments
 //  كل تسوية تُحفظ كسجل مستقل في store منفصل 'adjustments' ولا تلمس
 //  أي فاتورة أو تحصيل قديم إطلاقاً.
 // ═══════════════════════════════════════════════════════════
@@ -18475,6 +18557,9 @@ function invoicePrintHtml(inv, prevBalance) {
     :(_validPrevStamp(inv.clientBalanceBefore)?n2(inv.clientBalanceBefore):null);
   const _grand=_prev===null?null:n2(_prev+n2(inv.net));
   const _rem=_grand===null?n2(n2(inv.net)-n2(inv.paid)):n2(_grand-n2(inv.paid));
+  const _edited=(Array.isArray(inv.editLog)&&inv.editLog.length)
+    ?'<div style="color:#555;font-size:9pt">معدّلة ('+inv.editLog.length+' تعديل، آخرها '
+      +esc(String(inv.editLog[inv.editLog.length-1].at||'').slice(0,16).replace('T',' '))+')</div>':'';
   return `
     <div style="text-align:center;margin-bottom:16px">
       <div style="font-size:1.45em;font-weight:900">${esc(coName())}</div>
@@ -18488,6 +18573,7 @@ function invoicePrintHtml(inv, prevBalance) {
     </table>
     <table><thead><tr><th>#</th><th>الصنف</th><th class="pr-hide-narrow">الوحدة</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
     <tbody>${(inv.items||[]).map((it,i)=>`<tr><td>${i+1}</td><td>${esc(it.prodName)}</td><td class="pr-hide-narrow">${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}</td><td>${fmtQty(it.qty)}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.total)}</b></td></tr>`).join('')}</tbody></table>
+    ${_edited}
     <div class="pr-stack" style="margin-top:14px;padding:10px;border:1px solid #aaa;border-radius:6px;display:flex;gap:20px;justify-content:center;flex-wrap:wrap">
       <div style="text-align:center"><div style="font-size:9pt;color:#555">إجمالي الفاتورة</div><div style="font-size:13pt;font-weight:900">${fmt(inv.net)}</div></div>
       <div style="text-align:center"><div style="font-size:9pt;color:#555">الرصيد السابق${_prev!==null&&_prev<0?' (دائن له)':''}</div><div style="font-size:13pt;font-weight:900">${_prev===null?'—':fmt(_prev)}</div></div>
@@ -18497,18 +18583,17 @@ function invoicePrintHtml(inv, prevBalance) {
     </div>
 `;
 }
-function printInvoice() {
+async function printInvoice() {
   const inv=_lastSavedInv; if(!inv) return showToast('❌ احفظ الفاتورة أولاً');
-  const prefix=(inv&&inv.prefix)||C.settings.invPrefix||'INV';
-  prOpen({kind:'invoice',header:'none',title:(inv.kind==='reversal'?'مستند عكسي — إلغاء ':'فاتورة بيع ')+prefix+'-'+inv.num,bodyHtml:invoicePrintHtml(inv)});
+  await printInvoiceById(inv.id); // rikaz318: recomputed prev balance, never the stamp
 }
 async function printInvoiceById(id){
   const inv=await idbGet('invoices',String(id));
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
+  // rikaz318: stamp is print cache only — always recompute as of the
+  // invoice date, a later backdated movement must not leave a stale paper.
   let _prev=null;
-  if(!_validPrevStamp(inv.clientBalanceBefore)){
-    try{ _prev=acctClientBalanceAsOf(await acctLoadBook(),inv.clientId,isoDate(inv.date),'invoices',inv.id); }catch(e){}
-  }
+  try{ _prev=acctClientBalanceAsOf(await acctLoadBook(),inv.clientId,isoDate(inv.date),'invoices',inv.id); }catch(e){}
   const prefix=(inv&&inv.prefix)||C.settings.invPrefix||'INV';
   prOpen({kind:'invoice',header:'none',title:(inv.kind==='reversal'?'مستند عكسي — إلغاء ':'فاتورة بيع ')+prefix+'-'+inv.num,bodyHtml:invoicePrintHtml(inv,_prev)});
 }
@@ -18539,9 +18624,7 @@ async function waShareInvoiceById(id){
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
   if(inv.kind==='reversal') return showToast('❌ المستند العكسي لا يُرسل كفاتورة بيع');
   let prev=null;
-  if(!_validPrevStamp(inv.clientBalanceBefore)){
-    try{ prev=acctClientBalanceAsOf(await acctLoadBook(),inv.clientId,isoDate(inv.date),'invoices',inv.id); }catch(e){}
-  }
+  try{ prev=acctClientBalanceAsOf(await acctLoadBook(),inv.clientId,isoDate(inv.date),'invoices',inv.id); }catch(e){}
   await waShareInvoice(inv,prev);
 }
 async function waShareLastInvoice(){
@@ -18586,12 +18669,9 @@ async function printFilteredInvoices(){
     +(from||to?('الفترة: '+(from?dTxt(from):'من البداية')+' — '+(to?dTxt(to):'حتى اليوم')):'كل الفترات')
     +(q?(' — بحث: '+esc(q)):'')+' — إجمالي الفواتير: '+fmt(totalNet)+' جنيه</div></div>';
   let _book=null;
-  if(plan.rows.some(inv=>!_validPrevStamp(inv.clientBalanceBefore))){
-    try{ _book=await acctLoadBook(); }catch(e){}
-  }
+  try{ _book=await acctLoadBook(); }catch(e){}
   const bodyHtml=cover+plan.rows.map(inv=>'<div class="pr-page-break"></div>'+invoicePrintHtml(inv,
-    _validPrevStamp(inv.clientBalanceBefore)?null
-    :(_book?acctClientBalanceAsOf(_book,inv.clientId,isoDate(inv.date),'invoices',inv.id):null))).join('');
+    _book?acctClientBalanceAsOf(_book,inv.clientId,isoDate(inv.date),'invoices',inv.id):null)).join('');
   prOpen({kind:'invoice',header:'none',title:'طباعة فواتير ('+plan.count+')',bodyHtml});
 }
 
@@ -18788,6 +18868,7 @@ async function trashOpen(){
         ||(t.kind==='opening'&&d.openingType==='supplier')){
       const sup=(C.suppliers||[]).find(x=>acctSameId(x.id,d.supplierId));
       return sup?sup.name:(d.supplierName||'—'); }
+    if(t.kind==='financier') return d.name||'—';
     if(t.kind==='finTx'||t.kind==='finSettlement'){
       const fin=((typeof FIN!=='undefined'&&FIN.financiers)||[]).find(x=>acctSameId(x.id,d.finId));
       return fin?fin.name:(d.finName||'—'); }
@@ -18810,7 +18891,7 @@ async function trashOpen(){
     return n2(d.amount); };
   const numOf=(t)=>{ const m=_TRASH_KINDS[t.kind];
     return m.numField?(t.doc[m.numField]||'—'):'—'; };
-  const dateOf=(t)=>t.kind==='finSettlement'?t.doc.periodTo:t.doc.date;
+  const dateOf=(t)=>t.kind==='finSettlement'?t.doc.periodTo:(t.doc.date||String(t.doc.createdAt||'').slice(0,10)||'—');
   el.innerHTML=rows.length?('<table><thead><tr><th>النوع</th><th>رقم</th><th>التاريخ</th><th>الطرف</th><th>المبلغ</th><th>اتحذف</th><th>يُحذف نهائيًا</th><th></th></tr></thead><tbody>'
     +rows.map(r=>{ const t=_trashDocOf(r);
       if(!t) return '<tr><td colspan="7">⚠️ صف سلة غير صالح ('+esc(String(r&&r.id))+') — يبقى ولا يُسترجع</td>'
@@ -18965,7 +19046,7 @@ async function _trashRestoreDoc(row,key){
   if(renumberedFrom!==null&&meta.counter
       &&Number(restoreDoc[meta.numField])>=(Number(C.settings[meta.counter])||1))
     C.settings[meta.counter]=Number(restoreDoc[meta.numField])+1;
-  if(t.kind==='finTx'||t.kind==='finSettlement'){
+  if(t.kind==='finTx'||t.kind==='finSettlement'||t.kind==='financier'){
     try{ await finLoadAll(); finDepositYearScan(); }catch(e){}
   }
   await rebuildAllBalances();
@@ -19985,7 +20066,12 @@ function _orphanNamed(rows,label){
   return list.map(r=>'<div style="color:var(--org);font-weight:700">⚠️ '+(label||'يتيم')+': '+esc(r.name)
     +' — رصيد ختامي '+fmt(r.closing)+' جنيه ('+(r.docCount||0)+' مستند)</div>').join('');
 }
-function _ledgerCards(t,title){ return ''; }
+function _ledgerCards(t,title){ // rikaz319 N2: explicit total line, paper = WhatsApp
+  if(!t) return '';
+  const debit=n2(t.debit!=null?t.debit:Math.max(0,n2(t.closing)));
+  const credit=n2(t.credit!=null?t.credit:Math.max(0,-n2(t.closing)));
+  return '<div style="font-weight:800;margin:8px 0">'+esc(title||'الإجمالي:')
+    +' مدين '+fmt(debit)+' · دائن '+fmt(credit)+' · صافي '+fmt(t.closing)+' جنيه</div>'; }
 function _clientRowsTable(rows,showDelegate,cols,closingLabel){
   // note17: cols null/undefined = every column (all other reports unchanged);
   // a Set (daily report) shows core columns + only the checked optional ones.
@@ -20430,6 +20516,89 @@ async function _masterSave(store, list, editId, name, fields, label){
   } finally { _unlockSave(); }
 }
 
+// rikaz320 owner 2027-01-02: managed routes list (settings.routes, exported
+// with settings). Client form picks from the list only, no manual entry.
+// Rename moves every client on that route; delete of a used route is
+// refused by name with the client count.
+function routesList(){
+  const saved=Array.isArray(C.settings&&C.settings.routes)?C.settings.routes:[];
+  const fromClients=(C.clients||[]).map(c=>String(c.route||'').trim()).filter(Boolean);
+  return [...new Set([...saved.map(v=>String(v||'').trim()).filter(Boolean),...fromClients])]
+    .sort((a,b)=>a.localeCompare(b,'ar'));
+}
+async function _routesSave(list){
+  C.settings.routes=list;
+  const st=Object.assign({},C.settings); await idbPutSettings(st);
+  fillRouteSelect(); ssFillSuggest();
+}
+function fillRouteSelect(keep){
+  const sel=document.getElementById('clRoute'); if(!sel) return;
+  const cur=keep!==undefined?keep:sel.value;
+  const routes=routesList();
+  sel.innerHTML='<option value="">-- اختر خط السير --</option>'
+    +routes.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join('')
+    +(cur&&!routes.includes(cur)?'<option value="'+esc(cur)+'">'+esc(cur)+' (قديم)</option>':'');
+  sel.value=cur||'';
+}
+function openRoutesModal(){
+  document.getElementById('routeNameInput').value='';
+  document.getElementById('routeEditOld').value='';
+  renderRoutesList(); openModal('routesModal');
+}
+function closeRoutesModal(){ closeModal('routesModal'); }
+function renderRoutesList(){
+  const el=document.getElementById('routesList'); if(!el) return;
+  const routes=routesList();
+  el.innerHTML=routes.length?routes.map(r=>{
+    const n=(C.clients||[]).filter(c=>String(c.route||'').trim()===r).length;
+    return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--brd)">'
+      +'<b style="flex:1">'+esc(r)+'</b><span style="color:var(--tm);font-size:.8rem">'+n+' عميل</span>'
+      +'<button class="btn bb bsm" data-fn-click="editRouteName" data-args-click=\'['+jsStr(r)+']\'>✏️ تعديل</button>'
+      +'<button class="btn br2 bsm" data-fn-click="deleteRouteName" data-args-click=\'['+jsStr(r)+']\'>🗑️ حذف</button></div>';
+  }).join(''):'<div style="color:var(--tm)">لا خطوط سير بعد — اكتب الاسم واضغط حفظ</div>';
+}
+function editRouteName(name){
+  document.getElementById('routeNameInput').value=name;
+  document.getElementById('routeEditOld').value=name;
+  document.getElementById('routeNameInput').focus();
+}
+async function saveRouteName(){
+  if(!licGuardWrite()) return;
+  const name=document.getElementById('routeNameInput').value.trim();
+  const old=document.getElementById('routeEditOld').value.trim();
+  if(!name) return showToast('❌ اكتب اسم خط السير');
+  const routes=routesList();
+  if(routes.some(r=>r!==old&&r.toLowerCase()===name.toLowerCase()))
+    return showToast('❌ خط السير «'+name+'» موجود بالفعل');
+  if(old&&old!==name){
+    const moved=(C.clients||[]).filter(c=>String(c.route||'').trim()===old);
+    const book=await acctLoadBook();
+    const invs=(book.invoices||[]).filter(i=>String(i.route||'').trim()===old);
+    const ops=[];
+    for(const c of moved) ops.push({store:'clients',op:'put',data:Object.assign({},c,{route:name})});
+    for(const i of invs) ops.push({store:'invoices',op:'put',data:Object.assign({},i,{route:name})});
+    if(ops.length) await idbAtomic(ops);
+    for(const c of moved) c.route=name;
+    await _routesSave(routes.map(r=>r===old?name:r));
+    showToast('✅ عُدّل خط السير إلى «'+name+'» وانتقل معه '+moved.length+' عميل');
+    renderClients();
+  }else{
+    if(!routes.includes(name)) await _routesSave([...routes,name]);
+    showToast('✅ حُفظ خط السير «'+name+'»');
+  }
+  document.getElementById('routeNameInput').value='';
+  document.getElementById('routeEditOld').value='';
+  renderRoutesList();
+}
+async function deleteRouteName(name){
+  if(!licGuardWrite()) return;
+  const used=(C.clients||[]).filter(c=>String(c.route||'').trim()===name).length;
+  if(used) return showToast('❌ لا يُحذف خط السير «'+name+'» — عليه '+used+' عميل، انقلهم لخط آخر أولًا');
+  if(!await appConfirm('حذف خط السير «'+name+'»؟')) return;
+  await _routesSave(routesList().filter(r=>r!==name));
+  showToast('✅ حُذف خط السير «'+name+'»');
+  renderRoutesList();
+}
 async function saveClient() {
   if(!licGuardWrite()) return;
   const name=document.getElementById('clName').value.trim();
@@ -20441,6 +20610,8 @@ async function saveClient() {
   if(_dlReq.error) return showToast('❌ '+_dlReq.error+(C.delegates.length?'':' — أضف مندوبًا أولًا من صفحة المندوبين'));
   const _rtReq=clientRouteRequirement(!editId,document.getElementById('clRoute').value);
   if(_rtReq.error) return showToast('❌ '+_rtReq.error);
+  if(!editId&&!routesList().includes(document.getElementById('clRoute').value.trim()))
+    return showToast('❌ اختر خط السير من القائمة — أضفه أولًا من زر «إضافة خط سير»');
   // شهور التصفية: تقارير فقط
   // Owner note 22: new customer similar name rejected (any delegate); the
   // message is clickable and opens the other customer. Old customer exempt.
@@ -20497,7 +20668,7 @@ function editClient(id){
   const _da=document.getElementById('clDupAlert'); if(_da){ _da.style.display='none'; _da.innerHTML=''; }
   document.getElementById('clName').value=cl.name; document.getElementById('clPhone').value=cl.phone||'';
   document.getElementById('clAddr').value=cl.address||''; document.getElementById('clDl').value=cl.delegateId||'';
-  document.getElementById('clRoute').value=cl.route||''; document.getElementById('clNotes').value=cl.notes||'';
+  fillRouteSelect(cl.route||''); document.getElementById('clNotes').value=cl.notes||'';
   document.getElementById('clEditId').value=id;
   // ✅ تعبئة شهور التصفية المحفوظة (اختياري — تظهر فارغة تماماً للعملاء القدامى الذين لم يُحدَّد لهم شيء بعد)
   const savedMonths=cl.settlementMonths||[];
@@ -20516,11 +20687,7 @@ async function deleteClient(id){
     if(n) linked.push(label+' '+n); });
   // Claude 1.3.48 #2: a trashed invoice still belongs to this client —
   // deleting him would make it unrestorable forever.
-  { const _tr=(await idbAll('trashInvoices')).map(_trashDocOf).filter(Boolean)
-      .filter(t=>acctSameId(t.doc.clientId,id));
-    const _by={invoice:'فواتير',return:'مرتجعات',collection:'سندات تحصيل'};
-    for(const k of Object.keys(_by)){ const n=_tr.filter(t=>t.kind===k).length;
-      if(n) linked.push(_by[k]+' في سلة المحذوفات '+n); } }
+  linked.push(...await _trashLinkedLabels(t=>acctSameId(t.doc.clientId,id))); // rikaz317 every kind
   if(linked.length)
     return showToast('🚫 لا يمكن حذف هذا العميل — مرتبط بـ '+linked.join('، ')+' — استخدم القائمة السوداء بدلًا من الحذف');
   await idbDel('clients',id);
@@ -20543,6 +20710,7 @@ function _clientsFiltered(){
   return list;
 }
 function renderClients(){
+  try{ fillRouteSelect(); }catch(e){}
   const list=_clientsFiltered();
   const cnt=document.getElementById('clCount'); if(cnt)cnt.textContent=`${list.length} عميل`;
   const tbody=document.getElementById('clTbody'); if(!tbody)return;
@@ -20744,10 +20912,9 @@ async function deleteProduct(id){
   scan(book.invoices,'فواتير'); scan(book.returns,'مرتجعات');
   scan(book.purchases,'مشتريات'); scan(book.purchaseReturns,'مرتجعات مشتريات');
   // Claude 1.3.48 #2: trashed invoices carry this item too.
-  { const _tr=(await idbAll('trashInvoices')).map(_trashDocOf).filter(Boolean);
-    scan(_tr.filter(t=>t.kind==='invoice').map(t=>t.doc),'فواتير في سلة المحذوفات');
-    scan(_tr.filter(t=>t.kind==='return').map(t=>t.doc),'مرتجعات في سلة المحذوفات');
-    scan(_tr.filter(t=>t.kind==='purchase').map(t=>t.doc),'مشتريات في سلة المحذوفات'); }
+  linked.push(...await _trashLinkedLabels(t=>
+    (Array.isArray(t.doc.items)&&t.doc.items.some(it=>it&&acctSameId(it.prodId,id)))
+    ||acctSameId(t.doc.prodId,id))); // rikaz317 every kind incl. purchase returns/custody/openings
   const op=(book.openings||[]).filter(o=>o.openingType==='inventory'&&acctSameId(o.prodId,id)).length;
   const cu=(book.custodyMoves||[]).filter(m=>acctSameId(m.prodId,id)).length; if(cu) linked.push('حركات عهدة '+cu);
   if(op) linked.push('أرصدة مخزون افتتاحية '+op);
@@ -20820,11 +20987,8 @@ async function deleteDelegate(id){
   const book=await acctLoadBook();
   const probs=acctDelegateDeleteProblems(book,id);
   // Claude 1.3.48 #2: trashed invoices carry this delegate too.
-  { const _tr=(await idbAll('trashInvoices')).map(_trashDocOf).filter(Boolean)
-      .filter(t=>acctSameId(t.doc.delegateId,id));
-    const _by={invoice:'فواتير',return:'مرتجعات',collection:'سندات تحصيل',purchase:'مشتريات'};
-    for(const k of Object.keys(_by)){ const n=_tr.filter(t=>t.kind===k).length;
-      if(n) probs.push(_by[k]+' في سلة المحذوفات '+n); } }
+  probs.push(...await _trashLinkedLabels(t=>acctSameId(t.doc.delegateId,id)
+    ||acctSameId(t.doc.toDelegateId,id))); // rikaz317 every kind incl. commission payouts/custody
   if(probs.length)
     return showToast('🚫 لا يمكن حذف هذا المندوب — مرتبط بـ '+probs.join('، ')+'. انقلها لمندوب آخر أولاً');
   await idbDel('delegates',id); C.delegates=C.delegates.filter(d=>!acctSameId(d.id,id)); showToast('✅ تم حذف المندوب'); renderDelegates(); refreshAllDDs(); scheduleAutoBackup();
@@ -20984,7 +21148,8 @@ async function genClRep(){
     +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')
     +_clientRowsByDelegate(led.rows,dlId,_repCols('rClOut'))
     +'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+' · صافي '+fmt(led.frozen.closing)+'</div>'
-    +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
+    +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم')
+    +(typeof excludedDateDocsNote==='function'&&excludedDateDocsNote(book)?'<div style="color:var(--org);font-weight:700">⚠️ '+esc(excludedDateDocsNote(book))+'</div>':'');
   waSnapLedger('rClOut','تقرير العملاء',from,to,led.total,{fileDelegateId:dlId});
 }
 function printClRep(){ if(!_printGuard('rClOut')) return; openPrintWin(document.getElementById('rClOut').innerHTML,'report','تقرير العملاء'); }
@@ -21020,7 +21185,8 @@ async function genDlRep(){
     // bottom center in large type; remaining = accrued-to-date minus ALL
     // commission payments to period end (shown.payable), paid = shown.paidCommissionAll.
     +'<div style="text-align:center;font-size:1.6rem;font-weight:800;margin-top:14px;line-height:1.7">'
-    +'المصروف للمندوب: '+fmt(shown.paidCommissionAll)+' جنيه<br>متبقي العمولة المتراكم حتى نهاية الفترة: '+fmt(shown.payable)+' جنيه</div>';
+    +'المصروف للمندوب: '+fmt(shown.paidCommissionAll)+' جنيه<br>متبقي العمولة المتراكم حتى نهاية الفترة: '+fmt(shown.payable)+' جنيه</div>'
+    +(typeof excludedDateDocsNote==='function'&&excludedDateDocsNote(book)?'<div style="color:var(--org);font-weight:700">⚠️ '+esc(excludedDateDocsNote(book))+'</div>':'');
   waSnapSet('rDlOut',{kind:'report',title:'تقرير مندوبي الشركة/الموزّع',fileTitle:'تقرير المندوبين',fileDelegateId:dlId,periodLabel:waPeriodLabel(from,to),
     lines:[{label:'إجمالي المبيعات',value:shown.sales},{label:'إجمالي المرتجعات',value:shown.returnsGross},
       {label:'إجمالي المسدد الصافي',value:shown.paidNet},{label:'عمولة المندوب',value:shown.comm},
@@ -21312,7 +21478,8 @@ async function genOverdue(){
       +(froz.length?' — '+froz.map(r=>esc(r.name)+' ('+fmt(r.balance)+')').join('، '):'')+'</div>':'')
     +(dlId!==null&&orphanRows.length?'<div style="color:var(--org);font-weight:700">⚠️ يتيم خارج فلتر المندوب: مدين '+fmt(n2(orphanRows.reduce((x,r)=>x+r.debit,0)))+' — '+orphanRows.map(r=>esc(r.name)+' ('+fmt(r.balance)+')').join('، ')+'</div>':'')
     +(rows.some(r=>n2(r.futureExcluded)!==0)?'<div style="color:var(--org);font-weight:700">مستقبلي مستثنى من أعمار اليوم: '+fmt(n2(rows.filter(r=>!r.frozen).reduce((x,r)=>x+n2(r.futureExcluded),0)))+' جنيه</div>':'')
-    +_orphanNamed(dlId===null?aging.orphanRows.map(r=>({name:r.name,closing:r.balance,docCount:1})):[],'عميل يتيم');
+    +_orphanNamed(dlId===null?aging.orphanRows.map(r=>({name:r.name,closing:r.balance,docCount:1})):[],'عميل يتيم')
+    +(typeof excludedDateDocsNote==='function'&&excludedDateDocsNote(book)?'<div style="color:var(--org);font-weight:700">⚠️ '+esc(excludedDateDocsNote(book))+'</div>':'');
   waSnapSet('rOverdueOut',{kind:'report',title:'المتأخرات وعمر الديون',fileTitle:'تقرير الفواتير المتأخرة',fileDelegateId:dlId,periodLabel:'',
     lines:[{label:'متأخرون',value:overdue.length,unit:'عميل'},
       {label:'إجمالي المتأخرات',value:overdueTotal},
@@ -21405,7 +21572,8 @@ async function genBalance(){
     +_ledgerCards(led.total,'الإجمالي بدون مجمّد:')
     +_clientRowsTable(led.rows,true,_repCols('rBalOut'),dlId!==null?'ختامي منسوب للمندوب':'ختامي')
     +'<div>مجمّد مستثنى: مدين '+fmt(led.frozen.debit)+' · دائن '+fmt(led.frozen.credit)+' · صافي '+fmt(led.frozen.closing)+'</div>'
-    +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم');
+    +_frozenNamed(led,'رصيده الختامي المستثنى')+_orphanNamed(led.orphanRows,'عميل يتيم')
+    +(typeof excludedDateDocsNote==='function'&&excludedDateDocsNote(book)?'<div style="color:var(--org);font-weight:700">⚠️ '+esc(excludedDateDocsNote(book))+'</div>':'');
   waSnapLedger('rBalOut','تقرير الأرصدة',from,to,led.total,{fileDelegateId:dlId});
 }
 function printBalanceRep(){ if(!_printGuard('rBalOut')) return; openPrintWin(document.getElementById('rBalOut').innerHTML,'report','تقرير الأرصدة'); }
@@ -21965,7 +22133,7 @@ function b1IdOk(v){
 const B1_TRASH_STORES={invoice:'invoices',return:'returns',collection:'collections',purchase:'purchases',
   adjustment:'adjustments',purchaseReturn:'purchaseReturns',expense:'expenses',
   supplierPayment:'supplierPayments',commissionPayment:'commissionPayments',opening:'openings',
-  custody:'custodyMoves',finTx:'finTransactions',finSettlement:'finSettlements'};
+  custody:'custodyMoves',finTx:'finTransactions',finSettlement:'finSettlements',financier:'financiers'};
 // B6: kinds whose document number must be a positive integer in the trash
 // (expense docNum is shared per document; numberless kinds carry none).
 const B1_TRASH_NUMFIELD={invoice:'num',return:'num',collection:'num',purchase:'num',
@@ -22950,6 +23118,23 @@ function b1DocErrors(kind,rec,ctx){ ctx=ctx||{};
 // every money cap still applies afterwards (exception pool, return cap, cash cap).
 function b1NormalizeLegacy(data){
   const warnings=[]; if(!b1IsObj(data)) return warnings;
+  // rikaz318: a string amount ("1,234.56") stored as text refuses every
+  // SQLite aggregate and forces the full-book frontend fallback at 100k.
+  // Convert every readable string amount to a JSON number on import,
+  // counted and named; unreadable stays for validation to refuse by name.
+  { let _amt=0;
+    const _fields=['net','paid','total','cashRefunded','amount','discount','qty','price','cost','profitDue','remain','clientBalanceBefore','stock','accruedTotal','balance','openingBalance'];
+    const _conv=o=>{ if(!b1IsObj(o)) return;
+      for(const f of _fields) if(typeof o[f]==='string'){
+        const v=b1NumStrict(o[f]); if(v!==null){ o[f]=v; _amt++; } }
+      for(const k of ['items','allocations','cashAllocations'])
+        if(Array.isArray(o[k])) o[k].forEach(_conv);
+      if(b1IsObj(o.doc)) _conv(o.doc);
+      if(b1IsObj(o.invoice)) _conv(o.invoice); };
+    for(const st of Object.keys(data)) if(Array.isArray(data[st])) data[st].forEach(_conv);
+    if(b1IsObj(data.extraStores)) for(const st of Object.keys(data.extraStores))
+      if(Array.isArray(data.extraStores[st])) data.extraStores[st].forEach(_conv);
+    if(_amt) warnings.push('مبالغ نصية حُوّلت لأرقام عند الاستيراد: '+_amt+' — حتى لا تُسقط الحساب السريع'); }
   const arr=st=>Array.isArray(data[st])?data[st]:[];
   // note47: a reversal adjustment whose reversalOrigKind is missing/legacy
   // takes the ORIGINAL's kind from the same file, so adjNet sign is right
@@ -23685,7 +23870,7 @@ const BACKUP_FORMAT_VERSION = 13; // v13: custodyMoves store (1.1.83); v12 encry
 const BACKUP_FORMAT_MIN = 7; // v7 = old Rosetta export without app field (owner 2026-12-31); v<7 still refused
 // النسخة الوحيدة في الشجرة. version.mjs ينسخها إلى tauri.conf.json وCargo.toml وpackage.json،
 // فلا يوجد مكان ثانٍ تُعدَّل فيه. آخر رقم يزيد مع كل بناء مُسلَّم، فلا يشترك بناءان في رقم.
-const APP_VERSION = '1.3.52';
+const APP_VERSION = '1.3.53';
 // E36: بصمة SHA-256 على محتوى الملف (بدون حقل integrity). تكتشف التلف وتعديل الملف،
 // ومش تمنع تزوير محترف (ده يحتاج توقيع بمفتاح البائع، وقراره منفصل).
 function _stableStringify(v){
@@ -23749,6 +23934,7 @@ function ownExportProblems(data){
   try{ b1ValidateBackup(data,{encrypted:false}).errors.forEach(m=>out.add(m)); }catch(e){}
   try{ const ctx={clients:data.clients||[],delegates:data.delegates||[],products:data.products||[],
       suppliers:data.suppliers||[],invoices:data.invoices||[],allowFuture:true};
+    ctx.idx=acctRefIndex(ctx);
     const kinds={invoices:'invoice',returns:'return',adjustments:'adjustment',purchases:'purchase',
       purchaseReturns:'purchaseReturn',expenses:'expense',collections:'collection',
       supplierPayments:'supplierPayment',commissionPayments:'commissionPayment',openings:'opening'};
@@ -24603,6 +24789,7 @@ async function importText(fileText, sourceLabel, preParsed){
     // without a period are named as quarantine warnings, not silently restored nor deleted.
     const _acctErrs=[],_acctWarn=[]; let _purConsProblems=null;
     { const _ctx={clients:data.clients||[],delegates:data.delegates||[],products:data.products||[],suppliers:data.suppliers||[],invoices:data.invoices||[],allowFuture:true};
+      _ctx.idx=acctRefIndex(_ctx);
       const _kinds={invoices:'invoice',returns:'return',adjustments:'adjustment',purchases:'purchase',purchaseReturns:'purchaseReturn',
         expenses:'expense',collections:'collection',supplierPayments:'supplierPayment',commissionPayments:'commissionPayment',openings:'opening'};
       for(const [st,kind] of Object.entries(_kinds)){
@@ -26143,7 +26330,7 @@ function(event){},
 function(event){},
 function(event){go('products',document.getElementById('sb-products'))}
 ];
-const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement','waOpenFallbackNow','saveReportPdf','saveListClientsPdf','saveListProductsPdf','saveListDelegatesPdf','saveFinStatementPdf','saveSettlementsPdf','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waChatNow','waImgNow','waShareLastInvoice','waShareInvoiceById','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','waAfterSaveToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','pwRecoveryOpen','pwRecoveryClose','pwRecoverySubmit','pwRecoveryCopy','pwRecoveryShowClose','trashOpen','trashRestoreInvoice','trashPurgeInvoice','trashClose','invEditLogShow','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList','appConfirmYes','appConfirmNo','exportToEmail','emailDailyToggle'];
+const _ACT_ALLOW_NAMES=['acctDeleteDoc','acctEditDoc','acctReverseDoc','closeInvProdDrop','closeRetProdDrop','deleteAdjustment','deleteFinSettlement','deleteFinTx','reverseFinTx','deleteFinancier','deleteOrphanInvoice','editClient','editDl','editReturn','exportGoodRows','filterInvProd','filterRetProd','goEditInvoice','goToClientLastInvoice','goToReturn','goToProduct','hideBadRowsBanner','licActivate','licCopyFp','licPrepareMsg','openFinDetail','openFinModal','openFinSettleModal','openFinTxModal','openInvProdDrop','openRetProdDrop','printFinStatement','promptDelete','removeFromBlacklist','repairBadRows','selectAdjCl','selectBlCl','selectInvCl','selectInvProd','selectLiCl','selectRetCl','selectRetProd','selectSplitCl','selectStmCl','showOrphanInvoices','viewBlClStatement','prSettingsChanged','prTestPreview','waShareReport','waShareStatement','waSettlements','waListClients','waListProducts','waListDelegates','waFinStatement','waOpenFallbackNow','saveReportPdf','saveListClientsPdf','saveListProductsPdf','saveListDelegatesPdf','saveFinStatementPdf','saveSettlementsPdf','printCollection','editProd','exportXLSX','exportCSV','xlsxExpensesRep','waOpenNow','waChatNow','waImgNow','waShareLastInvoice','waShareInvoiceById','waSavePdfOnly','waRevealPdf','waCloseModal','custodyGo','custodyDeductGo','custodyOpenReport','custodyDlChanged','custodyProdFilter','custodyProdOpen','custodyProdClose','custodySelectProd','custodyKindChanged','custodySave','custodyClear','custodyEdit','custodyDelete','custodyGenReport','custodyPrintReport','custodyWaReport','autoUpdateToggle','waAfterSaveToggle','asstPackDownloadUi','printReturnById','printClientSettlements','printInvoiceById','printFilteredInvoices','settleShortcut','printProducts','printDelegates','printAcctSummary','acctRenameSupplier','acctDeleteSupplier','acctRenameExpenseItem','acctDeleteExpenseItem','dailyColsChanged','monthlyColsChanged','repColsChanged','tasksOpen','tasksClose','tasksSave','tasksToggle','tasksDelete','tasksColor','tasksQuick','tasksNew','tasksEdit','asstChip','asstPackTestUi','asstQuickOpen','asstQuickClose','asstQuickSend','asstQuickKey','wipePwSubmit','wipePwClose','pwRecoveryOpen','pwRecoveryClose','pwRecoverySubmit','pwRecoveryCopy','pwRecoveryShowClose','trashOpen','trashRestoreInvoice','trashPurgeInvoice','trashClose','invEditLogShow','profitsGo','profitsRender','profitsClientToggle','profitsClientFilter','profitsClientOpen','profitsClientClose','profitsSelectClient','profitsPeriod','profitsTab','profitsCostToggle','profitsCostFilter','profitsCostOpen','profitsCostClose','profitsCostSelect','profitsCostSave','profitsCostList','appConfirmYes','appConfirmNo','exportToEmail','emailDailyToggle','openRoutesModal','closeRoutesModal','saveRouteName','editRouteName','deleteRouteName'];
 let _ACT_ALLOW=null;
 function _actDispatch(evName,event){ return _externalEntry(()=>_actDispatchInner(evName,event)); }
 function _actDispatchInner(evName,event){
@@ -26328,7 +26515,7 @@ setTimeout(_startBoot,300); // fallback: rAF may never fire (headless/virtual-ti
    Mouse/pen only (touch ignored); reduced-motion = no listener.
    Delegated on #page-dashboard: cards are static, clicks untouched. */
 (function(){
-  var MAX=7;
+  var MAX=10;
   function clamp01(v){return v<0?0:v>1?1:v;}
   function vars(r,x,y){
     var px=r.width?clamp01((x-r.left)/r.width):.5;
@@ -26340,38 +26527,51 @@ setTimeout(_startBoot,300); // fallback: rAF may never fire (headless/virtual-ti
   }
   window.rkDashTiltVars=vars;
   try{
-    if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+    /* owner 2027-01-02: no reduced-motion gate on dashboard tilt */
     /* No (hover/pointer) gate: hybrid touch laptops report a coarse primary
        pointer yet have a mouse; the handler itself accepts mouse/pen only. */
   }catch(e){return;}
   var page=document.getElementById('page-dashboard');
+  var pages=[page,document.getElementById('page-reports')].filter(Boolean);
   if(!page||!page.addEventListener)return;
   function cardOf(e){
     var t=e&&e.target;
     var el=t&&t.closest?t.closest('.sc,.qb'):null;
-    return el&&page.contains(el)?el:null;
+    return el&&pages.some(function(pg){return pg.contains(el);})?el:null;
   }
   function reset(el){
     el._rkRect=null;
     el.classList.remove('rk-tilt-on');
     ['--rx','--ry','--gx','--gy'].forEach(function(k){el.style.removeProperty(k);});
   }
-  page.addEventListener('pointermove',function(e){
+  pages.forEach(function(page){page.addEventListener('pointermove',function(e){
     if(e.pointerType&&e.pointerType!=='mouse'&&e.pointerType!=='pen')return;
     var el=cardOf(e); if(!el)return;
     if(!el._rkRect)el._rkRect=el.getBoundingClientRect();
     var v=vars(el._rkRect,e.clientX,e.clientY);
     for(var k in v)el.style.setProperty(k,v[k]);
     el.classList.add('rk-tilt-on');
-  });
-  page.addEventListener('pointerout',function(e){
+  });});
+  pages.forEach(function(page){page.addEventListener('pointerout',function(e){
     var el=cardOf(e); if(!el)return;
     if(e.relatedTarget&&e.relatedTarget.nodeType&&el.contains(e.relatedTarget))return;
     reset(el);
-  });
+  });});
 })();
 /*RK218-TILT-END*/
 </script>
+<div class="modal-overlay" id="routesModal" style="z-index:20000">
+  <div class="modal" style="max-width:460px">
+    <div class="card-title">🛣️ خطوط السير</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input class="fc" id="routeNameInput" placeholder="اسم خط السير" style="flex:1">
+      <button class="btn bg bsm" data-fn-click="saveRouteName">💾 حفظ</button>
+    </div>
+    <input type="hidden" id="routeEditOld">
+    <div id="routesList"></div>
+    <div class="br" style="margin-top:12px"><button class="btn bo bsm" data-fn-click="closeRoutesModal">إغلاق</button></div>
+  </div>
+</div>
 <datalist id="dlRoutes"></datalist><datalist id="dlUnits"></datalist><datalist id="dlExpItems"></datalist><datalist id="dlClientNames"></datalist><datalist id="dlProdNames"></datalist><datalist id="dlDelegateNames"></datalist><datalist id="dlSupplierNames"></datalist><datalist id="dlFinNames"></datalist>
 </body>
 </html>

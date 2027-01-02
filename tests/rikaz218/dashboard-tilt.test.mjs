@@ -27,13 +27,13 @@ function run({reduced=false,fine=true,contains=true}={}){
   return {win,listeners};
 }
 
-test('vars: center flat, corners max 7deg toward cursor, clamped',()=>{
+test('vars: center flat, corners max 10deg toward cursor, clamped',()=>{
   const {win}=run(); const v=win.rkDashTiltVars; const r={left:100,top:50,width:200,height:100};
   assert.deepEqual(v(r,200,100),{'--rx':'0.00deg','--ry':'0.00deg','--gx':'50.0%','--gy':'50.0%'});
-  assert.deepEqual(v(r,300,50),{'--rx':'7.00deg','--ry':'7.00deg','--gx':'100.0%','--gy':'0.0%'});
-  assert.deepEqual(v(r,100,150),{'--rx':'-7.00deg','--ry':'-7.00deg','--gx':'0.0%','--gy':'100.0%'});
+  assert.deepEqual(v(r,300,50),{'--rx':'10.00deg','--ry':'10.00deg','--gx':'100.0%','--gy':'0.0%'});
+  assert.deepEqual(v(r,100,150),{'--rx':'-10.00deg','--ry':'-10.00deg','--gx':'0.0%','--gy':'100.0%'});
   // far outside clamps, never exceeds max tilt
-  assert.deepEqual(v(r,9999,-9999),{'--rx':'7.00deg','--ry':'7.00deg','--gx':'100.0%','--gy':'0.0%'});
+  assert.deepEqual(v(r,9999,-9999),{'--rx':'10.00deg','--ry':'10.00deg','--gx':'100.0%','--gy':'0.0%'});
   // zero-size rect never NaN
   assert.deepEqual(v({left:0,top:0,width:0,height:0},5,5),
     {'--rx':'0.00deg','--ry':'0.00deg','--gx':'50.0%','--gy':'50.0%'});
@@ -43,7 +43,7 @@ test('pointermove tilts card + glow vars; pointerout resets; child move keeps',(
   const {listeners}=run();
   const el=fakeEl({left:0,top:0,width:200,height:100});
   listeners.pointermove({pointerType:'mouse',target:el,clientX:160,clientY:20});
-  assert.equal(el._vars['--ry'],'4.20deg'); assert.equal(el._vars['--rx'],'4.20deg');
+  assert.equal(el._vars['--ry'],'6.00deg'); assert.equal(el._vars['--rx'],'6.00deg');
   assert.equal(el._vars['--gx'],'80.0%'); assert.equal(el._vars['--gy'],'20.0%');
   assert.ok(el.classList.contains('rk-tilt-on'));
   // moving onto a child of the same card must not reset
@@ -68,8 +68,8 @@ test('touch pointer and non-card targets are ignored',()=>{
   assert.deepEqual(el._vars,before);
 });
 
-test('reduced-motion: no listener; coarse-primary hybrid still registers (mouse-only handler)',()=>{
-  assert.deepEqual(Object.keys(run({reduced:true}).listeners),[]);
+test('reduced-motion: listener still registers (owner 2027-01-02); coarse-primary hybrid still registers (mouse-only handler)',()=>{
+  assert.deepEqual(Object.keys(run({reduced:true}).listeners).sort(),['pointermove','pointerout']);
   assert.deepEqual(Object.keys(run({fine:false}).listeners).sort(),['pointermove','pointerout']);
   assert.deepEqual(Object.keys(run().listeners).sort(),['pointermove','pointerout']);
 });
@@ -80,11 +80,11 @@ test('CSS scoped to dashboard only; glow never eats clicks; reduced-motion off',
   assert.match(css,/perspective\(700px\) rotateX\(var\(--rx,0deg\)\) rotateY\(var\(--ry,0deg\)\)/);
   assert.match(css,/radial-gradient\(240px circle at var\(--gx,50%\) var\(--gy,50%\)/);
   assert.match(css,/pointer-events:none/);
-  assert.match(css,/@media \(prefers-reduced-motion:reduce\)/);
+  assert.match(css,/dashboard motion always on/); // owner 2027-01-02
   // the rejected proposal must not leak: no bare .card tilt anywhere in segment
   assert.doesNotMatch(css,/\.card:hover/);
   // negative controls: mutants must fail the same checks
-  assert.doesNotMatch(css.replace('pointer-events:none','pointer-events:auto'),/pointer-events:none/);
+  assert.doesNotMatch(css.replaceAll('pointer-events:none','pointer-events:auto'),/pointer-events:none/);
   assert.doesNotMatch(css.replaceAll('#page-dashboard ',''),/#page-dashboard \.sc:hover/);
 });
 
@@ -104,7 +104,7 @@ function scopeViolations(cssText){
     if(!head||head.startsWith('@media'))continue;
     for(const sel of head.split(',')){
       const t=sel.trim();
-      if(t&&!t.startsWith('#page-dashboard '))bad.push(t);
+      if(t&&!t.startsWith('#page-dashboard ')&&!t.startsWith('#page-reports '))bad.push(t);
     }
   }
   return bad;

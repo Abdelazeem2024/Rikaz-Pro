@@ -52,7 +52,7 @@ test('no unclassified text input: entity, filter, suggest, or free-by-nature', (
   const free = new Set(['invNum','retNum','invRefNum','retManualRef','adjManualRef','retReason',
     'adjReason','blReason','finTxNotes','finTxReason','finSettleNotes','custNote','clNotes',
     'prNotes','oiNote','asstInput','asstQuickInput','setAddress','setPhone','setInvPrefix',
-    'prFooter','abDir','adjCurrentBal','adjAfterBal','pwRecCode','pwRecShowCode']); // Band E recovery code fields: unique secret values, no list
+    'prFooter','abDir','adjCurrentBal','adjAfterBal','pwRecCode','pwRecShowCode','routeNameInput']); // Band E recovery code fields: unique secret values, no list
   const unclassified = [];
   for (const tag of html.match(/<input\b[^>]*>/gi) || []) {
     const type = (tag.match(/type\s*=\s*["']?([\w-]+)/i) || [])[1];

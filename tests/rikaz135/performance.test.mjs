@@ -136,5 +136,5 @@ test('rust: additive json_valid-guarded indexes, no schema version bump', () => 
   assert.match(rust, /fn ensure_perf_indexes/);
   assert.match(rust, /CASE WHEN json_valid\(data\) THEN (CAST\()?json_extract/);
   assert.match(rust, /const SCHEMA_VERSION: i64 = 1;/);
-  assert.match(rust, /kv_doc_page, kv_doc_max, kv_balance_totals/);
+  assert.match(rust, /kv_doc_page, kv_doc_max, kv_trash_doc_max, kv_balance_totals/);
 });

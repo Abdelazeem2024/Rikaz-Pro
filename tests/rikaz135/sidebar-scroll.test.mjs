@@ -98,7 +98,7 @@ test('smart search in every non-dropdown entity field', () => {
   assert.match(html, /arNameMatch\(c\.name\|\|'',q\)/);
   assert.doesNotMatch(html, /\(c\.name\|\|''\)\.toLowerCase\(\)\.includes\(q\)/);
   // free-value fields suggest existing values from first letters
-  for (const [fid,dl] of [['clRoute','dlRoutes'],['prUnit','dlUnits'],['expNewItem','dlExpItems'],['clName','dlClientNames'],['prName','dlProdNames'],['dlName','dlDelegateNames'],['supName','dlSupplierNames'],['finName','dlFinNames']]) {
+  for (const [fid,dl] of [['prUnit','dlUnits'],['expNewItem','dlExpItems'],['clName','dlClientNames'],['prName','dlProdNames'],['dlName','dlDelegateNames'],['supName','dlSupplierNames'],['finName','dlFinNames']]) {
     assert.match(html, new RegExp('id="'+fid+'" list="'+dl+'"'), fid);
     assert.match(html, new RegExp('<datalist id="'+dl+'">'), dl);
   }
@@ -922,7 +922,7 @@ test('last invoice: no sidebar button, glowing button atop Clients opens it (own
   assert.ok(!html.includes('sb-lastinv'), 'sidebar last-invoice button returned');
   const clients = html.slice(html.indexOf('id="page-clients"'), html.indexOf('id="page-products"'));
   // owner 2027-01-01: SPACE button shape (tests/rikaz203 guards it fully)
-  assert.match(clients, /<div class="page-title">👥 إدارة العملاء<\/div>\s*\n\s*<button class="rk-space-btn" id="clLastInvBtn" data-act-click="19">/);
+  assert.match(clients, /<div class="page-title">👥 إدارة العملاء<\/div>[\s\S]*?<button class="rk-space-btn" id="clLastInvBtn" data-act-click="19">/);
   assert.match(clients, /<strong>🔍 آخر فاتورة للعميل<\/strong>/);
   assert.match(html, /@media \(prefers-reduced-motion:reduce\)\{\.rk-space-btn\{transition:none\}/);
   // action 19 + global search open page-lastinv keeping Clients sidebar active
@@ -1333,7 +1333,7 @@ test('strong sim fixes: reversal import, revocations, good-rows warning, filler,
  assert.match(html,/seenRev/);
  assert.match(html,/delete extra\.revocations/);
  assert.match(html,/exportGoodRows\(\)\{\s*if\(!await appConfirm\('⚠️ ملف كامل مكشوف/);
- assert.match(html,/function _ledgerCards\(t,title\)\{ return ''; \}/);
+ assert.match(html,/function _ledgerCards\(t,title\)\{ \/\/ rikaz319/);
  assert.match(html,/_printOnly/);
 });
 

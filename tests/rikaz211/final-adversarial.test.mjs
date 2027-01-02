@@ -167,7 +167,7 @@ test('B6 attack: custody pair leg revalidated; kinds mirror complete', () => {
   // every trash kind exists in both mirrors (JS registry + B1 validator)
   const kinds = [...seg('const _TRASH_KINDS', 'function _trashDocOf')
     .matchAll(/(?:^|[{,]\s*)(\w+):\{store:/gm)].map(m => m[1]);
-  assert.equal(kinds.length, 13, kinds.join(','));
+  assert.equal(kinds.length, 14, kinds.join(','));
   for (const k of kinds) assert.ok(html.includes("'" + k + "'"), k);
 });
 

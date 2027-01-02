@@ -75,7 +75,7 @@ test('Claude #1: duplicate-number restore never writes a second 50', async () =>
 
 test('Claude #1 root: new invoice number and import counter stand above trash', async () => {
   const free = make('_freeDocNum', {
-    invoke: async () => 49, // highest live invoice num
+    invoke: async (cmd,args) => cmd==='kv_trash_doc_max'?(args&&args.store==='invoices'?50:0):49,
     idb: { objectStoreNames: { contains: () => true } },
     idbAll: async store => store === 'trashInvoices'
       ? [{ id: 't1', invoice: { num: 50 } }] : [],
@@ -110,7 +110,7 @@ test('Claude #2: client/product/delegate with only trashed invoices cannot be de
     base.deleted = false; base.toast = '';
     await make(fn, base)(id);
     assert.equal(base.deleted, false, fn + ' blocked by trash');
-    assert.match(base.toast, /فواتير في سلة المحذوفات 1/, fn + ' names the trash');
+    assert.match(base.toast, /فاتورة في سلة المحذوفات 1/, fn + ' names the trash');
   }
   // empty trash: deletion proceeds (no false block)
   base.idbAll = async () => []; base.deleted = false;
@@ -211,14 +211,14 @@ test('Claude #1/#2: import confirmation names stranded trash before any write', 
 test('وكيل اليقين breaks: fractional/planted trash numbers never issue or restore', async () => {
   // _freeDocNum: trash 50.5 ignored, counter 51.5 ceils, trash read failure refuses
   const free = make('_freeDocNum', {
-    invoke: async () => 49,
+    invoke: async (cmd,args) => cmd==='kv_trash_doc_max'?0:49,
     idb: { objectStoreNames: { contains: () => true } },
     idbAll: async () => [{ invoice: { num: 50.5 } }, { invoice: { num: '0x32' } }],
   });
   assert.equal(await free('invoices', 'num', 50), 50, 'no 51.5 chain');
   assert.equal(await free('invoices', 'num', 51.5), 52, 'fractional counter ceils');
   const freeFail = make('_freeDocNum', {
-    invoke: async () => 49,
+    invoke: async cmd => { if(cmd==='kv_trash_doc_max') throw new Error('no command'); return 49; },
     idb: { objectStoreNames: { contains: () => true } },
     idbAll: async () => { throw new Error('db gone'); },
   });

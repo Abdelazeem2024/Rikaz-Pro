@@ -705,10 +705,10 @@ const MUTATIONS = [
     id: 'M81', name: 'the financier delete goes back to row-by-row deletes (an interruption orphans rows)',
     target: 'T12', guard: 'nothing was deleted when the transaction failed',
     transform: replaceOnce(
-      `    const ops=[{op:'delete',store:'financiers',key:String(id)}];
-    FIN.transactions.filter(t=>String(t.finId)===String(id)).forEach(t=>ops.push({op:'delete',store:'finTransactions',key:t.id}));
-    FIN.settlements.filter(s=>String(s.finId)===String(id)).forEach(s=>ops.push({op:'delete',store:'finSettlements',key:s.id}));
-    await idbAtomic(ops);`,
+      `    const ops=[_trashPutOp('financier',fin,_now),{op:'delete',store:'financiers',key:String(id)}];
+    FIN.transactions.filter(t=>String(t.finId)===String(id)).forEach(t=>{ ops.push(_trashPutOp('finTx',t,_now)); ops.push({op:'delete',store:'finTransactions',key:t.id}); });
+    FIN.settlements.filter(s=>String(s.finId)===String(id)).forEach(s=>{ ops.push(_trashPutOp('finSettlement',s,_now)); ops.push({op:'delete',store:'finSettlements',key:s.id}); });
+    await idbAtomicSingle(ops,'حذف ممول لسلة المحذوفات');`,
       `    await idbDel('financiers',id);
     for(const t of FIN.transactions.filter(t=>t.finId===id)) await idbDel('finTransactions',t.id);
     for(const s of FIN.settlements.filter(s=>s.finId===id)) await idbDel('finSettlements',s.id);`),
