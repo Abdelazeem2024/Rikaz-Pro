@@ -240,7 +240,7 @@ export function profitReachCases() {
           return { outstanding:cell('ختامي بدون مجمّد'), /* five-numbers monthly summary closing label */ opening:cell('افتتاحي'), sales:numTxt((txt.match(/إجمالي المبيعات([٠-٩٫٬.,]+)/)||[])[1]), /* five-numbers card */
                    retDed:cell('مرتجعات مخصومة من الرصيد'), paid:cell('التحصيلات'), adjNet:cell('تسويات صافية'),
                    head, namesClient:txt.includes('عميل R-038'),
-                   caption:/المتبقي على فواتير الفترة/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,400) };
+                   caption:/بطاقات الفترة: الافتتاحي/.test(txt)?txt.slice(0,200):'', txt:txt.slice(0,400) };
         `);
         ctx.check('the period closing prints 550: 1000 sales - 100 returns - 300 collections - 50 adjustment', r.outstanding === 550, JSON.stringify({ outstanding: r.outstanding, txt: r.txt }));
         ctx.check('the ticked columns name the opening balance explicitly (0 here), so the closing figure is reconcilable', r.opening === 0 && r.sales === 1000, JSON.stringify({ opening: r.opening, sales: r.sales, head: r.head }));

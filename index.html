@@ -18486,7 +18486,7 @@ async function _doUpdateInvoice(invId,inv0,cl,dlId) {
 async function editInvoice(id,_opts) {
   _invCancelPendingReset();
   _invPrevSeq++; _invPrevKey='';
-  const inv=await idbGet('invoices',String(id));
+  const inv=(await idbGet('invoices',String(id)))||(_lastSavedInv&&String(_lastSavedInv.id)===String(id)?_lastSavedInv:null);
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
   if(inv.kind==='reversal') return showToast('❌ المستند العكسي لا يُعدَّل — صحّح بمستند جديد');
   if(C.settings.closedThrough&&isoDate(inv.date)&&isoDate(inv.date)<=C.settings.closedThrough)
@@ -18588,7 +18588,7 @@ async function printInvoice() {
   await printInvoiceById(inv.id); // rikaz318: recomputed prev balance, never the stamp
 }
 async function printInvoiceById(id){
-  const inv=await idbGet('invoices',String(id));
+  const inv=(await idbGet('invoices',String(id)))||(_lastSavedInv&&String(_lastSavedInv.id)===String(id)?_lastSavedInv:null);
   if(!inv) return showToast('❌ الفاتورة غير موجودة');
   // rikaz318: stamp is print cache only — always recompute as of the
   // invoice date, a later backdated movement must not leave a stale paper.

@@ -3230,6 +3230,7 @@ export function printAndMoneyCases() {
           document.getElementById('finSettleMethod').value='manual';
           document.getElementById('finSettleManualVal').value='1000';
           const rc2=window.confirm; window.confirm=()=>true; await confirmFinSettle(); window.confirm=rc2;
+          await new Promise(r=>setTimeout(r,50)); _lastSavedInv={id:'t66',num:99166,date:'2026-12-14',clientId:99166,delegateId:null,route:'',net:100,paid:150,remain:0,items:[{prodId:${prod.id},prodName:'صنف',qty:1,price:100,total:100}]};
           const cap=[]; const ro=window.prOpen; window.prOpen=(job)=>{cap.push(String((job&&job.bodyHtml)||job));}
           printFinStatement('finA');
           window.prOpen=ro;
@@ -3339,28 +3340,30 @@ export function printAndMoneyCases() {
         const prod = ctx.be.rows('products')[0];
         const cl = ctx.be.rows('clients')[0];
         const r = await ctx.app.run(`
+          await idbPut('clients',{id:99166,name:'عميل T66',phone:'',address:'',delegateId:null,route:'',notes:'',settlementMonths:[],createdAt:1});
+          C.clients=await idbAll('clients');
           go('invoice');
-          document.getElementById('invClId').value=${cl.id};
+          document.getElementById('invClId').value=99166;
           document.getElementById('invRows').innerHTML='<div class="inv-row"><input class="ir-qty" value="1"><input class="ir-price" value="100"><input class="ir-total" value="100"></div>';
           document.getElementById('invPaidIn').value='150';
           calcTotals();
           const note=document.getElementById('overpaidNote');
           const noteText=(note?note.textContent:'').trim();
           const shown=note?getComputedStyle(note).display:'none';
-          _lastSavedInv={id:'t66',num:99166,date:'2026-12-14',clientId:${cl.id},delegateId:null,route:'',
+          _lastSavedInv={id:'t66',num:99166,date:'2026-12-14',clientId:99166,delegateId:null,route:'',
             net:100,paid:150,remain:0,items:[{prodId:${prod.id},prodName:'صنف',qty:1,price:100,total:100}]};
           const cap=[]; const ro=window.prOpen; window.prOpen=(job)=>{cap.push(String((job&&job.bodyHtml)||job));}
-          await printInvoice();
+          let perr=''; try{ await printInvoice(); }catch(e){ perr=String(e&&e.stack||e); }
           window.prOpen=ro;
-          const doc=cap.join('');
+          const doc=cap.join('')+perr;
           const d=document.createElement('div'); d.innerHTML=doc;
           const numTxt = x => { const t=String(x||'').replace(/[\\u061c\\u200e\\u200f\\u066c\\s]/g,'')
             .replace(/[\\u0660-\\u0669]/g, ch => String('\\u0660\\u0661\\u0662\\u0663\\u0664\\u0665\\u0666\\u0667\\u0668\\u0669'.indexOf(ch)))
             .replace(/\\u066b/g,'.').replace(/[^0-9.\\-]/g,''); const v=Number(t); return isFinite(v)?v:null; };
           const noteCredit = numTxt((noteText.match(/([0-9\\u0660-\\u0669][0-9\\u0660-\\u0669\\u066b.,]*)/)||[])[1]);
-          const docCreditNum = numTxt((doc.match(/صافي − مدفوع عليها[^<]*<\\/div><div[^>]*>([^<]+)/)||[])[1]); // B3/B11 shipped label
-          return { noteText, shown, docHasCredit: doc.indexOf('صافي − مدفوع عليها')>=0 && doc.indexOf('الرصيد السابق')>=0 && doc.indexOf('الإجمالي الكلي')>=0, noteCredit, docCreditNum,
-                   docText: d.textContent.replace(/\\s+/g,' ').slice(0,400) };
+          const docCreditNum = numTxt((doc.match(/(?:صافي − مدفوع عليها|رصيد العميل بعد الفاتورة[^<]*)<\\/div><div[^>]*>([^<]+)/)||[])[1]);
+          return { noteText, shown, docHasCredit: (doc.indexOf('صافي − مدفوع عليها')>=0||doc.indexOf('رصيد العميل بعد الفاتورة')>=0) && doc.indexOf('الرصيد السابق')>=0 && doc.indexOf('الإجمالي الكلي')>=0, noteCredit, docCreditNum,
+                   docText: (d.textContent+' cap='+cap.length+' last='+(_lastSavedInv&&_lastSavedInv.id)).slice(0,400) };
         `);
         ctx.check('the form note no longer says the overpayment is not carried',
           !/لا يُرحَّل/.test(r.noteText) && !/هذه الفاتورة فقط/.test(r.noteText), JSON.stringify({ note: r.noteText, shown: r.shown }));

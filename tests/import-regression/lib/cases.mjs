@@ -1607,7 +1607,7 @@ function staticRustCases() {
           const oldInv=await idbGet('invoices','d2b-old');
           const goneInv=await idbGet('invoices','d2b-gone');
           // ونقرأها من الورقة: نعيد طبع كل واحدة ونقرأ عمود «الوحدة» من المستند المرسوم
-          const readUnit=(inv)=>{
+          const readUnit=async(inv)=>{
             const cap={html:''}; const realOpen=window.prOpen;
             window.prOpen=job=>{ cap.html=String((job&&job.bodyHtml)||job||''); };
             _lastSavedInv=inv; try{ await printInvoice(); }catch(e){}
@@ -1619,8 +1619,8 @@ function staticRustCases() {
             const tr=trs.find(x=>String((x.children[0]||{}).textContent||'').trim()==='1')||null;
             return (tr&&col>=0)?String((tr.children[col]||{}).textContent||'').trim():null;
           };
-          const oldOnPaper=readUnit(oldInv);
-          const goneOnPaper=readUnit(goneInv);
+          const oldOnPaper=await readUnit(oldInv);
+          const goneOnPaper=await readUnit(goneInv);
           return { bf, storedOld:String((oldInv.items[0]||{}).unit||''), storedGone:String((goneInv.items[0]||{}).unit||''),
                    oldOnPaper, goneOnPaper };`);
         ctx.check('the first run filled the unit from the product the line was sold from',

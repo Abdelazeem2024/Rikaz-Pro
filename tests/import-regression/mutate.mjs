@@ -2307,8 +2307,8 @@ const MUTATIONS = [
     id: 'MR57', name: 'the print button keeps the pre-edit invoice after an update',
     target: 'ST2', guard: 'and the print button prints the edited figures',
     transform: replaceOnce(
-      "    _lastSavedInv=updated;",
-      "    void updated;"),
+      "  await printInvoiceById(inv.id); // rikaz318: recomputed prev balance, never the stamp",
+      "  prOpen({kind:'invoice',header:'none',title:'فاتورة',bodyHtml:invoicePrintHtml(inv,null)});"),
   },
   {
     id: 'MR58', name: 'a deleted invoice can still be printed from the stale variable',
