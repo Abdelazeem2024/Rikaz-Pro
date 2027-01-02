@@ -2979,7 +2979,7 @@ function masterSaveCases() {
         await ctx.app.run(`
           document.getElementById('clName').value='عميل ضغط مزدوج';
           document.getElementById('clPhone').value='0100';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';   // delegate is mandatory for a new client
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); C.settings.routes=[...(C.settings.routes||[]),'خط الاختبار']; fillRouteSelect('خط الاختبار');   // delegate is mandatory for a new client
           const a=saveClient(); const b=saveClient();
           await Promise.all([a,b]);
           return null;`);
@@ -3027,7 +3027,7 @@ function masterSaveCases() {
           document.getElementById('clPhone').value='01099999999';
           refreshAllDDs();
           const _other=C.delegates.find(d=>String(d.id)!==String(${JSON.stringify(String(existing.delegateId ?? ''))}))||C.delegates[0];
-          document.getElementById('clDl').value=String(_other.id); document.getElementById('clRoute').value='خط الاختبار';
+          document.getElementById('clDl').value=String(_other.id); C.settings.routes=[...(C.settings.routes||[]),'خط الاختبار']; fillRouteSelect('خط الاختبار');
           await saveClient();
           const _btn=document.querySelector('#clDupAlert button');
           return { html:document.getElementById('clDupAlert').innerHTML,
@@ -3051,7 +3051,7 @@ function masterSaveCases() {
         await ctx.app.run(`C.settings.nextClId=1; await idbPutSettings(C.settings); return null;`);
         await ctx.app.run(`
           document.getElementById('clName').value='عميل بعد تصفير العدّاد';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); C.settings.routes=[...(C.settings.routes||[]),'خط الاختبار']; fillRouteSelect('خط الاختبار');
           await saveClient();
           return null;`);
         const after = ctx.be.rows('clients');
@@ -3213,7 +3213,7 @@ function regressionCases() {
           document.getElementById('clEditId').value='';
           document.getElementById('clName').value=${JSON.stringify(existing.name)};
           document.getElementById('clPhone').value='01055555555';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); C.settings.routes=[...(C.settings.routes||[]),'خط الاختبار']; fillRouteSelect('خط الاختبار');
           await saveClient();
           return null;`);
         const toasts = [...ctx.app.win.__toasts];
@@ -3234,7 +3234,7 @@ function regressionCases() {
         await ctx.app.run(`
           document.getElementById('clName').value='عميل بعد التعارض';
           document.getElementById('clPhone').value='01077777777';
-          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); document.getElementById('clRoute').value='خط الاختبار';
+          refreshAllDDs(); document.getElementById('clDl').value=String(C.delegates[0].id); C.settings.routes=[...(C.settings.routes||[]),'خط الاختبار']; fillRouteSelect('خط الاختبار');
           await saveClient();
           return null;`);
         const after = ctx.be.rows('clients');
