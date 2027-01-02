@@ -878,6 +878,16 @@ export function returnDateCases() {
           const after=await shot();
           out.afterPaid=num((after.match(/المسدَّد<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           out.afterRemain=num((after.match(/رصيد العميل بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          // rikaz318 root: the stored record then changes under the stale
+          // _lastSavedInv (another save / import / restore). The print
+          // button must print the stored invoice (paid 700, remaining
+          // 300), never the in-memory copy it still holds (paid 400).
+          const ext=(await idbAll('invoices')).find(i=>String(i.id)===String(inv.id));
+          ext.paid=700; ext.remain=300; await idbPut('invoices',ext);
+          out.stalePaid=_lastSavedInv?_lastSavedInv.paid:null;
+          const extDoc=await shot();
+          out.extPaid=num((extDoc.match(/المسدَّد<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
+          out.extRemain=num((extDoc.match(/رصيد العميل بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           const rc=window.confirm; window.confirm=()=>true;
           await deleteInvoice(inv.id);
           window.confirm=rc;
@@ -889,6 +899,9 @@ export function returnDateCases() {
         ctx.check('after editing the paid amount the stored invoice carries 400', Number(r.storedPaid) === 400, String(r.storedPaid));
         ctx.check('and the print button prints the edited figures (paid 400, remaining 600), not the pre-edit ones',
           Number(r.afterPaid) === 400 && Number(r.afterRemain) === 600, JSON.stringify({ paid: r.afterPaid, remain: r.afterRemain }));
+        ctx.check('and when the stored record changes under the stale in-memory copy, the print button prints the stored figures (paid 700, remaining 300), not the stale copy (paid 400)',
+          Number(r.stalePaid) === 400 && Number(r.extPaid) === 700 && Number(r.extRemain) === 300,
+          JSON.stringify({ stale: r.stalePaid, paid: r.extPaid, remain: r.extRemain }));
         ctx.check('after deleting the invoice, pressing print prints nothing and says to save first',
           r.goneLen === 0 && /احفظ/.test(r.goneToast), JSON.stringify({ len: r.goneLen, toast: r.goneToast }));
         return r;

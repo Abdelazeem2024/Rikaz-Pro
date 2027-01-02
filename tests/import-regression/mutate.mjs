@@ -2305,7 +2305,7 @@ const MUTATIONS = [
   },
   {
     id: 'MR57', name: 'the print button keeps the pre-edit invoice after an update',
-    target: 'ST2', guard: 'and the print button prints the edited figures',
+    target: 'ST2', guard: 'the print button prints the stored figures (paid 700, remaining 300), not the stale copy',
     transform: replaceOnce(
       "  await printInvoiceById(inv.id); // rikaz318: recomputed prev balance, never the stamp",
       "  prOpen({kind:'invoice',header:'none',title:'فاتورة',bodyHtml:invoicePrintHtml(inv,null)});"),

@@ -3230,7 +3230,7 @@ export function printAndMoneyCases() {
           document.getElementById('finSettleMethod').value='manual';
           document.getElementById('finSettleManualVal').value='1000';
           const rc2=window.confirm; window.confirm=()=>true; await confirmFinSettle(); window.confirm=rc2;
-          await new Promise(r=>setTimeout(r,50)); _lastSavedInv={id:'t66',num:99166,date:'2026-12-14',clientId:99166,delegateId:null,route:'',net:100,paid:150,remain:0,items:[{prodId:${prod.id},prodName:'صنف',qty:1,price:100,total:100}]};
+          await new Promise(r=>setTimeout(r,50));
           const cap=[]; const ro=window.prOpen; window.prOpen=(job)=>{cap.push(String((job&&job.bodyHtml)||job));}
           printFinStatement('finA');
           window.prOpen=ro;
