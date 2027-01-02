@@ -7443,6 +7443,8 @@ mod tests {
         std::fs::write(&tmp, "new").unwrap();
         assert!(publish_no_overwrite(&tmp, &f).is_err());
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"a\":1}");
+        assert!(!tmp.exists()); // tmp cleaned on AlreadyExists too
+        std::fs::write(&tmp, "new").unwrap();
         let fin = dir.join("rikaz_auto_backup_2026-12-28.json");
         publish_no_overwrite(&tmp, &fin).unwrap();
         assert_eq!(std::fs::read_to_string(&fin).unwrap(), "new");
