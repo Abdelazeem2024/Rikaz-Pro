@@ -1310,8 +1310,8 @@ const MUTATIONS = [
     id: 'M166', name: 'the invoice print interpolates the product unit unescaped',
     target: 'T56', guard: 'no document contains an injected element',
     transform: replaceOnce(
-      "<td>${esc(C.products.find(p=>p.id===it.prodId)?.unit||'—')}</td>",
-      "<td>${C.products.find(p=>p.id===it.prodId)?.unit||'—'}</td>"),
+      "${esc(it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—')}",
+      "${it.unit||(C.products.find(p=>acctSameId(p.id,it.prodId))||{}).unit||'—'}"),
   },
   {
     id: 'M167', name: 'the clients print interpolates the delegate name unescaped',
@@ -2683,8 +2683,8 @@ const MUTATIONS = [
     // the same caption sits in the daily and the monthly card; T155 reads the monthly one, so this flips the
     // last occurrence and leaves the daily card alone: one case, one reader.
     transform: text => {
-      const good = 'مبيعات الفترة − مرتجعاتها − تحصيلاتها − تسوياتها (بلا رصيد افتتاحي)';
-      const bad = 'الافتتاحي + المبيعات − المرتجعات − التحصيلات − التسويات';
+      const good = 'بطاقات الفترة:';
+      const bad = 'بطاقات الفترة: الافتتاحي + المبيعات − المرتجعات − التحصيلات − التسويات';
       const i = text.lastIndexOf(good);
       if (i < 0) throw new Error('mutation anchor missing: period caption');
       return text.slice(0, i) + bad + text.slice(i + good.length);
@@ -3656,15 +3656,15 @@ const MUTATIONS = [
     id: 'M405', name: 'the invoice list formats each row with the current prefix setting again, re-labelling issued documents',
     target: 'D1P',
     transform: replaceOnce(
-      ">${pfx}-${i.num}</td>",
-      ">${prefix}-${i.num}</td>   /* mutation: the current setting, not the invoice's own */"),
+      "const pfx=i.prefix||prefix;",
+      "const pfx=prefix; /* mutation: current setting */"),
   },
   {
     id: 'M406', name: 'the unit is not frozen on the invoice line, so a reprint loses it once the product is deleted',
     target: 'D2U',
     transform: replaceOnce(
-      "      unit:((C.products.find(x=>x.id===pid)||{}).unit||''),",
-      "      /* mutation: the unit is not stored on the line */"),
+      "unit:prod?prod.unit||'':'',",
+      "unit:'', /* mutation: unit not frozen */"),
   },
   {
     id: 'M408', name: 'the first-run unit backfill does nothing, so invoices issued before the fix still print a dash',

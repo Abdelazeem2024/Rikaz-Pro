@@ -317,7 +317,7 @@ export function returnDateCases() {
             await saveInvoice(); await proceedZeroPay();
             return (await idbAll('invoices')).filter(i=>i.clientId===9907).pop();
           };
-          const shot=()=>{ const cap=[]; const ro=window.prOpen; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printReturn(); window.prOpen=ro; return cap.join(''); };
+          const shot=async()=>{ const cap=[]; const ro=window.prOpen; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printReturn(); window.prOpen=ro; return cap.join(''); };
           const fig=h=>{ const m=String(h).match(/رصيد العميل بعد المرتجع: <b>([^<]*)<\\/b>/); return m?m[1]:null; };
           const skipCost=async()=>{ const _p=saveReturn(); await new Promise(r=>setTimeout(r,60)); const _m=document.getElementById('retCostModal'); if(_m) _m.querySelector('#retCostSkip').click(); await _p; };
           const setQty=async(q)=>{ const el=document.querySelector('#retRows .rr-qty'); if(el){ el.value=q; } calcRetTotals(); await new Promise(r=>setTimeout(r,20)); };
@@ -338,7 +338,7 @@ export function returnDateCases() {
           out.retTotal=ret.total;
           out.storedAtEntry=ret.clientBalanceAfter;
           _lastSavedRet=ret;
-          out.printAtEntry=num(fig(shot()));
+          out.printAtEntry=num(fig(await shot()));
 
           // a later sale of 5 units = 500 on 2026-11-01: the balance is now 1,000 + 500 - 200 = 1,300
           await sale('5','2026-11-01');
@@ -352,7 +352,7 @@ export function returnDateCases() {
           out.totalAfterReason=ret2.total;
           out.storedAfterReason=ret2.clientBalanceAfter;
           _lastSavedRet=ret2;
-          out.printAfterReason=num(fig(shot()));
+          out.printAfterReason=num(fig(await shot()));
 
           // the same return edited from 200 to 150: the registration balance moves by that 50 only
           await editReturn(ret.id);
@@ -367,7 +367,7 @@ export function returnDateCases() {
           out.totalAfterAmount=ret3.total;
           out.storedAfterAmount=ret3.clientBalanceAfter;
           _lastSavedRet=ret3;
-          out.printAfterAmount=num(fig(shot()));
+          out.printAfterAmount=num(fig(await shot()));
           out.todayAfterAmount=clRemain(9907);
           return out;`);
         // measured independently: 10x100 = 1,000 sold; 2x100 = 200 returned; a later 5x100 = 500;
@@ -856,7 +856,7 @@ export function returnDateCases() {
           const AD='٠١٢٣٤٥٦٧٨٩';
           const num=t=>{ const m=String(t).replace(/[٠-٩]/g,d=>String(AD.indexOf(d))).replace(/٫/g,'.').replace(/[^0-9.\\-]/g,''); return m===''?null:Number(m); };
           const ro=window.prOpen;
-          const shot=()=>{ const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printInvoice(); window.prOpen=ro; return cap.join(' '); };
+          const shot=async()=>{ const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); await printInvoice(); window.prOpen=ro; return cap.join(' '); };
           go('invoice');
           document.getElementById('invClId').value='9914';
           document.getElementById('invClSearch').value='عميل ST2';
@@ -868,20 +868,20 @@ export function returnDateCases() {
           addRow(9962,'صنف ST2','10','100','مغذي');
           await saveInvoice(); await proceedZeroPay();
           const inv=(await idbAll('invoices')).filter(i=>i.clientId===9914).pop();
-          const first=shot();
+          const first=await shot();
           out.firstLen=first.length;
           await editInvoice(inv.id);
           document.getElementById('invPaidIn').value='400';
           await saveInvoice();
           const stored=(await idbAll('invoices')).find(i=>String(i.id)===String(inv.id))||{};
           out.storedPaid=stored.paid;
-          const after=shot();
+          const after=await shot();
           out.afterPaid=num((after.match(/المسدَّد<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           out.afterRemain=num((after.match(/رصيد العميل بعد الفاتورة<\\/div><div[^>]*>(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
           const rc=window.confirm; window.confirm=()=>true;
           await deleteInvoice(inv.id);
           window.confirm=rc;
-          const gone=shot();
+          const gone=await shot();
           out.goneLen=gone.length;
           out.goneToast=String((document.getElementById('toast')||{}).textContent||'').slice(0,120);
           return out;`);
@@ -1097,10 +1097,10 @@ export function returnDateCases() {
           document.getElementById('invRows').innerHTML=''; rowCnt=0;
           addRow(9963,'صنف ST6','10','100','مغذي');
           await saveInvoice();
-          const inv=(await idbAll('invoices')).filter(i=>i.clientId===9918).pop();
+          const inv=(await idbAll('invoices')).filter(i=>i.refNum==='ST6').pop();
           out.net=inv.net; out.paid=inv.paid; out.remain=inv.remain;
           const ro=window.prOpen;
-          const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); printInvoice(); window.prOpen=ro;
+          const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||'')); await printInvoice(); window.prOpen=ro;
           const plain=String(cap.join(' ').replace(/<[^>]*>/g,' ')).replace(/\\s+/g,' ');
           out.printCredit=/رصيد العميل بعد الفاتورة \\(دائن له\\)/.test(plain);
           out.printFig=num((plain.match(/رصيد العميل بعد الفاتورة \\(دائن له\\)[^٠-٩-]*(-?[٠-٩][٠-٩٫٬.,]*)/)||[])[1]||'');
@@ -1949,8 +1949,8 @@ export function returnDateCases() {
           addRow(9999,'بند ST20','1','100','');
           await saveInvoice();
           out.saveToast=String((document.getElementById('toast')||{}).textContent||'')+' | alert='+String((document.getElementById('invAlert')||{}).textContent||'');
-          out.invCount=(await idbAll('invoices')).filter(i=>i.clientId===9979).length;
-          const inv1=(await idbAll('invoices')).filter(i=>i.clientId===9979).pop();
+          out.invCount=(await idbAll('invoices')).filter(i=>String(i.refNum||'').indexOf('ST20')===0).length;
+          const inv1=(await idbAll('invoices')).filter(i=>i.refNum==='ST20-1').pop();
           if(!inv1) throw new Error('no invoice saved: toast=' + out.saveToast + ' count=' + out.invCount);
           out.storedPrefix=inv1.prefix;
           // the shop changes the program prefix to B
@@ -1958,7 +1958,7 @@ export function returnDateCases() {
           await idbPutSettings(C.settings);
           // reprint invoice 1
           const ro=window.prOpen; const cap=[]; window.prOpen=job=>cap.push(String((job&&job.bodyHtml)||''));
-          editInvoice(inv1.id); await new Promise(r=>setTimeout(r,50)); printInvoice(); window.prOpen=ro;
+          editInvoice(inv1.id); await new Promise(r=>setTimeout(r,50)); await printInvoice(); window.prOpen=ro;
           const plain=String(cap.join(' ').replace(/<[^>]*>/g,' ')).replace(/\\s+/g,' ');
           out.reprintOld=plain.indexOf((inv1.prefix||oldPrefix)+'-'+inv1.num)>=0;
           out.reprintNotB=plain.indexOf('B-'+inv1.num)<0;
@@ -1977,7 +1977,7 @@ export function returnDateCases() {
           document.getElementById('invRows').innerHTML=''; rowCnt=0;
           addRow(9999,'بند ST20','1','100','');
           await saveInvoice();
-          const invs=(await idbAll('invoices')).filter(i=>i.clientId===9979).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+          const invs=(await idbAll('invoices')).filter(i=>String(i.refNum||'').indexOf('ST20')===0).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
           out.secondPrefix=invs[1].prefix;
           // the CSV writes the stored prefix per row
           const csvRows=[];

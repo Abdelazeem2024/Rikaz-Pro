@@ -1457,7 +1457,7 @@ function staticRustCases() {
           const cap={html:'', err:''}; const realOpen=window.prOpen;
           window.prOpen=job=>{ cap.html=String((job&&job.bodyHtml)||job||''); };
           _lastSavedInv=inv;
-          try{ printInvoice(); }catch(e){ cap.err=String((e&&e.message)||e); }
+          try{ await printInvoice(); }catch(e){ cap.err=String((e&&e.message)||e); }
           window.prOpen=realOpen;
           const m=cap.html.match(/فاتورة بيع — ([^<]+)</);
           const docLabel=m?m[1].trim():null;
@@ -1510,7 +1510,7 @@ function staticRustCases() {
           const cap={html:'', err:''}; const realOpen=window.prOpen;
           window.prOpen=job=>{ cap.html=String((job&&job.bodyHtml)||job||''); };
           _lastSavedInv=after;
-          try{ printInvoice(); }catch(e){ cap.err=String((e&&e.message)||e); }
+          try{ await printInvoice(); }catch(e){ cap.err=String((e&&e.message)||e); }
           window.prOpen=realOpen;
           const holder=document.createElement('div'); holder.innerHTML=cap.html;
           const trs=[...holder.querySelectorAll('tr')];
@@ -1610,7 +1610,7 @@ function staticRustCases() {
           const readUnit=(inv)=>{
             const cap={html:''}; const realOpen=window.prOpen;
             window.prOpen=job=>{ cap.html=String((job&&job.bodyHtml)||job||''); };
-            _lastSavedInv=inv; try{ printInvoice(); }catch(e){}
+            _lastSavedInv=inv; try{ await printInvoice(); }catch(e){}
             window.prOpen=realOpen;
             const holder=document.createElement('div'); holder.innerHTML=cap.html;
             const head=[...holder.querySelectorAll('thead th')].map(th=>String(th.textContent||'').trim());

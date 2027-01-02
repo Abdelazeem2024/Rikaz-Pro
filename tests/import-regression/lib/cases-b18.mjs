@@ -353,7 +353,7 @@ export function printAndMoneyCases() {
         ctx.check('the other financier keeps all his rows',
           ctx.be.rows('finTransactions').filter(t => String(t.finId) === '2').length === 1 && ctx.be.rows('finSettlements').filter(s => String(s.finId) === '2').length === 1,
           JSON.stringify(ctx.be.rows('finTransactions')));
-        ctx.check('the user is told the delete happened', /تم حذف الممول/.test(r.toasts.join(' ')), r.toasts.join(' | '));
+        ctx.check('the user is told the delete happened', /اتنقل الممول.*لسلة المحذوفات/.test(r.toasts.join(' ')), r.toasts.join(' | '));
         // now a storage failure in the middle: nothing at all may be deleted
         ctx.be.hooks.atomicFailAfterOps = 2;
         const r2 = await ctx.app.run(`
@@ -590,7 +590,7 @@ export function printAndMoneyCases() {
         if (!made.saved) return { made };
         const inv = made.saved;
         const pr = await ctx.app.run(`
-          printInvoice();
+          await printInvoice();
           ${READ_PRINT}
         `);
         ctx.check('the print document was produced', pr.ok === true, JSON.stringify(pr).slice(0, 160));
@@ -2810,7 +2810,7 @@ export function printAndMoneyCases() {
           const pr=C.products[0]; pr.unit=P; await idbPut('products',pr); C.products=await idbAll('products');
           _lastSavedInv={id:'t1',num:1,date:'2026-12-14',clientId:C.clients[0].id,delegateId:null,route:'',net:10,paid:0,
             items:[{prodId:pr.id,prodName:'صنف',qty:1,price:10,total:10}]};
-          printInvoice();
+          await printInvoice();
           const dl=C.delegates[0];
           if(dl){ dl.name=P; await idbPut('delegates',dl); C.delegates=await idbAll('delegates'); }
           printClients();
@@ -3350,7 +3350,7 @@ export function printAndMoneyCases() {
           _lastSavedInv={id:'t66',num:99166,date:'2026-12-14',clientId:${cl.id},delegateId:null,route:'',
             net:100,paid:150,remain:0,items:[{prodId:${prod.id},prodName:'صنف',qty:1,price:100,total:100}]};
           const cap=[]; const ro=window.prOpen; window.prOpen=(job)=>{cap.push(String((job&&job.bodyHtml)||job));}
-          printInvoice();
+          await printInvoice();
           window.prOpen=ro;
           const doc=cap.join('');
           const d=document.createElement('div'); d.innerHTML=doc;
